@@ -1,0 +1,52 @@
+# Feuille de route de Forge
+
+_Statut : **proposition** à approuver · Règle : **un seul grand système à la fois**_
+
+> **En clair** : on construit Forge comme une maison. D'abord les fondations et les règles de sécurité, ensuite les murs (plan de projet, évolution, desktop), puis les pièces (IA, studios, exécution, synchronisation). Chaque étape a des **critères de sortie** : on ne passe à la suivante que quand ils sont vérifiés.
+
+Chaque phase suit la méthode : objectif → architecture → fichiers → technologies → développement progressif → tests → corrections → documentation.
+
+```mermaid
+flowchart LR
+  P0[0 · Audit & docs] --> P1[1 · Hygiène & fondations]
+  P1 --> P2[2 · Control]
+  P2 --> P3[3 · Blueprint v1]
+  P3 --> P4[4 · Evolution]
+  P4 --> P5[5 · Desktop Tauri]
+  P5 --> P6[6 · Intelligence Hub]
+  P6 --> P7[7 · Code Studio]
+  P7 --> P8[8 · Visual Studio]
+  P8 --> P9[9 · Runtime]
+  P9 --> P10[10 · Sync]
+  P10 --> P11[11 · Mobile & marques]
+```
+
+| Phase | Objectif | Contenu principal | Critères de sortie |
+|---|---|---|---|
+| **0 · Audit et documents** | Savoir d'où l'on part et où l'on va | AUDIT et les 8 documents de `docs/` | Documents relus et **approuvés** |
+| **1 · Hygiène et fondations** | Repartir sur une base saine | Correction S1 de Hope (clé API) · Vitest 5 · décision pnpm (P-01) · réorganisation des dossiers et du nom de scope (P-02) · `packages/contracts` avec Zod · `ModuleManifest` v2 | Tous les tests verts · `npm audit` sans faille critique · ancienne et nouvelle interface Forge fonctionnelles · aucune fonctionnalité perdue (test e2e existant toujours vert) |
+| **2 · Forge Control** | Personne, ni humain ni IA, ne fait d'action sensible sans autorisation | Permissions, décisions `allow`/`ask`/`deny`, jetons d'approbation, journal d'audit chaîné, Centre d'approbation (interface) | Toute action sensible existante (rollback, installation de module, suppression de projet) passe par Control · tests qui prouvent qu'un appel sans jeton est refusé |
+| **3 · Blueprint v1** | Un format de projet universel et vérifiable | Schéma Zod, validateur 3 niveaux, migration depuis le plan actuel, vue « Blueprint » | Les projets existants sont convertis sans perte · JSON Schema publié · tests de validation |
+| **4 · Evolution** | Faire évoluer Forge et les projets sans rien casser | Espaces temporaires, Git, comparaison (diff), tests de compatibilité, sauvegarde, rollback, intégration soumise à approbation | Scénario complet testé : proposer → tester → approuver → intégrer → revenir en arrière |
+| **5 · Desktop Tauri 2** | Forge devient une vraie application de bureau | Shell Tauri, Control et stockage en Rust, SQLite, coffre à secrets (trousseau du système), adaptateurs de plateforme | Build Windows, Linux et macOS en CI · les données migrent depuis localStorage · aucune clé dans l'interface |
+| **6 · Intelligence Hub** | Une IA hybride, locale d'abord, qui respecte la confidentialité | Adaptateurs Ollama et llama.cpp, adaptateur compatible OpenAI, routeur, politiques, agents Architect et Analyst en premier | Tests de routage : une tâche `confidential` ne sort jamais sans approbation · fonctionne hors ligne avec un modèle local |
+| **7 · Code Studio** | Éditer du code dans Forge | Monaco (desktop/web), CodeMirror 6 (mobile), lié au Blueprint, aux tests et à Evolution | Ouvrir, modifier, comparer, tester et proposer une modification depuis l'éditeur |
+| **8 · Visual Studio** | Voir et modifier le projet sous forme de graphe | XYFlow construit à partir du Blueprint (`relations`, `components`) ; une modification visuelle devient un correctif du Blueprint | Aller-retour visuel → Blueprint → code cohérent, vérifié par le validateur |
+| **9 · Runtime** | Exécuter du code généré en sécurité | Processus isolés avec limites, Web Workers / iframes isolées sur le web, journal, arrêt forcé | Tests d'évasion : accès réseau et fichiers refusés, dépassement de limite stoppé |
+| **10 · Sync** | Travailler sur plusieurs appareils | Plan de synchronisation, détection de conflits, résolution assistée, exclusion des secrets | Aucun écrasement silencieux (tests de conflits) · secrets jamais transmis |
+| **11 · Mobile et marques** | Forge partout ; HOPE et BOREAL sur les mêmes fondations | Android et iOS via Tauri, migration de Hope dans `brands/hope`, démarrage de BOREAL | Applications mobiles fonctionnelles · données HOPE/BOREAL isolées (tests) |
+
+## Ce qui n'est **pas** prévu tant que ce n'est pas mesuré
+
+- **Turborepo** : seulement si les temps de build deviennent un problème mesuré.
+- **Optimisations de performance** : seulement après mesure (profilage, budgets de taille).
+- **Moteurs de génération** (musique, vidéo, 3D) : ce sont des modules qui viendront **sur** ces fondations, phase par phase, une fois Control, Evolution et Runtime en place.
+
+## Prérequis matériels connus
+
+| Cible | Besoin |
+|---|---|
+| Linux desktop | bibliothèques `webkit2gtk-4.1` et `gtk+-3.0` (absentes de l'environnement cloud actuel ; à installer en CI) |
+| macOS / iOS | un Mac avec Xcode (impossible à compiler depuis Linux) |
+| Android | Android SDK et NDK |
+| IA locale | Ollama ou llama.cpp sur la machine de l'utilisateur ; un GPU accélère mais n'est pas obligatoire |

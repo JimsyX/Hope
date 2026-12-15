@@ -1,84 +1,358 @@
-# Architecture
+# Architecture de Forge
 
-## 1. Le cerveau : `@eco/core`
+_Statut : **proposition**, en attente d'approbation · Version du document : 0.2 · Voir aussi : [AUDIT](AUDIT.md), [DECISIONS](DECISIONS.md), [ROADMAP](ROADMAP.md)_
 
-Paquet sans aucune dépendance externe, partagé par Forge, Hope et Boreal.
+> **En clair** : Forge est construit comme une ville. Le **noyau** est le réseau électrique et routier : il ne sait rien des bâtiments, mais tout le monde s'y branche. Les **modules** sont les bâtiments : on peut en ajouter, en rénover ou en démolir sans refaire les routes. **Forge Control** est la mairie : aucun gros chantier ne commence sans permis.
 
-| Brique | Fichier | Rôle |
-|---|---|---|
-| Noyau | `kernel.ts` | `createKernel({ app, modules })` relie tout ; `start()` restaure les mises à jour installées et active les modules |
-| Modules | `registry.ts` | Modules versionnés avec dépendances semver, **chargés à la demande**, remplaçables à chaud ; stockage isolé par module ; `migrate()` à chaque changement de version ; `onDispose()` pour le nettoyage |
-| Mises à jour | `updates.ts` | Suit **tout ce qui a une version** (module, outil, projet…) : vérification, canaux stable/bêta/dev, épinglage, application, historique avec instantanés, **retour arrière** |
-| Versions | `semver.ts` | Versionnement sémantique : comparaison, plages (`^`, `~`, `>=`, `\|\|`), incréments |
-| Événements | `events.ts` | Bus typé ; une erreur d'écouteur n'affecte pas les autres |
-| Stockage | `storage.ts` | Adaptateurs (mémoire, localStorage), espaces de noms, `VersionedStore` avec migrations et écritures regroupées |
-| Questionnaires | `questionnaire.ts`, `conditions.ts` | Questions adaptatives décrites en données ; les réponses produisent étiquettes et scores |
-| Règles | `rules.ts` | Conditions → conclusions, avec justification lisible |
-| Résolution | `resolver.ts`, `ai.ts` | Chaîne **règles → connaissances → calcul → IA** ; l'IA n'est appelée qu'en dernier recours, si elle est autorisée, et ses réponses sont mises en cache |
-| Connaissances | `catalog.ts` | Catalogue indexé par étiquettes, recherche par mots avec taux de couverture |
-| Tâches | `queue.ts` | File à priorités, concurrence limitée, progression, annulation |
+## 1. Principes
 
-### Cycle de vie d'une mise à jour de module
+1. **Un noyau indépendant.** `core` ne connaît ni l'interface graphique, ni React, ni un fournisseur d'IA, ni une plateforme.
+2. **Tout passe par des contrats.** Chaque système expose une interface TypeScript (et, côté Rust, un trait). On peut changer l'implémentation sans toucher aux utilisateurs du contrat.
+3. **Capacités plutôt que suppositions.** Le code demande « ai-je le droit et la possibilité de lancer un processus ? » au lieu de supposer qu'il est sur desktop.
+4. **L'humain décide.** L'IA propose dans un espace temporaire ; rien n'atteint une version stable sans approbation (voir [SECURITY](SECURITY.md)).
+5. **Les permissions sont vérifiées au plus bas niveau** : dans le backend (Rust sur desktop, serveur sur le web), jamais seulement dans l'interface.
+6. **Déterministe d'abord.** Règles et calculs avant l'IA, local avant cloud quand la confidentialité l'exige.
+7. **Mesurer avant d'optimiser**, et ne rien charger qui ne sert pas encore.
 
-1. Une `UpdateSource` annonce une `Release` (version, canal, notes, code du module chargé à la demande).
-2. `updates.apply(id)` : le registre arrête les modules dépendants, remplace le module, appelle `migrate(ancienneVersion)`, puis redémarre le tout.
-3. La version installée est persistée ; au démarrage suivant, le noyau la restaure.
-4. `updates.rollback(id)` revient à la version précédente (version livrée ou version publiée).
+## 2. Vue d'ensemble
 
-Un remplacement qui casserait un module dépendant (plage semver non satisfaite) est refusé.
+```mermaid
+flowchart TB
+  subgraph Apps["Applications (coquilles)"]
+    FW[Forge Web]
+    FD[Forge Desktop · Tauri 2]
+    FM[Forge Mobile · Tauri 2]
+    HOPE[Produits HOPE]
+    BOREAL[Produits BOREAL]
+  end
 
-## 2. Forge : `@eco/forge`
+  subgraph Studio["Studios (interfaces de création)"]
+    CS[Code Studio]
+    VS[Visual Studio]
+  end
+
+  subgraph Services["Systèmes Forge"]
+    CTRL[Forge Control<br/>permissions · approbations · journal]
+    EVO[Forge Evolution<br/>versions · migrations · retours arrière]
+    AI[Intelligence Hub<br/>routage · fournisseurs · agents]
+    RT[Forge Runtime<br/>exécution isolée]
+    SYNC[Forge Sync]
+    BP[Forge Blueprint<br/>format · validation]
+  end
+
+  subgraph Core["Forge Core (sans interface, sans IA)"]
+    K[Noyau · configuration · événements]
+    MOD[Registre de modules]
+    CTR[Contrats]
+    PRJ[Projets & espaces de travail]
+  end
+
+  subgraph Platform["Adaptateurs de plateforme"]
+    FS[Fichiers]
+    PROC[Processus]
+    SEC[Secrets]
+    DB[(Base : SQLite / IndexedDB)]
+    NET[Réseau]
+  end
+
+  Apps --> Studio --> Services --> Core
+  Apps --> Services
+  Services --> Platform
+  Core --> Platform
+  AI -. toute action passe par .-> CTRL
+  RT -. toute action passe par .-> CTRL
+  EVO -. toute intégration passe par .-> CTRL
+```
+
+**Règle de dépendance** : une flèche va toujours vers le bas. `core` ne dépend de rien ; un système ne dépend jamais d'une application ; deux marques ne dépendent jamais l'une de l'autre.
+
+## 3. Structure des dossiers proposée
 
 ```
-questionnaire (données) ──► règles (données) ──► plan technique (Blueprint)
-                                                    │
-     ┌──────────────────────────────────────────────┼─────────────────────────┐
-  Forge AI (Vision, Analyse, Architecture,       Builder, Data, Render,    Update, Documentation
-  Documentations, Versions, Tests,               Network, Security
-  Prototypes, Références)
+forge/                         (racine du monorepo)
+├─ apps/                       Coquilles : assemblent les systèmes, aucune logique métier
+│  ├─ forge-web/               ← apps/forge actuel (renommé)
+│  ├─ forge-desktop/           Tauri 2 : src/ (réutilise forge-web) + src-tauri/ (Rust)
+│  └─ forge-mobile/            Tauri 2 mobile (phase tardive)
+├─ core/                       @forge/core : noyau, événements, registre de modules, configuration
+├─ packages/                   Briques partagées
+│  ├─ contracts/               Types + schémas Zod de tous les contrats (manifestes, Blueprint, permissions…)
+│  ├─ blueprint/               Format Blueprint : validation, migrations, cohérence avec le code
+│  ├─ control/                 Permissions, approbations, journal d'audit
+│  ├─ evolution/               Versions, staging, tests de compatibilité, retours arrière (Git)
+│  ├─ storage/                 Adaptateurs : mémoire, IndexedDB, SQLite
+│  ├─ ui/                      Système de design neutre, thèmes par marque
+│  └─ forge-domain/            ← packages/forge actuel : questionnaire, catalogues, planificateurs
+├─ intelligence/               Intelligence Hub
+│  ├─ hub/                     Routeur, politique, classification de confidentialité
+│  ├─ providers/               ollama/, llamacpp/, openai-compatible/, anthropic/, gemini/
+│  └─ agents/                  Architect, Developer, Analyst, Tester, Optimizer, Maintainer
+├─ studio/
+│  ├─ code/                    Code Studio (éditeur, arborescence, recherche)
+│  └─ visual/                  Visual Studio (graphe nodal)
+├─ runtime/
+│  ├─ host/                    API TypeScript du runtime
+│  └─ crates/forge-runtime/    Exécution isolée côté Rust (desktop)
+├─ sync/                       Moteur de synchronisation et de détection de conflits
+├─ brands/
+│  ├─ hope/                    Identité, configuration, permissions, applications HOPE (← apps/hope)
+│  └─ boreal/                  Identité, configuration, permissions, applications BOREAL
+├─ projects/
+│  └─ templates/               Modèles de projets (les projets des utilisateurs vivent HORS du dépôt)
+├─ tests/
+│  ├─ e2e/                     Playwright
+│  └─ compat/                  Tests de compatibilité entre versions de modules
+└─ docs/
 ```
 
-| Module | Identifiant | Ce qu'il fait aujourd'hui |
-|---|---|---|
-| Forge Core | `forge.core` | Projets (création, modification, versions, retour arrière), catalogues, questionnaire, plan technique, installateurs d'outils et de projets |
-| Forge AI | `forge.ai` | Dossier complet du projet ; `ask()` par règles → connaissances → IA (désactivée par défaut) |
-| · Vision | `forge.ai.vision` | Pitch, public, objectifs, piliers, critères de réussite |
-| · Analyse | `forge.ai.analyse` | Complexité, effort, faisabilité, risques et parades, manques |
-| · Architecture | `forge.ai.architecture` | Style d'architecture et couches selon le type de projet, schéma Mermaid |
-| · Documentations | `forge.ai.documentation` | README du projet en Markdown |
-| · Versions | `forge.ai.versions` | Feuille de route, choix du numéro de version, journal |
-| · Tests | `forge.ai.tests` | Plan de tests adapté |
-| · Prototypes | `forge.ai.prototypes` | Prototype : objectif, périmètre, étapes en jours |
-| · Références | `forge.ai.references` | Documentation officielle et guides reconnus |
-| Forge Builder | `forge.builder` | Plan de construction ; squelette portable (`forge.json`, schémas, dossiers, README) |
-| Forge Data | `forge.data` | Collections et champs sans code, validation, JSON Schema |
-| Forge Update | `forge.update` | Mises à jour des modules, outils et projets |
-| Forge Network | `forge.network` | Plan de publication, connectivité, connecteurs de publication, archive |
-| Forge Render | `forge.render` | Profils d'export, file de rendu |
-| Forge Security | `forge.security` | Audit : secrets, données personnelles, licences, services tiers |
-| Forge Documentation | `forge.documentation` | Documentation de Forge, générée depuis les modules installés |
+**Migration depuis l'existant** : uniquement des déplacements et renommages, faits **en une seule étape dédiée**, après approbation (décision P-02 dans [DECISIONS](DECISIONS.md)). Aucun code n'est réécrit à cette occasion.
 
-Les **outils** (Studio audio, Atelier 3D, Laboratoire moteur…) sont déclarés dans `catalog/tools.ts` avec leur version et leur maturité (`disponible`, `prototype`, `prévu`). Les studios marqués `prévu` sont conçus et planifiés, pas encore construits : ce sont les prochains chantiers.
+## 4. Les systèmes et leurs contrats
 
-### Ajouter quelque chose sans toucher au moteur
+Les contrats ci-dessous sont la **cible**. Ils seront écrits dans `packages/contracts` avec des schémas Zod pour valider les données qui entrent dans le système (fichiers, réseau, IA).
 
-- **Une question** : `questionnaire.ts` (données).
-- **Une recommandation** : une règle dans `rules.ts`.
-- **Une technologie ou un outil** : `catalog/`.
-- **Une nouvelle version d'un module ou d'un outil** : une entrée dans `releases/index.ts` (plus tard : une source de mises à jour en ligne).
+### 4.1 Forge Core
 
-## 3. Efficacité
-
-- Seuls les manifestes sont en mémoire au démarrage ; chaque module est un fichier séparé (1 à 14 Ko), chargé à son activation.
-- Le cerveau n'a aucune dépendance ; Forge n'utilise ni framework CSS ni police externe.
-- Écritures de stockage regroupées, index inversé pour les catalogues, cache LRU pour les réponses.
-
-## 4. Brancher Hope et Boreal
+Rôle : initialisation, configuration, événements, projets, registre de modules, services partagés. **Existe déjà en partie** (`packages/core`).
 
 ```ts
-import { createKernel } from '@eco/core';
-const kernel = createKernel({ app: 'hope', modules: [/* modules de Hope */] });
-await kernel.start();
+interface Kernel {
+  readonly context: ExecutionContext;            // marque, espace de travail, plateforme, capacités
+  readonly bus: EventBus<CoreEvents>;
+  readonly modules: ModuleRegistry;
+  readonly config: ConfigStore;                  // configuration par niveau (voir §5)
+  service<T>(id: ServiceId): T;                  // services fournis par les adaptateurs de plateforme
+  start(): Promise<void>;
+  stop(): Promise<void>;
+}
+
+interface ExecutionContext {
+  brand: BrandId;                                // 'forge' | 'hope' | 'boreal'
+  workspaceId: string;
+  platform: 'web' | 'windows' | 'macos' | 'linux' | 'android' | 'ios';
+  capabilities: ReadonlySet<Capability>;         // ce que la plateforme sait faire
+}
+
+type Capability =
+  | 'fs.project' | 'fs.any' | 'process.spawn' | 'git' | 'secrets.secure'
+  | 'db.sqlite' | 'ai.local' | 'net' | 'gpu.webgpu';
 ```
 
-Hope pourra notamment reprendre : `VersionedStore` (ses données ont déjà besoin de migrations), le moteur de questionnaires (bilans de bien-être) et la chaîne de résolution (règles avant l'appel à Gemini).
+### 4.2 Forge Modules
+
+Rôle : modules indépendants, installables, désinstallables, mis à jour séparément. **Existe en partie** (`core/src/registry.ts`). Il manque les champs marqués ★.
+
+```ts
+interface ModuleManifest {
+  id: string;                    // « forge.studio.code », unique et stable
+  name: string;
+  version: string;               // semver
+  description: string;
+  dependencies: Record<string, string>;    // id → plage semver ; cycles refusés
+  permissions: PermissionRequest[];        // ★ ce que le module demande (voir SECURITY)
+  config: { schema: JsonSchema; defaults: unknown };   // ★ configuration validée
+  contract: { provides: string[]; consumes: string[] };// ★ services fournis et utilisés
+  docs: string;                            // ★ chemin de la documentation
+  tests: string[];                         // ★ suites à exécuter avant installation/mise à jour
+  compatibility: {                         // ★
+    core: string;                          // plage du noyau supportée
+    platforms: Platform[];
+    brands?: BrandId[];                    // absent = toutes
+  };
+  signature?: string;                      // ★ obligatoire pour un module téléchargé
+}
+
+interface ModuleLifecycle {
+  install(pkg: ModulePackage): Promise<ApprovalRequest>;  // préparé, puis soumis à approbation
+  uninstall(id: string): Promise<ApprovalRequest>;        // vérifie qu'aucun module n'en dépend
+  activate(id: string): Promise<void>;
+  deactivate(id: string): Promise<void>;
+}
+```
+
+### 4.3 Forge Evolution
+
+Rôle : versions, comparaisons, migrations, tests de compatibilité, sauvegardes, retours arrière, historique. **Existe en partie** (`core/src/updates.ts`), mais applique aujourd'hui les mises à jour immédiatement.
+
+Cycle cible d'un changement (module, outil ou projet) :
+
+```mermaid
+sequenceDiagram
+  participant U as Utilisateur
+  participant E as Evolution
+  participant S as Espace de travail isolé
+  participant T as Tests
+  participant C as Control
+  U->>E: proposer la mise à jour X → 2.0
+  E->>S: créer un espace séparé (branche Git / copie)
+  E->>S: appliquer + migrations
+  E->>T: tests du module + tests de compatibilité
+  T-->>E: rapport
+  E->>C: demande d'approbation (diff, rapport, risques)
+  C->>U: présenter
+  U-->>C: approuve
+  C->>E: autorisé (jeton à usage unique)
+  E->>E: sauvegarde → intégration → historique
+  Note over E: retour arrière possible à tout moment
+```
+
+```ts
+interface Evolution {
+  prepare(change: ChangeProposal): Promise<StagedChange>;   // espace séparé, jamais la version stable
+  verify(staged: StagedChange): Promise<VerificationReport>;// tests + compatibilité + diff
+  submit(staged: StagedChange): Promise<ApprovalRequest>;   // passe par Control
+  integrate(approval: ApprovalGrant): Promise<HistoryEntry>;// refusé sans autorisation valide
+  rollback(targetId: string, to?: string): Promise<ApprovalRequest>;
+  history(targetId: string): Promise<HistoryEntry[]>;
+}
+```
+
+Git est la fondation sur desktop (un dépôt par projet, une branche par changement préparé). Sur le web, un historique équivalent est stocké en base. Voir [DECISIONS](DECISIONS.md), P-08.
+
+### 4.4 Forge Control
+
+Rôle : permissions, approbations, journal d'audit. **N'existe pas.** C'est la **première brique à construire** (voir [ROADMAP](ROADMAP.md)).
+
+```ts
+type PermissionKind =
+  | 'project.edit'       // modification ordinaire
+  | 'deps.install'       // installation de dépendances
+  | 'fs.delete'          // suppression de fichiers
+  | 'data.migrate'       // migrations
+  | 'system.exec'        // opérations système (processus, réseau sortant)
+  | 'deploy'             // déploiement / publication
+  | 'ai.cloud.sensitive';// envoi de données confidentielles à une IA distante
+
+interface PermissionRequest { kind: PermissionKind; scope: Scope; reason: string; }
+interface Scope { brand: BrandId; workspaceId?: string; projectId?: string; paths?: string[]; }
+
+interface Control {
+  check(actor: Actor, req: PermissionRequest): Decision;            // 'allow' | 'ask' | 'deny'
+  request(actor: Actor, req: PermissionRequest, evidence: Evidence): Promise<ApprovalRequest>;
+  decide(id: string, by: HumanUser, verdict: 'approve' | 'reject', note?: string): Promise<ApprovalGrant | null>;
+  audit(event: AuditEvent): void;                                   // ajout seul, jamais modifié
+}
+
+type Actor = { kind: 'human'; userId: string } | { kind: 'agent'; role: AgentRole; sessionId: string }
+           | { kind: 'module'; moduleId: string };
+```
+
+Une `ApprovalGrant` est **à usage unique**, limitée à une action et à une portée, et expire. Le backend la vérifie, quel que soit l'appelant.
+
+### 4.5 Forge Runtime
+
+Rôle : lancer outils et créations de façon contrôlée. **N'existe pas** (seule la file de tâches existe).
+
+```ts
+interface Runtime {
+  run(spec: RunSpec, grant: ApprovalGrant | null): Promise<RunHandle>;
+}
+interface RunSpec {
+  projectId: string;
+  kind: 'script' | 'process' | 'wasm' | 'preview';
+  entry: string;
+  limits: { cpuMs?: number; memoryMb?: number; wallMs: number; network: 'none' | 'allowlist'; fs: 'project-readonly' | 'project-rw' };
+}
+interface RunHandle { id: string; logs: AsyncIterable<LogLine>; stop(): Promise<void>; result: Promise<RunResult>; }
+```
+
+Isolation par niveau, selon la plateforme : Web Worker / iframe isolée (web) → WebAssembly (toutes plateformes) → processus enfant restreint, piloté par Rust (desktop) → conteneur (option avancée desktop). Le code généré n'est **jamais** exécuté dans le processus principal.
+
+### 4.6 Forge Sync
+
+Rôle : synchroniser projets, configurations, modules, versions, documents, ressources. **N'existe pas** ; prévu tard.
+
+```ts
+interface SyncEngine {
+  plan(): Promise<SyncPlan>;                    // ce qui partirait / arriverait, sans rien faire
+  apply(plan: SyncPlan): Promise<SyncReport>;   // jamais d'écrasement silencieux
+}
+interface SyncItem { id: string; kind: 'project' | 'config' | 'module' | 'version' | 'document' | 'asset'; hash: string; clock: VersionVector; sensitivity: Sensitivity; }
+type Conflict = { item: SyncItem; local: Revision; remote: Revision; resolution?: 'keep-local' | 'keep-remote' | 'merge' };
+```
+
+Les éléments de sensibilité `secret` ne sont **jamais** synchronisés, et les éléments `confidential` ne le sont que sur autorisation. Un conflit est toujours présenté à l'utilisateur.
+
+### 4.7 Forge Blueprint
+
+Rôle : description universelle d'un projet, lisible par l'humain et par l'IA, validée et versionnée. Spécification complète : [BLUEPRINT_SPEC](BLUEPRINT_SPEC.md).
+
+### 4.8 Intelligence Hub
+
+Rôle : IA hybride locale/cloud, routage, agents. Spécification : [AI_ARCHITECTURE](AI_ARCHITECTURE.md).
+
+### 4.9 Studios
+
+| Studio | Rôle | Technologie évaluée | Contrat partagé |
+|---|---|---|---|
+| Code Studio | édition, fichiers, recherche, débogage, analyse, dépendances | Monaco (desktop/web), CodeMirror 6 en repli mobile | lit et écrit via `ProjectFS` + `Control` |
+| Visual Studio | composants, connexions de modules, graphe nodal, architecture, interfaces | React Flow (`@xyflow/react`) | lit et écrit le **Blueprint** |
+
+Les deux studios manipulent le **même projet** : le Visual Studio modifie le Blueprint, qui reste synchronisé avec les fichiers grâce aux règles de cohérence de `BLUEPRINT_SPEC`.
+
+## 5. Isolation des marques
+
+```mermaid
+flowchart LR
+  subgraph Forge["Fondation Forge (code partagé)"]
+    M1[Module A] --- M2[Module B]
+  end
+  subgraph H["Espace HOPE"]
+    HC[config hope] --- HP[permissions hope] --- HD[(données hope)] --- HT[thème hope]
+  end
+  subgraph B["Espace BOREAL"]
+    BC[config boreal] --- BP[permissions boreal] --- BD[(données boreal)] --- BT[thème boreal]
+  end
+  Forge --> H
+  Forge --> B
+  H x--x B
+```
+
+| Élément | Règle |
+|---|---|
+| Code | Partagé : un module est installé une fois, utilisé par les deux marques. |
+| Données | Une base (ou un espace de noms) **par marque**, puis par espace de travail. Le noyau refuse toute lecture hors de `ExecutionContext.brand`. |
+| Permissions | Accordées **par marque** : une autorisation donnée dans HOPE ne vaut rien dans BOREAL. |
+| Configuration | Niveaux : défauts du module → marque → espace de travail → projet. Jamais de configuration partagée implicitement. |
+| Identité visuelle | `packages/ui` fournit des composants neutres ; chaque marque fournit ses jetons de design (`brands/*/theme`). |
+| Projets | Un projet appartient à une marque ; il peut **réutiliser un module**, jamais dépendre d'un autre projet. |
+
+## 6. Adaptateurs de plateforme
+
+Chaque capacité est un contrat avec une implémentation par plateforme, enregistrée au démarrage :
+
+| Contrat | Web | Desktop | Mobile |
+|---|---|---|---|
+| `ProjectFS` | OPFS / File System Access | Rust (`std::fs`), limité au dossier du projet | bac à sable de l'application |
+| `ProcessHost` | indisponible | Rust, restreint par Control | indisponible |
+| `SecretStore` | indisponible (secrets côté serveur) | trousseau du système | Keystore / Keychain |
+| `Database` | SQLite WASM ou IndexedDB | SQLite natif | SQLite natif |
+| `GitHost` | historique en base | Git | historique en base |
+| `LocalAI` | `localhost` si installé et autorisé | Ollama / llama.cpp | petits modèles, plus tard |
+
+L'interface masque ou désactive ce qui n'est pas disponible, avec une explication. Elle ne fait jamais semblant.
+
+## 7. Stratégie de tests
+
+| Niveau | Outil | Quoi | Quand |
+|---|---|---|---|
+| Unitaires | Vitest | chaque paquet, chaque contrat | à chaque modification |
+| Contrats | Vitest + schémas Zod | toute implémentation d'un contrat passe la même suite (ex. tous les adaptateurs `Database`) | à chaque modification |
+| Rust | `cargo test` | runtime, secrets, permissions côté backend | à chaque modification Rust |
+| Compatibilité | Vitest (`tests/compat`) | module en version N+1 face aux dépendants et aux données en version N (migrations) | avant toute intégration (Evolution) |
+| De bout en bout | Playwright (`tests/e2e`) | parcours principaux de Forge Web ; Desktop via WebDriver Tauri plus tard | avant chaque fusion |
+| Sécurité | tests dédiés | refus de permission, contournement par un agent, fuite de secret dans les journaux | à chaque modification de Control, Hub ou Runtime |
+| Performance | mesures scriptées | temps de démarrage, poids des bundles, mémoire | à chaque jalon ; budgets dans [CONVENTIONS](CONVENTIONS.md) |
+
+Une fonctionnalité n'est **terminée** que si ses tests passent, sa documentation est à jour et elle a été vérifiée sur au moins une plateforme réelle.
+
+## 8. État actuel → cible
+
+| Existant | Devient |
+|---|---|
+| `packages/core` (`@eco/core`) | `core/` (`@forge/core`) ; `ai.ts` et `resolver.ts` partent dans `intelligence/hub` ; `updates.ts` est la base de `packages/evolution` |
+| `packages/forge` (`@eco/forge`) | `packages/forge-domain` (questionnaire, catalogues, planificateurs) |
+| `apps/forge` | `apps/forge-web` |
+| `apps/hope` | `brands/hope/apps/hope-home` (après correction de la faille S1) |
+| `apps/boreal` | `brands/boreal/` |
+| `docs/ARCHITECTURE.md` (ancienne version : description de l'implémentation actuelle) | remplacée par ce document ; l'ancienne version reste dans l'historique Git (commit `2771e86`) |

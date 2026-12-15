@@ -1,0 +1,159 @@
+# Forge Intelligence Hub — architecture de l'IA
+
+_Statut : **proposition** · Voir aussi : [ARCHITECTURE](ARCHITECTURE.md), [SECURITY](SECURITY.md)_
+
+> **En clair** : le Hub est un aiguilleur. Pour chaque demande, il regarde ce qu'elle contient (est-ce confidentiel ?), ce qu'elle exige (est-ce difficile ?) et ce qui est disponible (y a-t-il un modèle local ? du réseau ?). Il applique d'abord **vos règles**, puis choisit le moteur le plus adapté. L'IA ne touche jamais directement à vos fichiers : elle **propose**, Forge Control **autorise**.
+
+## 1. Principes
+
+1. **Indépendant des fournisseurs** : chaque moteur est un adaptateur derrière le même contrat.
+2. **La confidentialité est une contrainte absolue, pas un critère.** Elle filtre les moteurs avant tout calcul de coût ou de qualité.
+3. **Déterministe d'abord** : si des règles ou la base de connaissances répondent, aucun modèle n'est appelé (c'est la chaîne qui existe déjà dans `core/src/resolver.ts`).
+4. **Peu de modèles, plusieurs rôles** : les six agents partagent les mêmes modèles, avec des instructions et des outils différents.
+5. **L'IA n'a aucun pouvoir propre** : elle appelle des outils, et chaque outil passe par Forge Control.
+6. **Les clés ne quittent jamais le backend** et n'apparaissent jamais dans les journaux.
+
+## 2. Vue d'ensemble
+
+```mermaid
+flowchart LR
+  REQ[Demande<br/>agent + tâche + données] --> DET{Règles /<br/>connaissances ?}
+  DET -- réponse sûre --> OUT[Réponse]
+  DET -- non --> CLS[Classification<br/>confidentialité + complexité]
+  CLS --> POL[Politique utilisateur<br/>local / cloud / auto]
+  POL --> FIL[Filtre dur<br/>confidentialité · disponibilité · capacités]
+  FIL -- aucun moteur autorisé --> ASK[Refus expliqué<br/>ou demande d'autorisation à Control]
+  FIL --> SCORE[Score<br/>qualité · latence · coût · ressources]
+  SCORE --> PRV[Adaptateur choisi]
+  PRV --> OUT
+  PRV -. échec .-> SCORE
+  OUT --> AUD[Journal : métadonnées seulement]
+```
+
+## 3. Composants
+
+| Composant | Rôle | Dossier cible |
+|---|---|---|
+| `ProviderAdapter` | Parler à un moteur (Ollama, llama.cpp, fournisseurs cloud) | `intelligence/providers/*` |
+| `ModelRegistry` | Décrire chaque modèle : capacités, contexte, local/cloud, coût, latence mesurée | `intelligence/hub` (s'appuie sur `Catalog`) |
+| `ResourceProbe` | Mesurer la mémoire, le GPU, la batterie et le réseau disponibles | adaptateur de plateforme (Rust sur desktop) |
+| `TaskProfiler` | Estimer la complexité d'une tâche et la taille du contexte | `intelligence/hub` |
+| `PrivacyClassifier` | Étiqueter les données : `public`, `internal`, `confidential`, `secret` | `intelligence/hub` (réutilise la détection de secrets de Forge Security) |
+| `Policy` | Règles de l'utilisateur, par marque et par projet | `intelligence/hub` |
+| `Router` | Filtrer puis classer les moteurs | `intelligence/hub` |
+| `Agents` | Rôles spécialisés : instructions, outils permis, permissions | `intelligence/agents` |
+| `SecretStore` | Clés API : trousseau du système (desktop), serveur (web) | adaptateur de plateforme |
+
+## 4. Contrats
+
+```ts
+type Sensitivity = 'public' | 'internal' | 'confidential' | 'secret';
+type EngineLocation = 'local' | 'cloud';
+
+interface ModelInfo {
+  id: string;                        // « ollama:qwen2.5-coder:7b », « cloud:fournisseur/modèle »
+  provider: string;
+  location: EngineLocation;
+  capabilities: Array<'chat' | 'code' | 'tools' | 'vision' | 'embeddings' | 'json'>;
+  contextTokens: number;
+  quality: 1 | 2 | 3 | 4 | 5;        // niveau estimé, ajustable par l'utilisateur
+  costPerMTokens?: { input: number; output: number };   // cloud uniquement
+  requirements?: { memoryGb: number; gpu?: boolean };   // local uniquement
+}
+
+interface ProviderAdapter {
+  id: string;
+  location: EngineLocation;
+  available(): Promise<boolean>;                         // serveur local lancé ? réseau ? clé présente ?
+  listModels(): Promise<ModelInfo[]>;
+  complete(req: AIRequest, signal: AbortSignal): Promise<AIResponse>;
+  stream?(req: AIRequest, signal: AbortSignal): AsyncIterable<AIChunk>;
+}
+
+interface TaskProfile {
+  agent: AgentRole;
+  complexity: 'simple' | 'moyenne' | 'complexe';
+  needs: ModelInfo['capabilities'];
+  contextTokens: number;
+  sensitivity: Sensitivity;          // le maximum des données incluses
+  latency: 'interactive' | 'background';
+}
+
+interface AIPolicy {
+  mode: 'local-only' | 'cloud-only' | 'auto';
+  allowCloudFor: Sensitivity[];      // défaut : ['public', 'internal']
+  maxCostPerTaskUsd?: number;
+  preferredModels?: Partial<Record<AgentRole, string>>;
+  scope: { brand: BrandId; projectId?: string };   // politique par marque, surchargeable par projet
+}
+
+interface RoutingDecision {
+  model: ModelInfo | null;
+  reason: string;                    // explication lisible, affichée à l'utilisateur
+  rejected: Array<{ model: string; because: string }>;
+  requiresApproval?: PermissionRequest;            // ex. 'ai.cloud.sensitive'
+}
+```
+
+## 5. Algorithme de routage
+
+1. **Niveau déterministe** : règles → base de connaissances → calcul. Si l'un d'eux répond avec assez de confiance, aucun modèle n'est appelé.
+2. **Classification** : la sensibilité de la demande est le **maximum** des sensibilités de tout ce qu'elle contient (fichiers, Blueprint, texte saisi). Un secret détecté donne `secret`.
+3. **Filtres durs** (élimination, jamais compensée par un score) :
+   - `secret` → **aucun moteur** : le contenu est retiré ou la tâche refusée.
+   - `confidential` → moteurs **locaux** uniquement, sauf `ApprovalGrant` explicite pour `ai.cloud.sensitive`.
+   - mode `local-only` → locaux uniquement ; mode `cloud-only` → cloud uniquement, **mais les filtres de confidentialité s'appliquent quand même** (une tâche confidentielle en `cloud-only` est refusée avec une explication, jamais envoyée).
+   - moteur indisponible, capacité manquante, contexte trop petit, mémoire insuffisante → éliminé.
+4. **Score** des moteurs restants (poids réglables) : adéquation qualité/complexité, latence (prioritaire en mode interactif), coût (plafond de la politique), charge des ressources locales (batterie, mémoire libre).
+5. **Repli** : en cas d'échec, moteur suivant **parmi ceux déjà autorisés** ; jamais de repli vers un moteur que les filtres avaient éliminé.
+6. **Journal** : modèle choisi, raison, durée, tokens, coût estimé. Le contenu des demandes n'est **pas** journalisé par défaut.
+
+> Le routage automatique ne peut **jamais** contourner l'étape 3. Ce point est couvert par des tests de sécurité dédiés.
+
+## 6. Agents spécialisés
+
+Un agent = **instructions** + **outils permis** + **permissions maximales**. Les agents partagent les mêmes modèles.
+
+| Agent | Mission | Outils permis (exemples) | Permissions maximales |
+|---|---|---|---|
+| **Architect** | Concevoir et faire évoluer le Blueprint, l'architecture | lire projet, lire/proposer Blueprint | `project.edit` (Blueprint, espace temporaire) |
+| **Developer** | Écrire et modifier le code | lire/écrire fichiers en espace temporaire, rechercher | `project.edit` (espace temporaire) ; `deps.install` sur demande |
+| **Analyst** | Comprendre un projet, ses risques, ses performances | lire, mesurer, rechercher | lecture seule |
+| **Tester** | Écrire et lancer les tests | écrire tests en espace temporaire, Runtime | `system.exec` limité au Runtime isolé |
+| **Optimizer** | Proposer des optimisations mesurées | lire, mesurer, Runtime | lecture + Runtime isolé |
+| **Maintainer** | Mises à jour, migrations, dépendances | Evolution (préparer, vérifier) | `data.migrate`, `deps.install` (sur approbation) |
+
+Ce qui existe déjà et sera réutilisé : les sous-modules déterministes de Forge AI (Vision, Analyse, Architecture, Tests, Versions, Prototypes). Ils deviennent les **outils et le niveau déterministe** de ces agents.
+
+## 7. Moteurs prévus
+
+| Moteur | Type | Accès | Remarques |
+|---|---|---|---|
+| **Ollama** | local | API HTTP sur `localhost` (par défaut port 11434) | installation simple, gère le téléchargement des modèles |
+| **llama.cpp** (`llama-server`) | local | API HTTP compatible OpenAI | plus léger, plus de réglages ; adapté aux machines modestes |
+| Compatible OpenAI (générique) | local ou cloud | `/v1/chat/completions` | couvre de nombreux serveurs avec **un seul** adaptateur |
+| Anthropic, Google Gemini, autres | cloud | SDK ou HTTP via le backend | un adaptateur chacun, ajoutés selon les besoins |
+
+Hope utilise aujourd'hui Gemini directement depuis le navigateur (faille S1 dans [AUDIT](AUDIT.md)). Il passera par le Hub.
+
+## 8. Clés et secrets
+
+- **Desktop** : clés dans le trousseau du système, lues uniquement par le backend Rust, qui fait lui-même l'appel réseau. L'interface ne voit jamais la clé.
+- **Web** : aucune clé cloud dans le navigateur. Soit un relais serveur détient la clé, soit seule l'IA locale est disponible.
+- **Mobile** : Keystore / Keychain via le backend, même principe que le desktop.
+- **Journaux** : passage systématique par un filtre de masquage (réutilise `scanSecrets`).
+- **Synchronisation** : les clés ne sont jamais synchronisées.
+
+## 9. Performance et ressources
+
+- Les modèles locaux ne sont **pas** gardés en mémoire en permanence : chargés à la demande, libérés après inactivité (le moteur local sait le faire).
+- Les réponses identiques sont mises en cache (cache LRU existant). Le cache est cloisonné par marque.
+- Le `ResourceProbe` évite de lancer un modèle de 7–8 milliards de paramètres sur une machine qui n'a pas la mémoire nécessaire.
+- Les tâches de fond passent par la file de tâches existante, avec une concurrence limitée.
+
+## 10. Phases de construction
+
+1. Contrats + `ModelRegistry` + `Policy` + `Router` avec **adaptateurs simulés** et tests de sécurité du routage.
+2. Adaptateur Ollama, puis llama.cpp (desktop).
+3. Un adaptateur cloud derrière le backend + `SecretStore`.
+4. Agents Analyst et Architect (lecture seule) → puis Developer, Tester, Maintainer, **seulement après** Forge Control et le Runtime.
