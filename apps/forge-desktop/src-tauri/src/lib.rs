@@ -1,0 +1,457 @@
+//! Forge pour ordinateur : la même interface que Forge web, avec un backend Rust qui
+//! garde les données (SQLite), les secrets (trousseau du système) et la décision finale
+//! sur les actions sensibles (Forge Control, fenêtres du système).
+
+pub mod control;
+pub mod secrets;
+pub mod storage;
+
+use control::{Actor, Approver, Control, Decision, Refusal, Request};
+use secrets::{parse_ref, SystemVault, Vault};
+use serde::Serialize;
+use serde_json::Value;
+use std::sync::Arc;
+use storage::Store;
+use tauri::{AppHandle, Manager, State};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+
+/// Cette application est celle de Forge : les données et secrets des autres marques lui sont fermés.
+pub const BRAND: &str = "forge";
+const MAX_SECRET_BYTES: usize = 16 * 1024;
+const MAX_EXPORT_BYTES: usize = 64 * 1024 * 1024;
+
+pub struct Backend {
+    pub store: Arc<Store>,
+    pub control: Arc<Control>,
+    pub vault: Arc<dyn Vault>,
+}
+
+type Shared = Arc<Backend>;
+type CmdResult<T> = Result<T, Refusal>;
+
+fn internal(e: impl ToString) -> Refusal {
+    Refusal::Internal(e.to_string())
+}
+
+/// Exécute un travail qui peut attendre une réponse humaine, hors du fil de l'interface.
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> CmdResult<T> + Send + 'static,
+) -> CmdResult<T> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(internal)?
+}
+
+// ---------------------------------------------------------------- Stockage
+
+#[tauri::command]
+fn storage_get(state: State<'_, Shared>, key: String) -> CmdResult<Option<String>> {
+    state.store.get(&key).map_err(internal)
+}
+
+#[tauri::command]
+fn storage_set(state: State<'_, Shared>, key: String, value: String) -> CmdResult<()> {
+    state.store.set(&key, &value).map_err(Refusal::Invalid)
+}
+
+#[tauri::command]
+fn storage_delete(state: State<'_, Shared>, key: String) -> CmdResult<()> {
+    state.store.delete(&key).map_err(internal)
+}
+
+#[tauri::command]
+fn storage_keys(state: State<'_, Shared>, prefix: String) -> CmdResult<Vec<String>> {
+    state.store.keys(&prefix).map_err(internal)
+}
+
+// ---------------------------------------------------------------- Forge Control
+
+/// Porte d'autorisation de l'interface : décide, demande si nécessaire, journalise.
+#[tauri::command]
+async fn control_authorize(
+    state: State<'_, Shared>,
+    actor: Actor,
+    request: Request,
+) -> CmdResult<()> {
+    let b = state.inner().clone();
+    blocking(move || b.control.run(&actor, &request)).await
+}
+
+#[derive(Serialize)]
+struct PolicyLine {
+    kind: String,
+    decision: Decision,
+    locked: bool,
+}
+
+#[tauri::command]
+fn control_policy(state: State<'_, Shared>) -> Vec<PolicyLine> {
+    state
+        .control
+        .policy()
+        .into_iter()
+        .map(|(kind, decision)| PolicyLine {
+            locked: control::ALWAYS_ASK.contains(&kind.as_str()),
+            kind,
+            decision,
+        })
+        .collect()
+}
+
+#[tauri::command]
+async fn control_set_rule(
+    state: State<'_, Shared>,
+    kind: String,
+    decision: Decision,
+) -> CmdResult<()> {
+    let b = state.inner().clone();
+    blocking(move || b.control.set_rule(&kind, decision)).await
+}
+
+#[derive(Serialize)]
+struct AuditView {
+    entries: Vec<control::AuditEntry>,
+    integrity: control::Integrity,
+}
+
+#[tauri::command]
+fn control_audit(state: State<'_, Shared>, limit: Option<usize>) -> CmdResult<AuditView> {
+    Ok(AuditView {
+        entries: state
+            .control
+            .audit(limit.unwrap_or(200).min(1000))
+            .map_err(internal)?,
+        integrity: state.control.verify().map_err(internal)?,
+    })
+}
+
+// ---------------------------------------------------------------- Coffre-fort
+
+pub fn secret_set_op(b: &Backend, actor: &Actor, reference: &str, value: &str) -> CmdResult<()> {
+    parse_ref(reference, BRAND).map_err(Refusal::Invalid)?;
+    if value.trim().is_empty() || value.len() > MAX_SECRET_BYTES {
+        return Err(Refusal::Invalid(
+            "valeur de secret vide ou trop longue".into(),
+        ));
+    }
+    let exists = b.vault.exists(reference).map_err(internal)?;
+    let (kind, reason) = if exists {
+        (
+            "fs.delete",
+            format!("Remplacer le secret « {reference} » : l’ancienne valeur sera perdue"),
+        )
+    } else {
+        (
+            "project.edit",
+            format!("Enregistrer le secret « {reference} » dans le coffre-fort du système"),
+        )
+    };
+    b.control.run(
+        actor,
+        &Request {
+            kind: kind.into(),
+            target: reference.into(),
+            reason,
+            details: None,
+        },
+    )?;
+    b.vault.set(reference, value).map_err(internal)?;
+    b.control
+        .append("secret.saved", &actor.label(), None, Some(reference), None)?;
+    Ok(())
+}
+
+pub fn secret_delete_op(b: &Backend, actor: &Actor, reference: &str) -> CmdResult<()> {
+    parse_ref(reference, BRAND).map_err(Refusal::Invalid)?;
+    let reason = format!("Supprimer le secret « {reference} » du coffre-fort du système");
+    b.control.run(
+        actor,
+        &Request {
+            kind: "fs.delete".into(),
+            target: reference.into(),
+            reason,
+            details: None,
+        },
+    )?;
+    b.vault.delete(reference).map_err(internal)?;
+    b.control.append(
+        "secret.deleted",
+        &actor.label(),
+        None,
+        Some(reference),
+        None,
+    )?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn secret_set(
+    state: State<'_, Shared>,
+    actor: Actor,
+    reference: String,
+    value: String,
+) -> CmdResult<()> {
+    let b = state.inner().clone();
+    blocking(move || secret_set_op(&b, &actor, &reference, &value)).await
+}
+
+/// Dit seulement si un secret existe : sa valeur ne quitte jamais le backend.
+#[tauri::command]
+fn secret_exists(state: State<'_, Shared>, reference: String) -> CmdResult<bool> {
+    parse_ref(&reference, BRAND).map_err(Refusal::Invalid)?;
+    state.vault.exists(&reference).map_err(internal)
+}
+
+#[tauri::command]
+async fn secret_delete(state: State<'_, Shared>, actor: Actor, reference: String) -> CmdResult<()> {
+    let b = state.inner().clone();
+    blocking(move || secret_delete_op(&b, &actor, &reference)).await
+}
+
+// ---------------------------------------------------------------- Fichiers
+
+pub fn safe_file_name(name: &str) -> Result<String, Refusal> {
+    let ok = !name.is_empty()
+        && name.len() <= 200
+        && !name.starts_with('.')
+        && !name
+            .chars()
+            .any(|c| matches!(c, '/' | '\\' | ':' | '\0') || c.is_control());
+    if ok {
+        Ok(name.to_string())
+    } else {
+        Err(Refusal::Invalid("nom de fichier non valable".into()))
+    }
+}
+
+/// Enregistre un fichier là où vous le choisissez (fenêtre « Enregistrer sous » du système).
+/// Renvoie le nom du fichier écrit, ou rien si vous avez annulé.
+#[tauri::command]
+async fn export_file(
+    app: AppHandle,
+    state: State<'_, Shared>,
+    name: String,
+    contents: String,
+) -> CmdResult<Option<String>> {
+    let name = safe_file_name(&name)?;
+    if contents.len() > MAX_EXPORT_BYTES {
+        return Err(Refusal::Invalid("fichier trop volumineux".into()));
+    }
+    let b = state.inner().clone();
+    blocking(move || {
+        let Some(chosen) = app
+            .dialog()
+            .file()
+            .set_title("Enregistrer")
+            .set_file_name(&name)
+            .blocking_save_file()
+        else {
+            return Ok(None);
+        };
+        let path = chosen.into_path().map_err(internal)?;
+        std::fs::write(&path, contents)
+            .map_err(|e| Refusal::Internal(format!("écriture impossible : {e}")))?;
+        let saved = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or(name);
+        b.control
+            .append("export", "humain:local", None, Some(&saved), None)?;
+        Ok(Some(saved))
+    })
+    .await
+}
+
+// ---------------------------------------------------------------- Démarrage
+
+/// L'interface signale qu'elle a démarré. En mode vérification (FORGE_SMOKE=1), l'application
+/// affiche le rapport et se ferme : c'est le test de fumée du desktop.
+#[tauri::command]
+fn app_ready(app: AppHandle, report: Value) {
+    if std::env::var_os("FORGE_SMOKE").is_none() {
+        return;
+    }
+    println!("FORGE_SMOKE {report}");
+    let active = report
+        .pointer("/modules/active")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let total = report
+        .pointer("/modules/total")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let storage = report.pointer("/storage").and_then(Value::as_str) == Some("desktop");
+    app.exit(if total > 0 && active == total && storage {
+        0
+    } else {
+        3
+    });
+}
+
+/// Fenêtre d'approbation du système : la page ne peut ni l'ouvrir elle-même, ni y répondre.
+struct DialogApprover {
+    app: AppHandle,
+}
+
+impl DialogApprover {
+    fn show(&self, title: &str, message: String, approve: &str, reject: &str) -> bool {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut dialog = self
+            .app
+            .dialog()
+            .message(message)
+            .title(title)
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                approve.into(),
+                reject.into(),
+            ));
+        if let Some(window) = self.app.get_webview_window("main") {
+            dialog = dialog.parent(&window);
+        }
+        dialog.show(move |ok| {
+            let _ = tx.send(ok);
+        });
+        // Pas de réponse (fenêtre fermée, application quittée) = refus.
+        rx.recv().unwrap_or(false)
+    }
+}
+
+impl Approver for DialogApprover {
+    fn ask(&self, actor: &Actor, request: &Request) -> bool {
+        self.show(
+            "Forge · Approbation requise",
+            control::approval_text(actor, request),
+            "Approuver",
+            "Refuser",
+        )
+    }
+    fn confirm(&self, title: &str, message: &str) -> bool {
+        self.show(title, message.into(), "Confirmer", "Annuler")
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    if std::env::var_os("FORGE_SMOKE").is_some() {
+        // Filet de sécurité du test de fumée : ne jamais rester bloqué.
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_secs(90));
+            eprintln!("FORGE_SMOKE délai dépassé");
+            std::process::exit(2);
+        });
+    }
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let dir = app.path().app_data_dir()?;
+            let store = Arc::new(Store::open(&dir.join("forge.sqlite"))?);
+            let control = Arc::new(Control::new(
+                store.clone(),
+                Box::new(DialogApprover {
+                    app: app.handle().clone(),
+                }),
+                control::system_clock(),
+            ));
+            app.manage::<Shared>(Arc::new(Backend {
+                store,
+                control,
+                vault: Arc::new(SystemVault::new(BRAND)),
+            }));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            storage_get,
+            storage_set,
+            storage_delete,
+            storage_keys,
+            control_authorize,
+            control_policy,
+            control_set_rule,
+            control_audit,
+            secret_set,
+            secret_exists,
+            secret_delete,
+            export_file,
+            app_ready
+        ])
+        .run(tauri::generate_context!())
+        .expect("Forge n'a pas pu démarrer");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::control::tests::{agent, human, setup};
+    use crate::secrets::MemoryVault;
+
+    fn backend(answers: &[bool]) -> (Backend, Arc<control::tests::Scripted>) {
+        let (control, approver, _, store) = setup(answers);
+        (
+            Backend {
+                store,
+                control: Arc::new(control),
+                vault: Arc::new(MemoryVault::default()),
+            },
+            approver,
+        )
+    }
+
+    #[test]
+    fn secret_enregistre_jamais_renvoye_et_remplacement_demande() {
+        let (b, approver) = backend(&[false, true]);
+        let r = "secret://forge/luciole/openai";
+        secret_set_op(&b, &human(), r, "sk-premiere-valeur-0000000000").unwrap();
+        assert!(
+            approver.asked.lock().unwrap().is_empty(),
+            "première fois : modification ordinaire"
+        );
+        // Remplacer = perdre l'ancienne valeur : demandé ; refusé → inchangé.
+        assert!(matches!(
+            secret_set_op(&b, &human(), r, "sk-autre"),
+            Err(Refusal::Rejected(_))
+        ));
+        assert_eq!(
+            b.vault.read(r).unwrap().as_deref(),
+            Some("sk-premiere-valeur-0000000000")
+        );
+        secret_set_op(&b, &human(), r, "sk-autre").unwrap();
+        assert_eq!(b.vault.read(r).unwrap().as_deref(), Some("sk-autre"));
+        // La valeur n'apparaît nulle part dans le journal.
+        let journal = serde_json::to_string(&b.control.audit(100).unwrap()).unwrap();
+        assert!(!journal.contains("sk-premiere") && !journal.contains("sk-autre"));
+    }
+
+    #[test]
+    fn secret_d_une_autre_marque_refuse() {
+        let (b, _) = backend(&[]);
+        assert!(matches!(
+            secret_set_op(&b, &human(), "secret://hope/app/gemini", "x-valeur"),
+            Err(Refusal::Invalid(_))
+        ));
+        assert!(matches!(
+            secret_delete_op(&b, &human(), "secret://boreal/jeu/cle"),
+            Err(Refusal::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn un_agent_ne_supprime_pas_un_secret_sans_vous() {
+        let (b, _) = backend(&[false]);
+        let r = "secret://forge/luciole/openai";
+        b.vault.set(r, "valeur").unwrap();
+        assert!(matches!(
+            secret_delete_op(&b, &agent(), r),
+            Err(Refusal::Rejected(_))
+        ));
+        assert!(b.vault.exists(r).unwrap());
+    }
+
+    #[test]
+    fn noms_de_fichiers_exportes() {
+        assert!(safe_file_name("luciole-v0.1.0.forge.json").is_ok());
+        for bad in ["", "../x", "a/b", "a\\b", ".bashrc", "c:x", "a\nb"] {
+            assert!(safe_file_name(bad).is_err(), "{bad:?}");
+        }
+    }
+}

@@ -1,0 +1,42 @@
+# Forge pour ordinateur (Tauri 2)
+
+La même interface que Forge web (`apps/forge-web`), dans une application pour Windows, macOS et Linux,
+avec un **backend Rust** qui garde ce qui doit être protégé.
+
+> **En clair** : sur ordinateur, vos données sont dans une base locale, vos clés API dans le coffre-fort
+> du système, et chaque action sensible vous est demandée dans une **fenêtre du système** : ni la page,
+> ni une IA qui la piloterait ne peuvent répondre à votre place.
+
+## Ce que fait le backend Rust
+
+| Domaine | Fichier | Garanties |
+|---|---|---|
+| Stockage | `src-tauri/src/storage.rs` | SQLite local (`forge.sqlite` dans le dossier de données de l'application). Les données de l'ancienne version navigateur sont reprises une fois, sans rien écraser. Le journal et les règles sont dans des tables que l'interface ne peut pas écrire. |
+| Forge Control | `src-tauri/src/control.rs` | Même politique que le web. Action inconnue refusée. Demandes affichées dans une fenêtre du système. Autorisations à usage unique, liées à une action et une cible, qui expirent (2 min). Journal chaîné SHA-256, secrets masqués. Changer une règle se confirme aussi dans une fenêtre du système. |
+| Coffre-fort | `src-tauri/src/secrets.rs` | Trousseau du système (macOS, Windows, Secret Service sous Linux). Une valeur n'est jamais renvoyée à l'interface. Les secrets de Hope et de Boreal sont refusés. Pas de repli « en clair » si le trousseau est indisponible. Remplacer ou supprimer un secret est demandé. |
+| Fichiers | `export_file` (`src-tauri/src/lib.rs`) | Écriture uniquement à l'endroit choisi dans « Enregistrer sous » ; nom de fichier contrôlé ; journalisé. |
+
+Sécurité de la fenêtre :
+- CSP stricte : aucune ressource externe, aucun script en ligne.
+- `freezePrototype` est activé.
+- Seules les 13 commandes de Forge sont permises (`capabilities/main.json`, liste fermée dans `build.rs`). Aucun accès direct au système, aux fichiers ou aux fenêtres de dialogue depuis la page.
+
+Côté interface, `apps/forge-web/src/platform.ts` détecte le desktop. Il charge alors `desktop.ts`, un fichier séparé jamais chargé dans un navigateur, qui branche trois choses sur le backend : le stockage, la porte d'autorisation et l'export.
+
+## Commandes
+
+```bash
+pnpm dev:desktop          # développement (interface rechargée à chaud)
+pnpm build:desktop        # installateurs (.deb/.AppImage, .msi/.exe, .dmg selon le système)
+pnpm test:desktop         # tests Rust : stockage, Control, coffre-fort (cargo test)
+pnpm --filter @eco/forge-desktop build:check   # construction rapide, sans installateur
+xvfb-run -a pnpm --filter @eco/forge-desktop smoke   # test de fumée (Linux sans écran)
+```
+
+**Prérequis** : Rust stable, et sous Linux `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev libdbus-1-dev`.
+
+## Limites connues (prochaines phases)
+
+- **Actions exécutées dans la page.** Les projets et les modules sont encore modifiés par le code de la page : le backend décide et journalise, mais il ne peut pas encore empêcher une page compromise de modifier ses propres données. Les actions exécutées par Rust (secrets, fichiers, puis exécution et IA locale) sont, elles, entièrement contrôlées. Ces opérations passeront côté Rust avec Forge Runtime.
+- **Identité de l'acteur.** L'acteur (« vous » ou un agent IA) est déclaré par la page. Une page compromise ne peut pas valider une demande, mais elle pourrait se présenter comme « vous » pour une action autorisée d'office (modifier un projet). Les agents IA tourneront côté Rust (phase 6), qui les identifiera lui-même.
+- **Plateformes.** Construction et test de fumée vérifiés sous Linux. Windows et macOS sont construits par la CI (`.github/workflows/ci.yml`). Les installateurs ne sont pas signés. Mobile : hors périmètre pour l'instant (P-04).

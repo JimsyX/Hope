@@ -1,8 +1,11 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import type { ControlRule, Decision, PermissionKind } from '@eco/contracts';
 import { actorText } from '../components/ApprovalDialog.tsx';
 import { Badge, Card, Empty } from '../components/ui.tsx';
 import { AUDIT_LABELS, KIND_LABELS, useControl } from '../control.ts';
+import { isDesktop } from '../platform.ts';
+
+const ControlDesktop = lazy(() => import('./ControlDesktop.tsx'));
 
 const KINDS = Object.keys(KIND_LABELS) as PermissionKind[];
 const DECISIONS: { value: Decision; label: string }[] = [
@@ -13,6 +16,17 @@ const DECISIONS: { value: Decision; label: string }[] = [
 
 /** Centre de contrôle : demandes en attente, règles et journal d'audit. */
 export default function ControlView() {
+  // Sur ordinateur, Control vit dans le backend Rust : la page affiche son état.
+  return isDesktop ? (
+    <Suspense fallback={<p className="empty">Chargement de Forge Control…</p>}>
+      <ControlDesktop />
+    </Suspense>
+  ) : (
+    <ControlWeb />
+  );
+}
+
+function ControlWeb() {
   const { control, pending } = useControl();
   const [message, setMessage] = useState('');
   if (!control) return <p className="empty">Chargement de Forge Control…</p>;

@@ -1,0 +1,22 @@
+fn main() {
+    // Les commandes de l'application ne sont permises que si une capacité les liste
+    // (capabilities/main.json) : rien n'est ouvert par défaut.
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
+        tauri_build::AppManifest::new().commands(&[
+            "storage_get",
+            "storage_set",
+            "storage_delete",
+            "storage_keys",
+            "control_authorize",
+            "control_policy",
+            "control_set_rule",
+            "control_audit",
+            "secret_set",
+            "secret_exists",
+            "secret_delete",
+            "export_file",
+            "app_ready",
+        ]),
+    ))
+    .expect("échec de la préparation Tauri");
+}

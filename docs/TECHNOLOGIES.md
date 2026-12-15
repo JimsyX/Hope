@@ -16,14 +16,14 @@ _Statut : **approuvée** · Rien n'est installé tant que la phase concernée n'
 | **Turborepo** | Orchestration des builds | ⏸️ Reporter | — | Utile quand les builds deviennent lents. Aujourd'hui ils prennent quelques secondes : on mesure d'abord. |
 | **Rust** | Backend natif (Control, stockage, Runtime) | ✅ Adopter | 5 | Déjà installé (1.97). Les vérifications de sécurité vivent ici sur desktop. |
 | **Tauri 2** | Application desktop et mobile | ✅ Adopter (décision P-04) | 5 | Windows, macOS, Linux, Android et iOS via la WebView du système : applications légères. Attention : les capacités de la WebView (dont WebGPU) varient selon le système, d'où les adaptateurs de plateforme. |
-| **SQLite** | Base de données locale | ✅ Adopter | 5 | Desktop/mobile : plugin Tauri ou `rusqlite`. Web : SQLite en WebAssembly avec stockage OPFS, à évaluer. Remplace localStorage pour les projets. |
+| **SQLite** | Base de données locale | ✅ Adopter | 5 | Desktop : `rusqlite` embarqué (phase 5, ADR-030). Web : SQLite en WebAssembly avec stockage OPFS, à évaluer. Remplace localStorage pour les projets. |
 | **Monaco** | Éditeur de code | ✅ Adopter (décision P-05) | 7 | Le moteur de VS Code. Lourd : chargé seulement à l'ouverture du Code Studio. Pas officiellement pris en charge sur les navigateurs mobiles. |
 | **CodeMirror 6** | Éditeur de code mobile | 🟡 Évaluer | 7 | Alternative légère et compatible tactile pour le mobile, derrière la même interface `CodeEditor`. |
 | **React Flow (XYFlow)** | Éditeur visuel en graphe | ✅ Adopter | 8 | Le paquet s'appelle aujourd'hui `@xyflow/react`. Le graphe est généré à partir du Blueprint. |
 | **Ollama** | IA locale (facile) | ✅ Adopter (adaptateur) | 6 | Serveur local (port 11434 par défaut). Forge le **détecte**, il ne l'installe pas sans approbation. |
 | **llama.cpp** | IA locale (légère, contrôle fin) | ✅ Adopter (adaptateur) | 6 | Via `llama-server`, qui expose une API compatible OpenAI : un seul adaptateur générique couvre les deux, avec des réglages propres à chacun. |
 | **Fournisseurs cloud** | IA distante | 🟡 Adaptateurs génériques | 6 | Interface commune + adaptateurs. Aucun fournisseur imposé. Hope utilise aujourd'hui Gemini : il deviendra un adaptateur parmi d'autres. |
-| **Git** | Historique et évolution | ✅ Adopter (décision P-08) | 4 | Desktop : Git du système ou bibliothèque Rust (`git2` / `gitoxide`, à évaluer). Web : historique dans la base, export Git. |
+| **Git** | Historique et évolution | ✅ Adopter (décision P-08) | 4 | Desktop : Git du système, piloté par ses commandes de plomberie (phase 4, ADR-022). Web : historique dans la base, export Git. |
 
 ## Outils déjà présents, conservés
 

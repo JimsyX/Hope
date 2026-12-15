@@ -11,6 +11,7 @@ _Statut : **approuvée** · Règle : **un seul grand système à la fois**_
 | 2 · Forge Control | ✅ Terminée : `packages/control` (politique, approbations à usage unique, journal chaîné), porte (`Gate`) dans le cœur, fenêtre d'approbation et page Contrôle |
 | 3 · Blueprint v1 | ✅ Terminée : schéma, validation en 3 niveaux, migrations de format, JSON Schema publiés (`docs/schemas`), conversion sans perte, onglet Blueprint, `forge.blueprint.json` du dépôt vérifié contre le code |
 | 4 · Evolution | ✅ Terminée : `packages/evolution` (préparer à part → vérifier : diff + contrôles de validité et de compatibilité → intégrer avec approbation et sauvegarde → revenir en arrière sans rien effacer), dépôt en base (web) et dépôt Git (desktop), aucun écrasement silencieux ; scénario complet testé sur les deux dépôts et dans l'interface |
+| 5 · Desktop Tauri 2 | ✅ Terminée pour Linux (construit, 20 tests Rust, test de fumée, approbation native vérifiée à l'écran) : `apps/forge-desktop` (SQLite, coffre-fort du système, Forge Control en Rust avec fenêtres du système, reprise des données du navigateur). Windows et macOS : construits par la CI (`.github/workflows/ci.yml`) dès sa première exécution |
 
 > **En clair** : on construit Forge comme une maison. D'abord les fondations et les règles de sécurité, ensuite les murs (plan de projet, évolution, desktop), puis les pièces (IA, studios, exécution, synchronisation). Chaque étape a des **critères de sortie** : on ne passe à la suivante que quand ils sont vérifiés.
 
@@ -56,7 +57,7 @@ flowchart LR
 
 | Cible | Besoin |
 |---|---|
-| Linux desktop | bibliothèques `webkit2gtk-4.1` et `gtk+-3.0` (absentes de l'environnement cloud actuel ; à installer en CI) |
+| Linux desktop | bibliothèques `webkit2gtk-4.1`, `gtk+-3.0`, `libsoup-3.0`, `dbus` (installées par la CI, listées dans `apps/forge-desktop/README.md`) |
 | macOS / iOS | un Mac avec Xcode (impossible à compiler depuis Linux) |
 | Android | Android SDK et NDK |
 | IA locale | Ollama ou llama.cpp sur la machine de l'utilisateur ; un GPU accélère mais n'est pas obligatoire |

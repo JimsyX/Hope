@@ -23,13 +23,13 @@ Statuts : ✅ **Acceptée** · 🟡 **Proposée** (attend ton approbation) · �
 | P-01 | pnpm | ✅ Acceptée | ✅ Faite |
 | P-02 | Réorganisation des dossiers | ✅ Acceptée **avec conditions** : préserver imports, fonctionnalités et historique | ✅ Faite (dossiers) · scope `@eco` **conservé** |
 | P-03 | Zod pour les contrats | ✅ Acceptée | ✅ Faite (`packages/contracts`) |
-| P-04 | Tauri 2 | ✅ Acceptée **avec condition** : desktop d'abord, mobile validé séparément | ⏳ Phase 5 (desktop) ; mobile : nouvelle validation |
+| P-04 | Tauri 2 | ✅ Acceptée **avec condition** : desktop d'abord, mobile validé séparément | ✅ Phase 5 (desktop : `apps/forge-desktop`) ; mobile : nouvelle validation |
 | P-05 | Monaco + CodeMirror mobile | ✅ Acceptée | ⏳ Phase 7 |
 | P-06 | Vitest 5 | ✅ Acceptée **avec condition** : vérifier la compatibilité, conserver les 34 tests | ✅ Faite (34 tests d'origine conservés) |
 | P-07 | Clé Gemini de Hope | ✅ Acceptée | ✅ Fuite corrigée · historique vérifié · révocation : **à faire par toi** |
-| P-08 | Git pour Evolution | ✅ Acceptée | ⏳ Phase 4 |
+| P-08 | Git pour Evolution | ✅ Acceptée | ✅ Phase 4 (`GitRepository` ; historique en base sur le web) |
 | P-09 | Déterministe d'abord + IA hybride | ✅ Acceptée | ⏳ Phase 6 |
-| P-10 | Permissions vérifiées au backend | ✅ Acceptée | ⏳ Phase 2 (puis Rust en phase 5) |
+| P-10 | Permissions vérifiées au backend | ✅ Acceptée | ✅ Phase 2 (TypeScript) et phase 5 (Rust, desktop) |
 
 Détail de chaque décision, tel que proposé :
 
@@ -97,6 +97,12 @@ Détail de chaque décision, tel que proposé :
 | ADR-023 | Une intégration demande une autorisation par type d'action touchée (modifier, supprimer, installer, migrer) | L'humain voit précisément ce qu'il approuve ; un refus partiel annule tout | ✅ |
 | ADR-024 | Le Blueprint d'un projet a son propre historique (Evolution), distinct des versions du projet | Évite une double approbation pour la même action ; l'onglet signale quand le projet a changé et propose la mise à jour, qui suit le même cycle | ✅ |
 | ADR-025 | L'empreinte SHA-256 passe dans le cœur (`core/src/hash.ts`) | Partagée par le journal de Control et les commits d'Evolution ; une version altérée est détectée à la lecture | ✅ |
+| ADR-026 | Le desktop réutilise l'interface web ; `platform.ts` détecte Tauri et charge `desktop.ts` à part | Une seule interface à maintenir ; rien n'est ajouté au démarrage du web (+0,4 Ko) | ✅ |
+| ADR-027 | Sur desktop, les demandes d'approbation s'affichent dans une fenêtre du système, y compris pour changer une règle | La page (et une IA qui la piloterait) ne peut ni ouvrir ni valider ces fenêtres : seul l'humain répond | ✅ |
+| ADR-028 | Liste fermée de 13 commandes (`build.rs` + `capabilities/main.json`), CSP stricte, `freezePrototype`, aucune permission de plugin côté page | Surface minimale : la page ne peut rien faire d'autre que demander | ✅ |
+| ADR-029 | Secrets dans le trousseau du système (`keyring`), jamais renvoyés à la page, pas de repli en clair | Exigence « clés en stockage sécurisé, jamais dans le code client » ; remplacer ou supprimer un secret est demandé | ✅ |
+| ADR-030 | SQLite via `rusqlite` (embarqué) plutôt que le plugin SQL de Tauri | Le SQL n'est pas exposé à la page ; journal et règles dans des tables qu'elle ne peut pas écrire | ✅ |
+| ADR-031 | CI déclenchée seulement sur `main`, les demandes de fusion et à la main | Pas de calcul inutile sur les branches de travail ; Windows et macOS sont construits par la CI | ✅ |
 
 ## Modèle pour une nouvelle décision
 

@@ -85,5 +85,5 @@ Le code généré ou importé s'exécute **hors** du processus principal, avec d
 | S3 | Signer les paquets de modules et vérifier la signature avant installation | Avant tout téléchargement de module (phase 4) |
 | S4 | Mettre en place Forge Control avant toute IA capable d'agir | Phase 2 |
 | S5 | Intégrer localement les ressources CDN de Hope | Moyenne (lors de la migration de Hope) |
-| S6 | Remplacer localStorage par IndexedDB / SQLite pour les projets | Phase 5 |
+| S6 | Remplacer localStorage par IndexedDB / SQLite pour les projets | ✅ **Desktop** : SQLite (phase 5). Web : localStorage, à revoir avec Forge Sync |
 | S7 | Passer les modèles « preview » par le routeur et le registre de modèles | Phase 6 |

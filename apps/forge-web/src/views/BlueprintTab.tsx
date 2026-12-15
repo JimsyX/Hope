@@ -1,6 +1,6 @@
 import { toBlueprintV1, type Project } from '@eco/forge';
 import { validateBlueprint, type Issue } from '@eco/blueprint';
-import { bumpVersion, defaultStorage, GateRefusedError, gt, namespaced } from '@eco/core';
+import { bumpVersion, GateRefusedError, gt, namespaced } from '@eco/core';
 import {
   BLUEPRINT_FILE,
   blueprintChecks,
@@ -16,6 +16,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Badge, Card } from '../components/ui.tsx';
 import { KIND_LABELS, localUserGate } from '../control.ts';
 import { download } from '../forge.ts';
+import { appStorage } from '../platform.ts';
 
 const AUTHOR = 'humain:local';
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
@@ -27,7 +28,7 @@ function evolutionFor(project: Project): Promise<Evolution> {
   if (!evo) {
     evo = (async () => {
       const e = new Evolution({
-        repo: new MemoryRepository(namespaced(defaultStorage(), `eco:forge:evolution:${project.id}`)),
+        repo: new MemoryRepository(namespaced(appStorage(), `eco:forge:evolution:${project.id}`)),
         gate: localUserGate,
         target: project.id,
         label: `Blueprint de « ${project.name} »`,

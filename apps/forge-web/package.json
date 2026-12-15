@@ -15,6 +15,7 @@
     "@eco/core": "workspace:^",
     "@eco/evolution": "workspace:^",
     "@eco/forge": "workspace:^",
+    "@tauri-apps/api": "^2.13.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4"
   },

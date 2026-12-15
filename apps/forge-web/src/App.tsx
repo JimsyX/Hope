@@ -1,7 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { ApprovalDialog } from './components/ApprovalDialog.tsx';
 import { useControl } from './control.ts';
-import { startForge } from './forge.ts';
+import { forge, startForge } from './forge.ts';
+import { isDesktop, loadDesktop } from './platform.ts';
 import { href, useRoute, type Route } from './router.ts';
 import Atelier from './views/Atelier.tsx';
 
@@ -31,7 +32,13 @@ export default function App() {
 
   useEffect(() => {
     startForge().then(
-      () => setStatus('ready'),
+      () => {
+        setStatus('ready');
+        if (isDesktop) {
+          const modules = forge.kernel.registry.list((m) => m.apps?.includes('forge') ?? false);
+          void loadDesktop().then((d) => d.reportReady({ modules: { active: modules.filter((m) => m.status === 'active').length, total: modules.length } }));
+        }
+      },
       (e: unknown) => setStatus(e instanceof Error ? e.message : String(e)),
     );
   }, []);

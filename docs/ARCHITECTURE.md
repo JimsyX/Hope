@@ -72,7 +72,7 @@ flowchart TB
 forge/                         (racine du monorepo)
 ├─ apps/                       Coquilles : assemblent les systèmes, aucune logique métier
 │  ├─ forge-web/               ← apps/forge actuel (renommé)
-│  ├─ forge-desktop/           Tauri 2 : src/ (réutilise forge-web) + src-tauri/ (Rust)
+│  ├─ forge-desktop/           Tauri 2 : réutilise forge-web + src-tauri/ (Rust) ✅
 │  └─ forge-mobile/            Tauri 2 mobile (phase tardive)
 ├─ core/                       @eco/core : noyau, événements, registre de modules, configuration
 ├─ packages/                   Briques partagées
@@ -221,7 +221,7 @@ Git est la fondation sur desktop (un dépôt par projet, une branche par changem
 
 ### 4.4 Forge Control
 
-Rôle : permissions, approbations, journal d'audit. **Existe** (phase 2) : `packages/control` (`@eco/control`), contrats dans `packages/contracts/src/control.ts`. Le cœur reçoit une porte (`Gate`, `core/src/gate.ts`) sans dépendre de Control. Sur desktop, la vérification passera dans le backend Rust (phase 5).
+Rôle : permissions, approbations, journal d'audit. **Existe** (phase 2) : `packages/control` (`@eco/control`), contrats dans `packages/contracts/src/control.ts`. Le cœur reçoit une porte (`Gate`, `core/src/gate.ts`) sans dépendre de Control. Sur desktop, la décision est prise par le backend Rust (`apps/forge-desktop/src-tauri/src/control.rs`, phase 5) et chaque demande s'affiche dans une fenêtre du système.
 
 ```ts
 type PermissionKind =
@@ -341,6 +341,8 @@ Chaque capacité est un contrat avec une implémentation par plateforme, enregis
 | `LocalAI` | `localhost` si installé et autorisé | Ollama / llama.cpp | petits modèles, plus tard |
 
 L'interface masque ou désactive ce qui n'est pas disponible, avec une explication. Elle ne fait jamais semblant.
+
+État (phase 5) : sur desktop, `Database` (SQLite, `rusqlite`), `SecretStore` (trousseau du système, `keyring`) et l'export de fichiers (« Enregistrer sous » du système) existent dans `apps/forge-desktop`. `GitHost` existe en TypeScript (`@eco/evolution/git`). Côté interface, `apps/forge-web/src/platform.ts` choisit l'implémentation.
 
 ## 7. Stratégie de tests
 

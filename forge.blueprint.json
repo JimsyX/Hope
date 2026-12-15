@@ -23,12 +23,13 @@
     { "id": "f.control", "name": "Permissions, approbations, journal d'audit", "status": "done", "goals": ["g.safe"] },
     { "id": "f.blueprint", "name": "Blueprint v1 validé et cohérent avec le code", "status": "done", "goals": ["g.create", "g.evolve"] },
     { "id": "f.evolution", "name": "Évolution sûre : préparer, vérifier, intégrer avec approbation, revenir en arrière", "status": "done", "goals": ["g.evolve", "g.safe"] },
+    { "id": "f.desktop", "name": "Forge pour ordinateur : base locale, coffre-fort du système, approbations dans des fenêtres du système", "status": "done", "goals": ["g.create", "g.safe"] },
     { "id": "f.hope-relay", "name": "Relais IA de Hope : la clé reste côté serveur", "status": "done", "goals": ["g.safe"] }
   ],
   "architecture": {
     "style": "monorepo modulaire, noyau indépendant",
     "layers": [
-      { "id": "l.apps", "name": "Applications", "components": ["c.forge-web", "c.hope-home"] },
+      { "id": "l.apps", "name": "Applications", "components": ["c.forge-web", "c.forge-desktop", "c.hope-home"] },
       { "id": "l.services", "name": "Services", "components": ["c.forge-domain", "c.control", "c.blueprint", "c.evolution"] },
       { "id": "l.foundations", "name": "Fondations", "components": ["c.core", "c.contracts"] }
     ],
@@ -40,6 +41,7 @@
       { "id": "c.evolution", "name": "Forge Evolution (@eco/evolution)", "paths": ["packages/evolution/src/**"] },
       { "id": "c.forge-domain", "name": "Modules de Forge (@eco/forge)", "paths": ["packages/forge-domain/src/**"] },
       { "id": "c.forge-web", "name": "Interface web de Forge", "paths": ["apps/forge-web/src/**"] },
+      { "id": "c.forge-desktop", "name": "Forge pour ordinateur (Tauri 2, backend Rust)", "paths": ["apps/forge-desktop/src-tauri/src/**", "apps/forge-desktop/scripts/**"] },
       { "id": "c.hope-home", "name": "Application Hope", "paths": ["brands/hope/apps/hope-home/**/*.tsx", "brands/hope/apps/hope-home/**/*.ts"] }
     ]
   },
@@ -54,9 +56,14 @@
     { "name": "zod", "kind": "npm", "version": "^4.6.7", "purpose": "validation des contrats", "manifest": "packages/contracts/package.json" },
     { "name": "react", "kind": "npm", "version": "^19.2.4", "purpose": "interface", "manifest": "apps/forge-web/package.json" },
     { "name": "vite", "kind": "npm", "version": "^6.2.0", "purpose": "développement et build web", "manifest": "apps/forge-web/package.json" },
-    { "name": "@google/genai", "kind": "npm", "version": "^1.41.0", "purpose": "IA de Hope (via le relais serveur)", "manifest": "brands/hope/apps/hope-home/package.json" }
+    { "name": "@google/genai", "kind": "npm", "version": "^1.41.0", "purpose": "IA de Hope (via le relais serveur)", "manifest": "brands/hope/apps/hope-home/package.json" },
+    { "name": "@tauri-apps/api", "kind": "npm", "version": "^2.13.0", "purpose": "pont entre l'interface et le backend desktop", "manifest": "apps/forge-web/package.json" },
+    { "name": "@tauri-apps/cli", "kind": "npm", "version": "^2.0.0", "purpose": "construction du desktop", "manifest": "apps/forge-desktop/package.json" },
+    { "name": "tauri", "kind": "cargo", "version": "2", "purpose": "application desktop", "manifest": "apps/forge-desktop/src-tauri/Cargo.toml" },
+    { "name": "rusqlite", "kind": "cargo", "version": "0.37", "purpose": "base locale SQLite", "manifest": "apps/forge-desktop/src-tauri/Cargo.toml" },
+    { "name": "keyring", "kind": "cargo", "version": "3", "purpose": "coffre-fort du système pour les secrets", "manifest": "apps/forge-desktop/src-tauri/Cargo.toml" }
   ],
-  "technologies": ["typescript", "react", "vite", "zod", "vitest", "playwright"],
+  "technologies": ["typescript", "react", "vite", "zod", "vitest", "playwright", "rust", "tauri", "sqlite"],
   "relations": [
     { "from": "c.contracts", "to": "c.core", "kind": "depends-on" },
     { "from": "c.control", "to": "c.contracts", "kind": "depends-on" },
@@ -67,9 +74,10 @@
     { "from": "c.forge-web", "to": "c.forge-domain", "kind": "depends-on" },
     { "from": "c.forge-web", "to": "c.control", "kind": "uses" },
     { "from": "c.forge-web", "to": "c.blueprint", "kind": "uses" },
-    { "from": "c.forge-web", "to": "c.evolution", "kind": "uses" }
+    { "from": "c.forge-web", "to": "c.evolution", "kind": "uses" },
+    { "from": "c.forge-desktop", "to": "c.forge-web", "kind": "uses" }
   ],
-  "platforms": ["web"],
+  "platforms": ["web", "linux", "windows", "macos"],
   "configurations": {
     "default": {},
     "secrets": [{ "ref": "secret://forge/ecosysteme/gemini-api-key", "purpose": "IA de Hope, côté serveur uniquement" }]
@@ -82,6 +90,8 @@
       { "id": "t.control", "kind": "unit", "paths": ["packages/control/test/**/*.test.ts"], "covers": ["f.control"] },
       { "id": "t.blueprint", "kind": "unit", "paths": ["packages/blueprint/test/**/*.test.ts"], "covers": ["f.blueprint"] },
       { "id": "t.evolution", "kind": "unit", "paths": ["packages/evolution/test/**/*.test.ts"], "covers": ["f.evolution"] },
+      { "id": "t.desktop", "kind": "unit", "paths": ["apps/forge-desktop/src-tauri/src/**/*.rs"], "covers": ["f.desktop", "f.control"] },
+      { "id": "t.desktop-smoke", "kind": "integration", "paths": ["apps/forge-desktop/scripts/smoke.mjs"], "covers": ["f.desktop"] },
       { "id": "t.hope", "kind": "unit", "paths": ["brands/hope/apps/hope-home/test/**/*.test.ts"], "covers": ["f.hope-relay"] },
       { "id": "t.e2e", "kind": "e2e", "paths": ["tests/e2e/**/*.spec.ts"], "covers": ["f.questionnaire", "f.updates", "f.control", "f.blueprint", "f.evolution"] }
     ]

@@ -4,7 +4,7 @@ Trois applications, **un seul cerveau** :
 
 | Application | Rôle | État |
 |---|---|---|
-| **Forge** (`apps/forge-web`) | Outils de création : musique, vidéo, 3D, jeux, moteurs graphiques, applications, sites, publication | En construction : socle complet, 17 modules |
+| **Forge** (`apps/forge-web`, `apps/forge-desktop`) | Outils de création : musique, vidéo, 3D, jeux, moteurs graphiques, applications, sites, publication | En construction : socle complet, 17 modules, Control, Blueprint, Evolution ; web et ordinateur (Tauri 2) |
 | **Hope** (`brands/hope`) | Bien-être et maison (inventaire, recettes, ménage gamifié) | Application existante, à brancher sur le cerveau |
 | **Boreal** (`brands/boreal`) | Divertissement et jeux | À venir |
 
@@ -21,6 +21,8 @@ pnpm test          # tests du cerveau, de Forge et de Hope
 pnpm test:e2e      # parcours complet de Forge dans un navigateur (Playwright)
 pnpm typecheck
 pnpm build:forge   # version de production (apps/forge-web/dist)
+pnpm dev:desktop   # Forge pour ordinateur (Tauri 2 ; prérequis : apps/forge-desktop/README.md)
+pnpm test:desktop  # tests du backend Rust
 ```
 
 Hope : `pnpm dev:hope`. La clé `GEMINI_API_KEY` se place dans `brands/hope/apps/hope-home/.env.local` ; elle reste côté serveur (relais) et n'est jamais envoyée au navigateur.
@@ -31,9 +33,13 @@ Hope : `pnpm dev:hope`. La clé `GEMINI_API_KEY` se place dans `brands/hope/apps
 core/                        @eco/core  — le cerveau commun (aucune dépendance)
 packages/
   forge-domain/              @eco/forge — modules et logique de Forge (sans interface)
-  contracts/                 @eco/contracts — contrats validés (Zod) : manifestes, permissions
+  contracts/                 @eco/contracts — contrats validés (Zod) : manifestes, permissions, Blueprint
+  control/                   @eco/control — Forge Control : permissions, approbations, journal
+  blueprint/                 @eco/blueprint — validation des Blueprints (structure, cohérence, code)
+  evolution/                 @eco/evolution — préparer, vérifier, intégrer, revenir en arrière
 apps/
   forge-web/                 interface web de Forge (React + Vite)
+  forge-desktop/             Forge pour ordinateur (Tauri 2 + Rust : SQLite, coffre-fort, Control)
 brands/
   hope/apps/hope-home/       application Hope (maison et bien-être)
   boreal/                    à venir

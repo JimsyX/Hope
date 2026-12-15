@@ -123,7 +123,7 @@ describe('niveau 3 — cohérence avec le code', () => {
     const installed = Object.fromEntries(forge.kernel.registry.list().map((m) => [m.manifest.id, m.manifest.version]));
     const code = await checkCode(r.blueprint!, nodeProbe(ROOT), {
       installedModules: installed,
-      sourceRoots: ['core/src', 'packages/contracts/src', 'packages/control/src', 'packages/blueprint/src', 'packages/evolution/src'],
+      sourceRoots: ['core/src', 'packages/contracts/src', 'packages/control/src', 'packages/blueprint/src', 'packages/evolution/src', 'apps/forge-desktop/src-tauri/src'],
     });
     expect(code.errors).toEqual([]);
     expect(code.warnings).toEqual([]);

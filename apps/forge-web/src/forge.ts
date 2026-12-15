@@ -1,9 +1,10 @@
 import { createForge, type Forge } from '@eco/forge';
 import { localUserGate } from './control.ts';
+import { appStorage, saveFile } from './platform.ts';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 
 /** Instance unique de Forge pour l'application. */
-export const forge: Forge = createForge({ logLevel: 'warn', gate: localUserGate });
+export const forge: Forge = createForge({ logLevel: 'warn', gate: localUserGate, storage: appStorage() });
 
 let ready: Promise<void> | null = null;
 export function startForge(): Promise<void> {
@@ -52,12 +53,7 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): { data?: T; 
   return { ...state, reload: () => setN((x) => x + 1) };
 }
 
-/** Télécharge un texte comme fichier. */
+/** Enregistre un texte comme fichier : téléchargement (web) ou « Enregistrer sous » (ordinateur). */
 export function download(filename: string, content: string, type = 'application/json'): void {
-  const url = URL.createObjectURL(new Blob([content], { type }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  saveFile(filename, content, type).catch((e: unknown) => console.error('Enregistrement impossible :', e));
 }
