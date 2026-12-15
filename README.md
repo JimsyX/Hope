@@ -12,17 +12,17 @@ Le cerveau, `@eco/core` (`packages/core`), contient tout ce qui sert aux trois :
 
 ## Démarrer
 
-Prérequis : Node.js 20 ou plus.
+Prérequis : Node.js 22.12 ou plus et pnpm 10 (`corepack enable` l'active automatiquement).
 
 ```bash
-npm install
-npm run dev:forge     # Forge sur http://localhost:3001
-npm test              # tests du cerveau et de Forge
-npm run typecheck
-npm run build:forge   # version de production (apps/forge/dist)
+pnpm install
+pnpm dev:forge     # Forge sur http://localhost:3001
+pnpm test          # tests du cerveau, de Forge et de Hope
+pnpm typecheck
+pnpm build:forge   # version de production (apps/forge/dist)
 ```
 
-Hope : `npm run dev:hope` (la clé `GEMINI_API_KEY` se place désormais dans `apps/hope/.env.local`).
+Hope : `pnpm dev:hope`. La clé `GEMINI_API_KEY` se place dans `apps/hope/.env.local` ; elle reste côté serveur (relais) et n'est jamais envoyée au navigateur.
 
 ## Organisation
 

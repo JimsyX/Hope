@@ -14,17 +14,17 @@ View your app in AI Studio: https://ai.studio/apps/drive/14R_c8_dn-4gZG-dsgd72-Q
 
 
 1. Install dependencies:
-   `npm install`
+   `pnpm install` (à la racine du dépôt)
 2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
 3. Run the app:
-   `npm run dev`
+   `pnpm dev:hope` (à la racine) ou `pnpm dev` (dans `apps/hope`)
 
 ## Sécurité de la clé API
 
 La clé `GEMINI_API_KEY` n'est **plus** intégrée au code envoyé au navigateur.
 Les appels à l'IA passent par un relais côté serveur (`server/gemini-relay.ts`),
-actif avec `npm run dev` et `npm run preview`, et réservé à la machine locale.
+actif avec `pnpm dev` et `pnpm preview`, et réservé à la machine locale.
 
 - Mettre la clé dans `.env.local` (ignoré par Git), jamais dans le code.
-- Le build statique (`npm run build`) ne contient pas de relais : pour publier
+- Le build statique (`pnpm build`) ne contient pas de relais : pour publier
   Hope en ligne, il faudra un relais serveur (prévu dans la feuille de route).

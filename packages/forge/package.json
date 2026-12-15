@@ -8,7 +8,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@eco/core": "0.1.0"
+    "@eco/core": "workspace:^"
   },
   "license": "UNLICENSED"
 }

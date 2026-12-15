@@ -1,0 +1,14 @@
+packages:
+  - packages/*
+  - apps/*
+
+# pnpm 10 bloque par défaut les scripts d'installation des dépendances :
+# seuls ceux listés ici peuvent s'exécuter.
+onlyBuiltDependencies:
+  - esbuild
+
+# Scripts examinés et inutiles : @google/genai (« no-op »),
+# protobufjs (simple avertissement de version).
+ignoredBuiltDependencies:
+  - '@google/genai'
+  - protobufjs
