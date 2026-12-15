@@ -181,6 +181,17 @@ function compileRange(range: string): Comparator[][] {
   return compiled;
 }
 
+/** Vrai si la plage est lisible par le moteur de versions (même règles que satisfies). */
+export function isValidRange(range: string): boolean {
+  if (typeof range !== 'string' || range.trim() === '') return false;
+  try {
+    compileRange(range);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Vrai si la version satisfait la plage. Les préversions ne sont acceptées
  * que si la plage en mentionne une explicitement (comme npm), sauf avec includePrerelease.

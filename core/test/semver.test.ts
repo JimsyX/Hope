@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bumpVersion, compareVersions, diffVersions, maxSatisfying, parseVersion, satisfies } from '../src/semver.ts';
+import { bumpVersion, compareVersions, diffVersions, isValidRange, maxSatisfying, parseVersion, satisfies } from '../src/semver.ts';
 
 describe('semver', () => {
   it('analyse et compare', () => {
@@ -38,5 +38,16 @@ describe('semver', () => {
     expect(satisfies('1.3.0-beta.1', '^1.2.0')).toBe(false);
     expect(satisfies('1.3.0-beta.1', '^1.2.0', true)).toBe(true);
     expect(maxSatisfying(['1.0.0', '1.5.0', '2.0.0'], '^1.0.0')).toBe('1.5.0');
+  });
+});
+
+describe('isValidRange', () => {
+  it('accepte les plages comprises par le moteur', () => {
+    for (const r of ['^1.0.0', '~0.3', '>=1.2.0 <2.0.0', '1.x', '*', '^1.0.0 || ^2.0.0', '0.3.0-beta.1']) {
+      expect(isValidRange(r)).toBe(true);
+    }
+  });
+  it('refuse les plages illisibles', () => {
+    for (const r of ['', '   ', 'latest', '^abc', '>= deux']) expect(isValidRange(r)).toBe(false);
   });
 });
