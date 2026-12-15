@@ -1,0 +1,97 @@
+import { test, expect, type Page } from '@playwright/test';
+
+// Parcours complet de Forge : il garantit qu'aucune fonctionnalité n'est perdue
+// lors des évolutions (réorganisation, mises à jour de dépendances…).
+
+function watchErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  page.on('pageerror', (e) => errors.push(String(e)));
+  return errors;
+}
+
+const click = (page: Page, label: string) => page.getByRole('button', { name: label, exact: false }).first().click();
+
+test.beforeEach(async ({ page }) => {
+  // Chaque test part d'un stockage vide.
+  await page.goto('/');
+  await page.evaluate(() => localStorage.clear());
+});
+
+test('l’Atelier démarre avec les 17 modules actifs', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Atelier' })).toBeVisible();
+  await expect(page.locator('.stat').first()).toContainText('17/17');
+  expect(errors).toEqual([]);
+});
+
+test('questionnaire → projet → versions → retour arrière → export', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/#/nouveau');
+  await click(page, 'Jeu vidéo');
+  await page.locator('textarea').fill('Un jeu de plateforme où une luciole éclaire la forêt');
+  await click(page, 'Continuer');
+  for (const a of ['Pour le vendre', 'Débutant', '3D', 'Plateforme', 'Oui']) await click(page, a);
+  for (const p of ['Navigateur', 'Android', 'Windows']) await page.getByRole('button', { name: p }).click();
+  await click(page, 'Continuer');
+  for (const a of ['En ligne, synchronisées', 'Le grand public', 'Oui', 'Seul', 'Gratuit uniquement', 'Un mois']) await click(page, a);
+  await page.getByPlaceholder('Mon projet').fill('Luciole');
+  await click(page, 'Créer le projet');
+  await expect(page.getByRole('heading', { name: /Luciole/ })).toBeVisible();
+
+  // Chaque onglet s'affiche sans texte cassé.
+  const tabs = ['Vision', 'Analyse', 'Architecture', 'Prototype', 'Versions', 'Tests', 'Données', 'Rendu', 'Publication', 'Sécurité', 'Documentation', 'Références'];
+  for (const t of tabs) {
+    await page.locator('.tabs a', { hasText: t }).click();
+    await expect(page.locator('.content')).not.toContainText(/introuvable|undefined|NaN/);
+  }
+
+  // Nouvelle version puis retour arrière.
+  await page.locator('.tabs a', { hasText: 'Versions' }).click();
+  await page.getByRole('radio', { name: 'Nouvelle fonction' }).click();
+  await page.getByPlaceholder('Qu’est-ce qui change ?').fill('Ajout du niveau 2');
+  await click(page, 'Enregistrer la version');
+  await expect(page.locator('h1 .badge')).toHaveText('v0.2.0');
+  await click(page, 'Revenir à la version précédente');
+  await expect(page.locator('h1 .badge')).toHaveText('v0.1.0');
+
+  // Export de l'archive.
+  await page.locator('.tabs a', { hasText: 'Rendu' }).click();
+  const download = page.waitForEvent('download');
+  await click(page, 'Exporter l’archive');
+  expect((await download).suggestedFilename()).toBe('luciole-v0.1.0.forge.json');
+  expect(errors).toEqual([]);
+});
+
+test('mises à jour appliquées et conservées après rechargement', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/#/mises-a-jour');
+  await expect(page.getByRole('heading', { name: 'Mises à jour' })).toBeVisible();
+  await click(page, 'Tout mettre à jour');
+  await expect(page.locator('[role=status]')).toContainText('2 mise(s) à jour appliquée(s)');
+  await page.reload();
+  const row = page.locator('tr', { hasText: 'forge.ai.references' });
+  await expect(row.locator('.badge').first()).toHaveText('v1.1.0');
+  expect(errors).toEqual([]);
+});
+
+test('l’assistant répond sans erreur', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/#/assistant');
+  await page.getByRole('button', { name: 'Quels outils utiliser ?' }).click();
+  await page.getByRole('button', { name: 'WebGPU' }).click();
+  await page.getByLabel('Question').fill('Comment trouver un nom accrocheur ?');
+  await click(page, 'Demander');
+  await page.goto('/#/documentation');
+  await page.getByPlaceholder('Rechercher…').fill('mises à jour');
+  expect(errors).toEqual([]);
+});
+
+test('affichage mobile', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Atelier' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
