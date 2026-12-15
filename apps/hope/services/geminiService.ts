@@ -1,10 +1,7 @@
-import { GoogleGenAI, Type } from "@google/genai";
+import { Type } from "@google/genai";
 import { InventoryItem, Recipe, CleaningTask, ChatMessage, UserPreferences } from "../types";
-
-const apiKey = process.env.API_KEY || '';
-
-// Initialize Gemini Client
-const ai = new GoogleGenAI({ apiKey });
+// La clé API n'est plus dans le navigateur : les appels passent par le relais serveur.
+import { ai } from "./aiRelay";
 
 export const generateRecipesFromInventory = async (items: InventoryItem[], preferences?: UserPreferences): Promise<Recipe[]> => {
   if (items.length === 0) return [];
