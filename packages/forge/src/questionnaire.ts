@@ -275,8 +275,9 @@ export const FORGE_QUESTIONNAIRE: QuestionnaireDefinition = {
       id: 'data_storage',
       section: 'Diffusion',
       text: 'Où seront gardées les données des utilisateurs ?',
+      help: 'Fiches, préférences, sauvegardes de partie…',
       kind: 'single',
-      when: { any: [isType(...APPS), { tag: 'data' }, { tag: 'auth' }] },
+      when: { any: [isType(...APPS, 'game'), { tag: 'data' }, { tag: 'auth' }] },
       options: [
         { value: 'none', label: 'Aucune donnée à garder' },
         { value: 'device', label: 'Sur l’appareil', tags: ['storage-local'] },

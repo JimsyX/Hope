@@ -104,3 +104,20 @@ describe('Mises à jour des modules', () => {
     await expect(k.updates.rollback('p1')).rejects.toThrow(/Aucune version/);
   });
 });
+
+describe('Annonces de mises à jour', () => {
+  it("n'annonce chaque nouvelle version qu'une fois", async () => {
+    const k = createKernel({
+      app: 'shared',
+      storage: new MemoryStorage(),
+      modules: [base('1.0.0')],
+      updateSources: [staticSource('feed', [{ targetId: 'demo.base', version: '1.1.0', payload: base('1.1.0') }])],
+    });
+    const seen = vi.fn();
+    k.bus.on('update:available', seen);
+    await k.start();
+    await k.updates.check();
+    await k.updates.check();
+    expect(seen).toHaveBeenCalledTimes(1);
+  });
+});

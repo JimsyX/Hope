@@ -97,7 +97,7 @@ const definition: ModuleDefinition<ForgeAIAPI> = {
             confidence: 0.9,
             value: {
               text: `Pour ce projet, Forge utilise : ${bp.tools.map((t) => t.item.name).join(', ')}. En coulisses : ${bp.technologies.map((t) => t.item.name).join(', ')}.`,
-              sources: bp.tools.flatMap((t) => t.reasons.map((r) => r.because ?? r.ruleId)),
+              sources: [...new Set(bp.tools.flatMap((t) => t.reasons.map((r) => r.because ?? r.ruleId)))],
             },
           };
         }
@@ -145,7 +145,7 @@ const definition: ModuleDefinition<ForgeAIAPI> = {
         const coverage = Math.max(tool?.coverage ?? 0, tech?.coverage ?? 0);
         return {
           confidence: 0.4 + 0.5 * coverage,
-          value: { text: parts.join('\n'), sources: [...(tech ? [tech.item.url] : []), ...refs.map((r) => r.url)] },
+          value: { text: parts.join('\n'), sources: [...new Set([...(tech ? [tech.item.url] : []), ...refs.map((r) => r.url)])] },
         };
       },
     });

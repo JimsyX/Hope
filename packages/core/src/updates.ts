@@ -84,6 +84,8 @@ export class UpdateManager {
   private readonly installers: Partial<Record<string, Installer>>;
   private readonly historyLimit: number;
   private state: State = { targets: {}, history: {} };
+  /** Mises à jour déjà annoncées sur le bus : chaque nouveauté n'est signalée qu'une fois. */
+  private readonly announced = new Set<string>();
 
   constructor(private readonly options: UpdateManagerOptions) {
     this.store = new VersionedStore<State>(options.storage, 'updates', {
@@ -170,6 +172,9 @@ export class UpdateManager {
       const bump = diffVersions(target.version, best.version) ?? 'patch';
       const update = { target, release: best, bump, breaking: bump === 'major' };
       out.push(update);
+      const key = `${target.id}@${best.version}`;
+      if (this.announced.has(key)) continue;
+      this.announced.add(key);
       this.options.bus?.emit('update:available', {
         targetId: target.id,
         current: target.version,

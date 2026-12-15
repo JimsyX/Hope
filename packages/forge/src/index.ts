@@ -26,7 +26,7 @@ export type { ForgeAIAPI, Dossier, Answer, AISettings } from './modules/ai/index
 export type { Vision } from './modules/ai/vision.ts';
 export type { Analysis, Risk } from './modules/ai/analyse.ts';
 export type { Architecture, Layer } from './modules/ai/architecture.ts';
-export type { Milestone, ChangeKind } from './modules/ai/versions.ts';
+export type { Milestone, ChangeKind, VersionsAPI } from './modules/ai/versions.ts';
 export type { TestCategory } from './modules/ai/tests.ts';
 export type { PrototypePlan, PrototypeStep } from './modules/ai/prototypes.ts';
 export type { Reference } from './modules/ai/references.ts';
