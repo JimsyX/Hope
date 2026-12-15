@@ -1,0 +1,85 @@
+{
+  "$schema": "./docs/schemas/blueprint-1.0.0.schema.json",
+  "$blueprint": "1.0.0",
+  "identity": {
+    "id": "eco.monorepo",
+    "slug": "ecosysteme-forge",
+    "name": "Écosystème Forge · Hope · Boreal",
+    "brand": "forge",
+    "kind": "platform",
+    "description": "Plateforme modulaire de création (Forge), de bien-être (Hope) et de divertissement (Boreal), sur un cerveau commun.",
+    "license": "UNLICENSED"
+  },
+  "version": "0.1.0",
+  "goals": [
+    { "id": "g.create", "text": "Créer tout type de projet sans avoir besoin de coder" },
+    { "id": "g.safe", "text": "Aucune action sensible sans approbation humaine, tout est journalisé" },
+    { "id": "g.evolve", "text": "Chaque module, outil et projet peut évoluer et revenir en arrière" }
+  ],
+  "features": [
+    { "id": "f.questionnaire", "name": "Questionnaire et plan technique", "status": "done", "goals": ["g.create"], "modules": ["m.forge.core"] },
+    { "id": "f.modules", "name": "Modules chargés à la demande, versionnés", "status": "done", "goals": ["g.evolve"] },
+    { "id": "f.updates", "name": "Mises à jour et retours arrière", "status": "done", "goals": ["g.evolve"], "modules": ["m.forge.update"] },
+    { "id": "f.control", "name": "Permissions, approbations, journal d'audit", "status": "done", "goals": ["g.safe"] },
+    { "id": "f.blueprint", "name": "Blueprint v1 validé et cohérent avec le code", "status": "done", "goals": ["g.create", "g.evolve"] },
+    { "id": "f.hope-relay", "name": "Relais IA de Hope : la clé reste côté serveur", "status": "done", "goals": ["g.safe"] }
+  ],
+  "architecture": {
+    "style": "monorepo modulaire, noyau indépendant",
+    "layers": [
+      { "id": "l.apps", "name": "Applications", "components": ["c.forge-web", "c.hope-home"] },
+      { "id": "l.services", "name": "Services", "components": ["c.forge-domain", "c.control", "c.blueprint"] },
+      { "id": "l.foundations", "name": "Fondations", "components": ["c.core", "c.contracts"] }
+    ],
+    "components": [
+      { "id": "c.core", "name": "Cerveau commun (@eco/core)", "paths": ["core/src/**"] },
+      { "id": "c.contracts", "name": "Contrats (@eco/contracts)", "paths": ["packages/contracts/src/**"] },
+      { "id": "c.control", "name": "Forge Control (@eco/control)", "paths": ["packages/control/src/**"] },
+      { "id": "c.blueprint", "name": "Forge Blueprint (@eco/blueprint)", "paths": ["packages/blueprint/src/**"] },
+      { "id": "c.forge-domain", "name": "Modules de Forge (@eco/forge)", "paths": ["packages/forge-domain/src/**"] },
+      { "id": "c.forge-web", "name": "Interface web de Forge", "paths": ["apps/forge-web/src/**"] },
+      { "id": "c.hope-home", "name": "Application Hope", "paths": ["brands/hope/apps/hope-home/**/*.tsx", "brands/hope/apps/hope-home/**/*.ts"] }
+    ]
+  },
+  "modules": [
+    { "id": "m.forge.core", "ref": "forge.core", "version": "^1.0.0" },
+    { "id": "m.forge.update", "ref": "forge.update", "version": "^1.0.0" }
+  ],
+  "dependencies": [
+    { "name": "typescript", "kind": "npm", "version": "~5.8.2", "purpose": "langage" },
+    { "name": "vitest", "kind": "npm", "version": "^5.1.2", "purpose": "tests unitaires" },
+    { "name": "@playwright/test", "kind": "npm", "version": "1.63.0", "purpose": "tests de bout en bout" },
+    { "name": "zod", "kind": "npm", "version": "^4.6.7", "purpose": "validation des contrats", "manifest": "packages/contracts/package.json" },
+    { "name": "react", "kind": "npm", "version": "^19.2.4", "purpose": "interface", "manifest": "apps/forge-web/package.json" },
+    { "name": "vite", "kind": "npm", "version": "^6.2.0", "purpose": "développement et build web", "manifest": "apps/forge-web/package.json" },
+    { "name": "@google/genai", "kind": "npm", "version": "^1.41.0", "purpose": "IA de Hope (via le relais serveur)", "manifest": "brands/hope/apps/hope-home/package.json" }
+  ],
+  "technologies": ["typescript", "react", "vite", "zod", "vitest", "playwright"],
+  "relations": [
+    { "from": "c.contracts", "to": "c.core", "kind": "depends-on" },
+    { "from": "c.control", "to": "c.contracts", "kind": "depends-on" },
+    { "from": "c.blueprint", "to": "c.contracts", "kind": "depends-on" },
+    { "from": "c.forge-domain", "to": "c.core", "kind": "depends-on" },
+    { "from": "c.forge-web", "to": "c.forge-domain", "kind": "depends-on" },
+    { "from": "c.forge-web", "to": "c.control", "kind": "uses" },
+    { "from": "c.forge-web", "to": "c.blueprint", "kind": "uses" }
+  ],
+  "platforms": ["web"],
+  "configurations": {
+    "default": {},
+    "secrets": [{ "ref": "secret://forge/ecosysteme/gemini-api-key", "purpose": "IA de Hope, côté serveur uniquement" }]
+  },
+  "tests": {
+    "strategy": "unitaires (Vitest) à côté de chaque paquet, parcours complets (Playwright) dans tests/e2e",
+    "suites": [
+      { "id": "t.core", "kind": "unit", "paths": ["core/test/**/*.test.ts"], "covers": ["f.modules", "f.updates"] },
+      { "id": "t.forge", "kind": "unit", "paths": ["packages/forge-domain/test/**/*.test.ts"], "covers": ["f.questionnaire"] },
+      { "id": "t.control", "kind": "unit", "paths": ["packages/control/test/**/*.test.ts"], "covers": ["f.control"] },
+      { "id": "t.blueprint", "kind": "unit", "paths": ["packages/blueprint/test/**/*.test.ts"], "covers": ["f.blueprint"] },
+      { "id": "t.hope", "kind": "unit", "paths": ["brands/hope/apps/hope-home/test/**/*.test.ts"], "covers": ["f.hope-relay"] },
+      { "id": "t.e2e", "kind": "e2e", "paths": ["tests/e2e/**/*.spec.ts"], "covers": ["f.questionnaire", "f.updates", "f.control"] }
+    ]
+  },
+  "history": { "vcs": "git" },
+  "provenance": { "createdBy": "human", "updatedBy": "human", "updatedAt": "2026-12-15T00:00:00Z" }
+}

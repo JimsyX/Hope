@@ -4,7 +4,7 @@
  */
 export * from './control.ts';
 export * from './audit.ts';
-export { redact, containsSecret, MASK } from './redact.ts';
+export { redact, containsSecret, MASK } from '@eco/core';
 export { sha256, canonicalJson } from './hash.ts';
 
 /** L'utilisateur de l'interface locale. */

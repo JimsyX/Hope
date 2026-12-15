@@ -1,12 +1,16 @@
 import { answerLabel, FORGE_MODULES, type ChangeKind, type Project, type VersionsAPI } from '@eco/forge';
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { Markdown } from '../components/Markdown.tsx';
 import { Badge, Card, Empty, maturityTone, Meter } from '../components/ui.tsx';
 import { download, forge, useAsync, useForgeTick } from '../forge.ts';
 import { href } from '../router.ts';
 
+// Chargé à la demande : la validation (Zod) n'alourdit pas l'ouverture d'un projet.
+const BlueprintTab = lazy(() => import('./BlueprintTab.tsx'));
+
 const TABS = [
   ['plan', '📐 Plan'],
+  ['blueprint', '🧬 Blueprint'],
   ['vision', '🔭 Vision'],
   ['analyse', '📊 Analyse'],
   ['architecture', '🏗️ Architecture'],
@@ -190,6 +194,11 @@ function ProjectBody({ project, tab }: { project: Project; tab: Tab }) {
         </div>
       )}
 
+      {tab === 'blueprint' && (
+        <Suspense fallback={<p className="empty">Chargement du Blueprint…</p>}>
+          <BlueprintTab project={project} />
+        </Suspense>
+      )}
       {tab === 'versions' && <VersionsTab project={project} />}
 
       {tab === 'tests' && (

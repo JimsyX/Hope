@@ -9,6 +9,7 @@ _Statut : **approuvée** · Règle : **un seul grand système à la fois**_
 | 0 · Audit et documents | ✅ Terminée et approuvée |
 | 1 · Hygiène et fondations | ✅ Terminée : S1 corrigée, Vitest 5, pnpm, dossiers réorganisés, `packages/contracts` (Zod, manifeste v2), tests e2e versionnés |
 | 2 · Forge Control | ✅ Terminée : `packages/control` (politique, approbations à usage unique, journal chaîné), porte (`Gate`) dans le cœur, fenêtre d'approbation et page Contrôle |
+| 3 · Blueprint v1 | ✅ Terminée : schéma, validation en 3 niveaux, migrations de format, JSON Schema publiés (`docs/schemas`), conversion sans perte, onglet Blueprint, `forge.blueprint.json` du dépôt vérifié contre le code |
 
 > **En clair** : on construit Forge comme une maison. D'abord les fondations et les règles de sécurité, ensuite les murs (plan de projet, évolution, desktop), puis les pièces (IA, studios, exécution, synchronisation). Chaque étape a des **critères de sortie** : on ne passe à la suivante que quand ils sont vérifiés.
 

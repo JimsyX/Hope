@@ -276,7 +276,7 @@ Les éléments de sensibilité `secret` ne sont **jamais** synchronisés, et les
 
 ### 4.7 Forge Blueprint
 
-Rôle : description universelle d'un projet, lisible par l'humain et par l'IA, validée et versionnée. Spécification complète : [BLUEPRINT_SPEC](BLUEPRINT_SPEC.md).
+Rôle : description universelle d'un projet, lisible par l'humain et par l'IA, validée et versionnée. Spécification complète : [BLUEPRINT_SPEC](BLUEPRINT_SPEC.md). **Existe** (phase 3) : schéma dans `packages/contracts`, validation en trois niveaux dans `packages/blueprint`. Le dépôt a son propre `forge.blueprint.json`, vérifié contre le code à chaque exécution des tests.
 
 ### 4.8 Intelligence Hub
 

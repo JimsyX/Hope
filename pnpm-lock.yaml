@@ -23,6 +23,9 @@ importers:
 
   apps/forge-web:
     dependencies:
+      '@eco/blueprint':
+        specifier: workspace:^
+        version: link:../../packages/blueprint
       '@eco/contracts':
         specifier: workspace:^
         version: link:../../packages/contracts
@@ -85,6 +88,19 @@ importers:
 
   core: {}
 
+  packages/blueprint:
+    dependencies:
+      '@eco/contracts':
+        specifier: workspace:^
+        version: link:../contracts
+      '@eco/core':
+        specifier: workspace:^
+        version: link:../../core
+    devDependencies:
+      '@eco/forge':
+        specifier: workspace:^
+        version: link:../forge-domain
+
   packages/contracts:
     dependencies:
       '@eco/core':
@@ -93,10 +109,6 @@ importers:
       zod:
         specifier: ^4.6.7
         version: 4.6.7
-    devDependencies:
-      '@eco/forge':
-        specifier: workspace:^
-        version: link:../forge-domain
 
   packages/control:
     dependencies:
@@ -113,6 +125,9 @@ importers:
 
   packages/forge-domain:
     dependencies:
+      '@eco/contracts':
+        specifier: workspace:^
+        version: link:../contracts
       '@eco/core':
         specifier: workspace:^
         version: link:../../core

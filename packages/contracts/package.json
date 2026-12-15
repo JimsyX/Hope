@@ -11,8 +11,5 @@
     "@eco/core": "workspace:^",
     "zod": "^4.6.7"
   },
-  "license": "UNLICENSED",
-  "devDependencies": {
-    "@eco/forge": "workspace:^"
-  }
+  "license": "UNLICENSED"
 }

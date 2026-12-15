@@ -1,6 +1,6 @@
 # Spécification du format Forge Blueprint
 
-_Version du format : **1.0.0 (brouillon)** · Statut : proposition_
+_Version du format : **1.0.0** · Statut : **en vigueur** (phase 3) · Schéma : [`docs/schemas/blueprint-1.0.0.schema.json`](schemas/blueprint-1.0.0.schema.json) · Code : `packages/contracts/src/blueprint.ts`, `packages/blueprint`_
 
 > **En clair** : un Blueprint, c'est la **carte d'identité et le plan** d'un projet, dans un fichier lisible par un humain et par une IA. Il dit ce que le projet veut faire, comment il est construit, avec quoi, et comment le vérifier. Forge vérifie que ce plan correspond toujours au code réel.
 
@@ -77,6 +77,7 @@ Un fichier `forge.blueprint.json` à la racine de chaque projet, versionné dans
 
 | Section | Obligatoire | Description |
 |---|---|---|
+| `$schema` | — | Chemin du JSON Schema, pour l'autocomplétion dans les éditeurs. |
 | `$blueprint` | ✅ | Version semver du format. Permet de choisir le bon validateur et les migrations. |
 | `identity` | ✅ | Identité stable. `brand` détermine l'espace de données et de permissions. |
 | `version` | ✅ | Version du projet. |
@@ -84,7 +85,7 @@ Un fichier `forge.blueprint.json` à la racine de chaque projet, versionné dans
 | `features` | — | `status` : `idea` · `planned` · `in-progress` · `done` · `deprecated`. Chaque fonctionnalité renvoie à des objectifs. |
 | `architecture` | — | Couches et composants. `components[].paths` relie le plan au code. |
 | `modules` | — | Modules Forge utilisés, avec plage de versions et configuration (validée par le schéma de configuration du module). |
-| `dependencies` | — | Dépendances externes : `kind` ∈ `npm` · `cargo` · `model` · `service` · `asset`. |
+| `dependencies` | — | Dépendances externes : `kind` ∈ `npm` · `cargo` · `model` · `service` · `asset`. `manifest` (facultatif) : fichier où la dépendance est déclarée (défaut : `package.json` ou `Cargo.toml` à la racine). |
 | `technologies` | — | Identifiants du catalogue des technologies. |
 | `relations` | — | Graphe : `uses` · `depends-on` · `emits` · `listens` · `implements` · `extends`. Base du Visual Studio. |
 | `platforms` | — | Plateformes visées. |
@@ -121,17 +122,17 @@ Le validateur sait lire **toutes** les versions passées. L'écriture se fait to
 
 ## 7. Lien avec l'existant
 
-Le plan technique actuel (`packages/forge-domain/src/types.ts` → `Blueprint`) est un **résultat de questionnaire**. Il deviendra une **source** qui génère un Blueprint 1.0 initial :
+Le plan technique du questionnaire (`packages/forge-domain/src/types.ts` → `Blueprint`) est une **source** qui génère un Blueprint 1.0 initial (`toBlueprintV1`). La conversion est **sans perte** : `fromBlueprintV1` reconstruit le plan d'origine à l'identique (vérifié pour les 11 types de projets).
 
 | Ancien champ | Nouveau champ |
 |---|---|
 | `projectType` | `identity.kind` |
-| `answers` | `provenance` + `x-questionnaire` |
-| `tools` | `modules` (outils = modules Forge) |
+| `answers` | `identity.description` (réponse « pitch »), `goals`, `provenance` + `x-intake` |
+| `tools` | `modules` (outils = modules Forge, `m.tool.…`) + `relations` (outil → module hôte) |
 | `technologies` | `technologies` |
 | `modules` | `modules` |
-| `publishTargets` | `platforms` + `x-publish` |
-| `warnings` | non conservé (recalculé par l'agent Analyst) |
+| `publishTargets` | `platforms` (réponse « platforms ») + `x-publish` |
+| `warnings`, `tags`, `scores`, raisons de chaque recommandation | `x-intake` (tout le plan d'origine) |
 
 ## 8. Usage par l'IA
 

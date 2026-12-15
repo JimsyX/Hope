@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@eco/blueprint": "workspace:^",
     "@eco/contracts": "workspace:^",
     "@eco/control": "workspace:^",
     "@eco/core": "workspace:^",

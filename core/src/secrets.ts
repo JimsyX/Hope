@@ -1,5 +1,5 @@
-// Masquage des secrets avant toute écriture dans le journal.
-// Le journal ne contient que des métadonnées ; ceci est une seconde ligne de défense.
+// Détection et masquage des secrets : utilisé par le journal de Control,
+// la validation des Blueprints et tout ce qui écrit des données hors de l'application.
 
 const PATTERNS: RegExp[] = [
   /AIza[0-9A-Za-z_-]{35}/g, // Google
@@ -10,7 +10,8 @@ const PATTERNS: RegExp[] = [
   /\bAKIA[0-9A-Z]{16}\b/g, // AWS
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
   /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}/gi,
-  /\b(api[_-]?key|secret|token|password|mot[_ ]de[_ ]passe)(\s*[:=]\s*)("?)[^\s"',;]{4,}\3/gi,
+  // « clé = valeur » ; une référence « secret://… » n'est pas une valeur et n'est pas masquée.
+  /\b(api[_-]?key|secret|token|password|mot[_ ]de[_ ]passe)(\s*[:=]\s*)("?)(?!\/\/)[^\s"',;]{4,}\3/gi,
 ];
 
 export const MASK = '[masqué]';

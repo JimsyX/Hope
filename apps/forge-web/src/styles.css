@@ -229,3 +229,7 @@ td small { display: block; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 0.6rem; margin-top: 1rem; }
 .audit td { font-size: 0.85rem; vertical-align: top; }
 .small { font-size: 0.85rem; }
+/* Blueprint */
+.code { background: var(--bg); border: 1px solid var(--border); border-radius: 9px; padding: 0.8rem 1rem; overflow: auto; max-height: 520px; font: 0.8rem/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; }
+.issues { margin: 0.4rem 0 0; padding-left: 1.1rem; }
+.issues li { margin: 0.15rem 0; }

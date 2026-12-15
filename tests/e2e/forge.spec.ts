@@ -56,6 +56,15 @@ test('questionnaire → projet → versions → retour arrière → export', asy
     await expect(page.locator('.content')).not.toContainText(/introuvable|undefined|NaN/);
   }
 
+  // Blueprint v1 : valide, téléchargeable, conserve les réponses au questionnaire.
+  await page.locator('.tabs a', { hasText: 'Blueprint' }).click();
+  await expect(page.getByText('Valide', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Contenu du Blueprint')).toContainText('"$blueprint": "1.0.0"');
+  await expect(page.getByLabel('Contenu du Blueprint')).toContainText('Un jeu de plateforme où une luciole éclaire la forêt');
+  const bpFile = page.waitForEvent('download');
+  await click(page, 'Télécharger forge.blueprint.json');
+  expect((await bpFile).suggestedFilename()).toBe('forge.blueprint.json');
+
   // Nouvelle version puis retour arrière.
   await page.locator('.tabs a', { hasText: 'Versions' }).click();
   await page.getByRole('radio', { name: 'Nouvelle fonction' }).click();

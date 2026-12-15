@@ -91,6 +91,10 @@ Détail de chaque décision, tel que proposé :
 | ADR-016 | Plusieurs mises à jour = une seule approbation (`applyMany`) | Une demande lisible plutôt qu'une série de fenêtres ; chaque élément reste détaillé | ✅ |
 | ADR-017 | Control chargé à la demande dans l'interface | Démarrage inchangé (+2 Ko) ; Control et Zod forment un fichier séparé | ✅ |
 
+| ADR-018 | Le dépôt a son propre `forge.blueprint.json`, vérifié par les tests | Preuve continue que le Blueprint reste cohérent avec le code ; un écart fait échouer les tests | ✅ |
+| ADR-019 | Les extensions du Blueprint passent par des champs `x-…` ; le plan du questionnaire est conservé dans `x-intake` | Format strict (pas de faute de frappe silencieuse) mais extensible ; conversion sans perte | ✅ |
+| ADR-020 | Détection des secrets dans le cœur (`core/src/secrets.ts`), partagée par Control et Blueprint | Une seule définition ; une référence `secret://` n'est jamais prise pour un secret | ✅ |
+
 ## Modèle pour une nouvelle décision
 
 ```md
