@@ -1,6 +1,6 @@
 # Technologies recommandées
 
-_Statut : **proposition** · Rien n'est installé tant que la phase concernée n'est pas approuvée_
+_Statut : **approuvée** · Rien n'est installé tant que la phase concernée n'est pas approuvée_
 
 > **En clair** : pour chaque outil, on indique s'il faut l'**adopter maintenant**, plus tard (et à quelle phase), seulement l'**évaluer**, ou le **reporter**. On garde ce qui fonctionne déjà, et on n'ajoute un outil que lorsqu'on en a besoin.
 
@@ -9,10 +9,10 @@ _Statut : **proposition** · Rien n'est installé tant que la phase concernée n
 | **TypeScript** (strict) | Langage principal | ✅ Déjà adopté | — | Options strictes déjà actives (`noUncheckedIndexedAccess`, `verbatimModuleSyntax`). |
 | **React 19** | Interface | ✅ Déjà adopté | — | Utilisé par Forge et Hope. |
 | **Vite 6** | Développement et build web | ✅ Déjà adopté | — | Une seule version installée depuis la migration vers pnpm. |
-| **Vitest** | Tests unitaires | ⬆️ Mettre à jour vers 5 | 1 | Corrige 3 failles signalées par `npm audit` (outils de développement uniquement). Changement majeur : à faire avec les tests existants comme filet. |
-| **Playwright** | Tests de bout en bout | ✅ Adopter | 1 | Déjà utilisé de façon ponctuelle ; à transformer en suite versionnée dans `tests/e2e`. |
-| **Zod** | Contrats et validation | ✅ Adopter | 1 | Uniquement dans `packages/contracts` : le cœur reste sans dépendance. Export JSON Schema pour le Blueprint. Évaluer `zod/mini` pour la taille. |
-| **pnpm workspaces** | Gestion du monorepo | 🟡 Recommandé (décision P-01) | 1 | Déjà installé (10.x). Plus strict que npm (pas de dépendances « fantômes »), plus économe en disque. Migration simple, mais elle change les habitudes : à approuver. |
+| **Vitest** | Tests unitaires | ✅ Adopté (5.1.2) | 1 | Corrige 3 failles signalées par `npm audit` (outils de développement uniquement). Changement majeur : à faire avec les tests existants comme filet. |
+| **Playwright** | Tests de bout en bout | ✅ Adopté (1.63.0) | 1 | Suite versionnée dans `tests/e2e` (`pnpm test:e2e`). |
+| **Zod** | Contrats et validation | ✅ Adopté (4.x) | 1 | Uniquement dans `packages/contracts` : le cœur reste sans dépendance. Export JSON Schema pour le Blueprint. Évaluer `zod/mini` pour la taille. |
+| **pnpm workspaces** | Gestion du monorepo | ✅ Adopté (10.28) | 1 | Déjà installé (10.x). Plus strict que npm (pas de dépendances « fantômes »), plus économe en disque. Migration simple, mais elle change les habitudes : à approuver. |
 | **Turborepo** | Orchestration des builds | ⏸️ Reporter | — | Utile quand les builds deviennent lents. Aujourd'hui ils prennent quelques secondes : on mesure d'abord. |
 | **Rust** | Backend natif (Control, stockage, Runtime) | ✅ Adopter | 5 | Déjà installé (1.97). Les vérifications de sécurité vivent ici sur desktop. |
 | **Tauri 2** | Application desktop et mobile | ✅ Adopter (décision P-04) | 5 | Windows, macOS, Linux, Android et iOS via la WebView du système : applications légères. Attention : les capacités de la WebView (dont WebGPU) varient selon le système, d'où les adaptateurs de plateforme. |

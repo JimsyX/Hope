@@ -18,6 +18,7 @@ Prérequis : Node.js 22.12 ou plus et pnpm 10 (`corepack enable` l'active automa
 pnpm install
 pnpm dev:forge     # Forge sur http://localhost:3001
 pnpm test          # tests du cerveau, de Forge et de Hope
+pnpm test:e2e      # parcours complet de Forge dans un navigateur (Playwright)
 pnpm typecheck
 pnpm build:forge   # version de production (apps/forge-web/dist)
 ```
@@ -30,11 +31,13 @@ Hope : `pnpm dev:hope`. La clé `GEMINI_API_KEY` se place dans `brands/hope/apps
 core/                        @eco/core  — le cerveau commun (aucune dépendance)
 packages/
   forge-domain/              @eco/forge — modules et logique de Forge (sans interface)
+  contracts/                 @eco/contracts — contrats validés (Zod) : manifestes, permissions
 apps/
   forge-web/                 interface web de Forge (React + Vite)
 brands/
   hope/apps/hope-home/       application Hope (maison et bien-être)
   boreal/                    à venir
+tests/e2e/                   tests de bout en bout (Playwright)
 docs/                        audit, architecture, feuille de route, décisions…
 ```
 

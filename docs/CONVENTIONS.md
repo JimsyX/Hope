@@ -31,7 +31,7 @@
 | Identifiants de modules | `marque.domaine.nom` | `forge.ai.references` |
 | Événements | `domaine:action` | `module:activated` |
 | Permissions | `domaine.action` | `fs.delete` |
-| Paquets | `@scope/nom` | `@eco/core` (scope à confirmer, décision P-02) |
+| Paquets | `@eco/nom` | `@eco/core`, `@eco/contracts` |
 
 ## Modules
 

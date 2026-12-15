@@ -8,7 +8,7 @@ Statuts : ✅ **Acceptée** · 🟡 **Proposée** (attend ton approbation) · �
 
 | ID | Décision | Raison | Statut |
 |---|---|---|---|
-| ADR-001 | Monorepo avec **npm workspaces** | Simple, aucun outil à installer ; partage du cœur entre Forge, Hope et Boreal | ✅ (peut être remplacée par P-01) |
+| ADR-001 | Monorepo avec **npm workspaces** | Simple, aucun outil à installer ; partage du cœur entre Forge, Hope et Boreal | ⛔ remplacée par P-01 (pnpm) |
 | ADR-002 | Cœur **sans aucune dépendance** | Léger, portable (web, desktop, mobile), indépendant des interfaces et des IA | ✅ |
 | ADR-003 | Modules **chargés à la demande**, manifestes séparés du code | Démarrage rapide ; la liste des modules est connue sans charger leur code | ✅ |
 | ADR-004 | Résolution **déterministe d'abord** : règles → connaissances → heuristiques → IA | Réponses rapides, gratuites, explicables ; IA en dernier recours | ✅ (complétée par P-09) |
@@ -16,7 +16,22 @@ Statuts : ✅ **Acceptée** · 🟡 **Proposée** (attend ton approbation) · �
 | ADR-006 | Persistance dans **localStorage** avec versions et migrations | Suffisant pour le prototype web | ✅ (temporaire : SQLite en phase 5) |
 | ADR-007 | Application Hope existante **déplacée** dans `apps/hope` sans modification de son code | Ne rien casser ; la migrer plus tard en connaissance de cause | ✅ |
 
-## Décisions proposées (à approuver)
+## Décisions de la mission 1 (approuvées le 2026-12-15)
+
+| ID | Décision | Statut | Réalisation |
+|---|---|---|---|
+| P-01 | pnpm | ✅ Acceptée | ✅ Faite |
+| P-02 | Réorganisation des dossiers | ✅ Acceptée **avec conditions** : préserver imports, fonctionnalités et historique | ✅ Faite (dossiers) · scope `@eco` **conservé** |
+| P-03 | Zod pour les contrats | ✅ Acceptée | ✅ Faite (`packages/contracts`) |
+| P-04 | Tauri 2 | ✅ Acceptée **avec condition** : desktop d'abord, mobile validé séparément | ⏳ Phase 5 (desktop) ; mobile : nouvelle validation |
+| P-05 | Monaco + CodeMirror mobile | ✅ Acceptée | ⏳ Phase 7 |
+| P-06 | Vitest 5 | ✅ Acceptée **avec condition** : vérifier la compatibilité, conserver les 34 tests | ✅ Faite (34 tests d'origine conservés) |
+| P-07 | Clé Gemini de Hope | ✅ Acceptée | ✅ Fuite corrigée · historique vérifié · révocation : **à faire par toi** |
+| P-08 | Git pour Evolution | ✅ Acceptée | ⏳ Phase 4 |
+| P-09 | Déterministe d'abord + IA hybride | ✅ Acceptée | ⏳ Phase 6 |
+| P-10 | Permissions vérifiées au backend | ✅ Acceptée | ⏳ Phase 2 (puis Rust en phase 5) |
+
+Détail de chaque décision, tel que proposé :
 
 ### P-01 · Passer de npm à pnpm
 - **Pourquoi** : pnpm est plus strict (un paquet ne peut utiliser que ce qu'il déclare), plus rapide et plus économe en disque. Il est déjà installé.
@@ -27,6 +42,7 @@ Statuts : ✅ **Acceptée** · 🟡 **Proposée** (attend ton approbation) · �
 - **Pourquoi** : aligner le dépôt sur la structure demandée (`core/`, `intelligence/`, `studio/`, `runtime/`, `sync/`, `brands/`…).
 - **Coût** : déplacement de fichiers (historique Git conservé), mise à jour des imports.
 - **Alternative** : garder `packages/` et `@eco` ; seulement ajouter les nouveaux dossiers.
+- **Réalisé** : déplacements uniquement, avec `git mv`. Pour **préserver les imports**, le renommage `@eco` → `@forge` n'a **pas** été fait : il modifierait chaque import. Il pourra faire l'objet d'une décision séparée.
 
 ### P-03 · Zod pour les contrats
 - **Pourquoi** : validation à l'exécution + types TypeScript + JSON Schema à partir d'une seule définition.
@@ -58,6 +74,16 @@ Statuts : ✅ **Acceptée** · 🟡 **Proposée** (attend ton approbation) · �
 ### P-10 · Vérification des permissions côté backend
 - **Pourquoi** : une vérification dans l'interface peut être contournée. Control s'exécute en Rust (desktop/mobile) ou sur un serveur (web). L'interface et l'IA ne font que **demander**.
 - **Conséquence** : en web pur, sans serveur, les actions sensibles (déploiement, IA cloud avec données confidentielles) sont désactivées.
+
+## Décisions prises pendant la réalisation
+
+| ID | Décision | Raison | Statut |
+|---|---|---|---|
+| ADR-008 | Hope : relais IA côté serveur (plugin Vite, dev et preview) | Corrige S1 sans perdre les fonctions IA ; relais limité à la machine locale, même origine, modèles et options autorisés | ✅ |
+| ADR-009 | Le build statique de Hope n'a pas de relais | Publier Hope en ligne demandera un vrai relais serveur (avec Control, phase 2+) | ✅ |
+| ADR-010 | `@playwright/test` épinglé en 1.63.0 | Correspond au navigateur installé ; mise à jour volontaire, jamais implicite | ✅ |
+| ADR-011 | Scripts d'installation : seul `esbuild` autorisé | Politique de pnpm 10 ; ceux de `@google/genai` et `protobufjs` sont examinés et inutiles | ✅ |
+| ADR-012 | Manifeste v2 : champs inconnus refusés, migration v1 → v2 prudente (aucune permission, web uniquement) | Aucune permission ne peut se cacher ; on ne suppose jamais qu'un module marche sur une plateforme non vérifiée | ✅ |
 
 ## Modèle pour une nouvelle décision
 

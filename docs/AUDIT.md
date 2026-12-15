@@ -134,3 +134,14 @@ Ces chiffres seront **mesurés** avant toute optimisation (règle §13).
 - Trois manques bloquent la suite et doivent passer **avant** les fonctionnalités visibles : **Forge Control** (permissions et approbations), **contrats de modules complets**, **Blueprint v1**.
 - Une faille critique existe dans Hope (S1). Elle doit être corrigée avant toute publication de Hope.
 - L'architecture proposée est décrite dans `ARCHITECTURE.md` ; les décisions qui demandent votre accord sont listées dans `DECISIONS.md`.
+
+## 8. Suivi après la phase 1
+
+| Constat de l'audit | Suite donnée |
+|---|---|
+| S1 · clé Gemini dans le code client | ✅ Corrigée : relais serveur. Vérifié en compilant le code avec une fausse clé, qui apparaît avant la correction et plus après. Historique Git, branches distantes, publications et déploiements analysés : aucune clé n'a jamais été versionnée. |
+| S2 · failles de Vitest | ✅ Vitest 5.1.2, 0 faille |
+| Deux copies de Vite, erreur de typage dans Hope | ✅ Disparue avec pnpm (une seule version) |
+| Dépendance non déclarée (`@types/node` à la racine) | ✅ Déclarée (détectée par pnpm) |
+| `index.html` de Hope ne charge pas `index.tsx` | ⏸️ Inchangé (dépend d'AI Studio) : à traiter lors de la migration de Hope |
+| S3 à S7 | ⏸️ Planifiés dans [SECURITY](SECURITY.md) §9 |

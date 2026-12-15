@@ -1,6 +1,6 @@
 # Sécurité de Forge
 
-_Statut : **proposition** · Voir aussi : [AUDIT](AUDIT.md) §4 pour les risques actuels_
+_Statut : **approuvée** · Voir aussi : [AUDIT](AUDIT.md) §4 pour les risques actuels_
 
 > **En clair** : on part du principe que tout peut un jour mal tourner : une IA qui se trompe, un module piégé, une clé qui fuit. Les protections ne reposent donc pas sur la bonne volonté de l'interface ou de l'IA, mais sur un **contrôle central**, au plus bas niveau, que rien ne peut contourner.
 
@@ -80,8 +80,8 @@ Le code généré ou importé s'exécute **hors** du processus principal, avec d
 
 | Réf. | Action | Priorité |
 |---|---|---|
-| S1 | Retirer la clé Gemini du bundle de Hope ; révoquer la clé si elle a été publiée | **Immédiate** (avant toute publication de Hope) |
-| S2 | Passer à Vitest 5 | Haute |
+| S1 | Retirer la clé Gemini du bundle de Hope ; révoquer la clé si elle a été publiée | ✅ **Corrigée** : relais serveur ; historique Git vérifié (aucune clé versionnée). Révocation : à faire par le propriétaire de la clé |
+| S2 | Passer à Vitest 5 | ✅ **Corrigée** (Vitest 5.1.2, `pnpm audit` : 0 faille) |
 | S3 | Signer les paquets de modules et vérifier la signature avant installation | Avant tout téléchargement de module (phase 4) |
 | S4 | Mettre en place Forge Control avant toute IA capable d'agir | Phase 2 |
 | S5 | Intégrer localement les ressources CDN de Hope | Moyenne (lors de la migration de Hope) |

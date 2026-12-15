@@ -1,6 +1,6 @@
 # Architecture de Forge
 
-_Statut : **proposition**, en attente d'approbation · Version du document : 0.2 · Voir aussi : [AUDIT](AUDIT.md), [DECISIONS](DECISIONS.md), [ROADMAP](ROADMAP.md)_
+_Statut : **approuvée** (décisions dans [DECISIONS](DECISIONS.md)) · Version du document : 0.3 · Voir aussi : [AUDIT](AUDIT.md), [DECISIONS](DECISIONS.md), [ROADMAP](ROADMAP.md)_
 
 > **En clair** : Forge est construit comme une ville. Le **noyau** est le réseau électrique et routier : il ne sait rien des bâtiments, mais tout le monde s'y branche. Les **modules** sont les bâtiments : on peut en ajouter, en rénover ou en démolir sans refaire les routes. **Forge Control** est la mairie : aucun gros chantier ne commence sans permis.
 
@@ -74,7 +74,7 @@ forge/                         (racine du monorepo)
 │  ├─ forge-web/               ← apps/forge actuel (renommé)
 │  ├─ forge-desktop/           Tauri 2 : src/ (réutilise forge-web) + src-tauri/ (Rust)
 │  └─ forge-mobile/            Tauri 2 mobile (phase tardive)
-├─ core/                       @forge/core : noyau, événements, registre de modules, configuration
+├─ core/                       @eco/core : noyau, événements, registre de modules, configuration
 ├─ packages/                   Briques partagées
 │  ├─ contracts/               Types + schémas Zod de tous les contrats (manifestes, Blueprint, permissions…)
 │  ├─ blueprint/               Format Blueprint : validation, migrations, cohérence avec le code
@@ -105,7 +105,7 @@ forge/                         (racine du monorepo)
 └─ docs/
 ```
 
-**Migration depuis l'existant** : uniquement des déplacements et renommages, faits **en une seule étape dédiée**, après approbation (décision P-02 dans [DECISIONS](DECISIONS.md)). Aucun code n'est réécrit à cette occasion.
+**Migration depuis l'existant** : faite (décision P-02). Uniquement des déplacements (`git mv`), aucune ligne de code modifiée, historique conservé. Les noms de paquets `@eco/*` sont **conservés** pour préserver les imports. Les dossiers des systèmes à venir sont créés à leur phase.
 
 ## 4. Les systèmes et leurs contrats
 
@@ -144,6 +144,7 @@ Rôle : modules indépendants, installables, désinstallables, mis à jour sépa
 
 ```ts
 interface ModuleManifest {
+  manifestVersion: 2;            // ★ version du format (la v1 actuelle migre automatiquement)
   id: string;                    // « forge.studio.code », unique et stable
   name: string;
   version: string;               // semver
@@ -350,9 +351,11 @@ Une fonctionnalité n'est **terminée** que si ses tests passent, sa documentati
 
 | Existant | Devient |
 |---|---|
-| `packages/core` (`@eco/core`) | `core/` (`@forge/core`) ; `ai.ts` et `resolver.ts` partent dans `intelligence/hub` ; `updates.ts` est la base de `packages/evolution` |
-| `packages/forge` (`@eco/forge`) | `packages/forge-domain` (questionnaire, catalogues, planificateurs) |
-| `apps/forge` | `apps/forge-web` |
-| `apps/hope` | `brands/hope/apps/hope-home` (après correction de la faille S1) |
-| `apps/boreal` | `brands/boreal/` |
+| — | ✅ `packages/contracts` (`@eco/contracts`) : schémas Zod, manifeste v2 |
+| — | ✅ `tests/e2e` : parcours Playwright de Forge |
+| `packages/core` (`@eco/core`) | ✅ `core/` (`@eco/core`). Plus tard : `ai.ts` et `resolver.ts` vers `intelligence/hub` (phase 6) ; `updates.ts` comme base de `packages/evolution` (phase 4) |
+| `packages/forge` (`@eco/forge`) | ✅ `packages/forge-domain` (questionnaire, catalogues, planificateurs) |
+| `apps/forge` | ✅ `apps/forge-web` |
+| `apps/hope` | ✅ `brands/hope/apps/hope-home` (faille S1 corrigée avant le déplacement) |
+| `apps/boreal` | ✅ `brands/boreal/` |
 | `docs/ARCHITECTURE.md` (ancienne version : description de l'implémentation actuelle) | remplacée par ce document ; l'ancienne version reste dans l'historique Git (commit `2771e86`) |
