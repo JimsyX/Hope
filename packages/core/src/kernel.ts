@@ -62,6 +62,7 @@ export function createKernel<E extends Record<string, unknown> = Record<string, 
     },
   });
 
+  registry.provide('updates', updates).provide('registry', registry).provide('bus', bus).provide('app', options.app);
   registry.registerAll(options.modules ?? []);
 
   let started = false;

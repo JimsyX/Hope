@@ -37,6 +37,10 @@ export interface ModuleContext {
   bus: EventBus<AnyEvents>;
   /** API d'une dépendance déclarée (déjà activée). */
   use<T>(id: string): T;
+  /** Service partagé fourni par le noyau (ex. « updates »). */
+  service<T>(name: string): T;
+  /** Nettoyage exécuté à la désactivation du module (abonnements, minuteries…). */
+  onDispose(fn: () => void): void;
 }
 
 export interface ModuleDefinition<API = unknown> {
@@ -75,6 +79,7 @@ interface Record_ {
   ms?: number;
   /** Version remplacée dont les données doivent être migrées à la prochaine activation. */
   migrateFrom?: string;
+  disposers: (() => void)[];
 }
 
 export interface ModuleProblem {
@@ -98,6 +103,7 @@ const ID_RE = /^[a-z][a-z0-9-]*(\.[a-z0-9-]+)*$/;
 export class ModuleRegistry {
   private readonly records = new Map<string, Record_>();
   private readonly bundled = new Map<string, ModuleSource>();
+  private readonly services = new Map<string, unknown>();
 
   constructor(
     private readonly bus: EventBus<AnyEvents>,
@@ -105,12 +111,18 @@ export class ModuleRegistry {
     private readonly logger: Logger,
   ) {}
 
+  /** Met un service à disposition de tous les modules (ctx.service(name)). */
+  provide(name: string, service: unknown): this {
+    this.services.set(name, service);
+    return this;
+  }
+
   register(source: ModuleSource): this {
     const m = source.manifest;
     if (!ID_RE.test(m.id)) throw new Error(`Identifiant de module invalide : « ${m.id} »`);
     if (!isValidVersion(m.version)) throw new Error(`Version invalide pour ${m.id} : « ${m.version} »`);
     if (this.records.has(m.id)) throw new Error(`Module déjà enregistré : ${m.id} (utilisez replace)`);
-    this.records.set(m.id, { source, status: 'registered' });
+    this.records.set(m.id, { source, status: 'registered', disposers: [] });
     if (!this.bundled.has(m.id)) this.bundled.set(m.id, source);
     this.bus.emit('module:registered', { id: m.id, version: m.version });
     return this;
@@ -217,7 +229,7 @@ export class ModuleRegistry {
           await this.activate(dep);
         }
         const def = r.def ?? (r.def = await loadDefinition(r.source));
-        const ctx = r.ctx ?? (r.ctx = this.createContext(def.manifest));
+        const ctx = r.ctx ?? (r.ctx = this.createContext(def.manifest, r));
         if (r.migrateFrom !== undefined) {
           if (def.migrate) await def.migrate(r.migrateFrom, ctx);
           r.migrateFrom = undefined;
@@ -264,6 +276,13 @@ export class ModuleRegistry {
     try {
       if (r.def?.teardown && r.ctx) await r.def.teardown(r.api, r.ctx);
     } finally {
+      for (const fn of r.disposers.splice(0)) {
+        try {
+          fn();
+        } catch (e) {
+          this.logger.warn(`nettoyage de ${id}`, e);
+        }
+      }
       r.status = 'inactive';
       r.api = undefined;
       this.bus.emit('module:deactivated', { id });
@@ -331,7 +350,7 @@ export class ModuleRegistry {
     this.bus.emit('module:updated', { id, from, to });
   }
 
-  private createContext(manifest: ModuleManifest): ModuleContext {
+  private createContext(manifest: ModuleManifest, record: Record_): ModuleContext {
     const declared = new Set(Object.keys(manifest.dependencies ?? {}));
     return {
       manifest,
@@ -341,6 +360,13 @@ export class ModuleRegistry {
       use: <T>(dep: string): T => {
         if (!declared.has(dep)) throw new Error(`${manifest.id} doit déclarer la dépendance ${dep}`);
         return this.api<T>(dep);
+      },
+      service: <T>(name: string): T => {
+        if (!this.services.has(name)) throw new Error(`Service indisponible : ${name}`);
+        return this.services.get(name) as T;
+      },
+      onDispose: (fn) => {
+        record.disposers.push(fn);
       },
     };
   }

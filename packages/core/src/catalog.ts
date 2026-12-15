@@ -74,24 +74,57 @@ export class Catalog<T extends CatalogEntry> {
   }
 
   search(text: string, limit = 20): T[] {
-    const terms = normalize(text).split(/\s+/).filter(Boolean);
-    if (!terms.length) return [];
-    const scored: [T, number][] = [];
-    for (const item of this.items.values()) {
-      const name = normalize(item.name);
-      const hay = `${name} ${normalize(item.description ?? '')} ${item.tags.join(' ')}`;
-      let score = 0;
-      for (const t of terms) {
-        if (name.includes(t)) score += 3;
-        else if (hay.includes(t)) score += 1;
-      }
-      if (score) scored.push([item, score]);
-    }
-    return scored.sort((a, b) => b[1] - a[1]).slice(0, limit).map(([i]) => i);
+    return this.searchScored(text, limit).map((h) => h.item);
   }
+
+  /**
+   * Recherche plein texte : chaque terme doit correspondre au début d'un mot (« modél » → « modélisation »).
+   * coverage = part des termes de la requête trouvés (0 à 1), utile pour juger de la pertinence.
+   */
+  searchScored(text: string, limit = 20): SearchHit<T>[] {
+    const terms = tokenize(text);
+    if (!terms.length) return [];
+    const hits: SearchHit<T>[] = [];
+    for (const item of this.items.values()) {
+      const nameWords = tokenize(item.name, false);
+      const otherWords = tokenize(`${item.description ?? ''} ${item.tags.join(' ')}`, false);
+      let score = 0;
+      let matched = 0;
+      for (const t of terms) {
+        const match = (w: string) => (t.length >= 4 ? w.startsWith(t) : w === t);
+        if (nameWords.some(match)) {
+          score += 3;
+          matched++;
+        } else if (otherWords.some(match)) {
+          score += 1;
+          matched++;
+        }
+      }
+      if (score) hits.push({ item, score, coverage: matched / terms.length });
+    }
+    return hits.sort((a, b) => b.score - a.score || b.coverage - a.coverage).slice(0, limit);
+  }
+}
+
+export interface SearchHit<T> {
+  item: T;
+  score: number;
+  coverage: number;
+}
+
+/** Mots vides français et anglais ignorés par la recherche. */
+const STOPWORDS = new Set(
+  'le la les un une des du de d l et ou a au aux en dans sur pour par avec sans ce cet cette ces mon ma mes ton ta tes son sa ses notre votre leur nos vos leurs je tu il elle on nous vous ils elles que qui quoi quel quelle quels quelles comment pourquoi est sont faire peut veux est-ce the of and or to in on for with how what is are'.split(' '),
+);
+
+function tokenize(text: string, dropStopwords = true): string[] {
+  return normalize(text)
+    .split(/[^a-z0-9.+#]+/)
+    .map((w) => w.replace(/^\.+|\.+$/g, ''))
+    .filter((w) => w.length >= 2 && !(dropStopwords && STOPWORDS.has(w)));
 }
 
 /** Minuscules, sans accents : « Modélisation » → « modelisation ». */
 export function normalize(text: string): string {
-  return text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  return text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }

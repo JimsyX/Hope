@@ -64,6 +64,12 @@ export class ResolverChain<Q, A> {
     return this;
   }
 
+  remove(id: string): boolean {
+    const before = this.resolvers.length;
+    this.resolvers = this.resolvers.filter((r) => r.id !== id);
+    return before !== this.resolvers.length;
+  }
+
   list(): readonly Resolver<Q, A>[] {
     return this.resolvers;
   }
@@ -78,8 +84,6 @@ export class ResolverChain<Q, A> {
     let best: Resolution<A> | null = null;
     for (const r of this.resolvers) {
       if (r.tier === 'ai' && !options.allowAI) continue;
-      // Une réponse déterministe suffisante existe déjà : on ne réveille pas l'IA.
-      if (r.tier === 'ai' && best && best.confidence >= min) break;
       if (r.canHandle && !r.canHandle(query)) continue;
       let answer: ResolverAnswer<A> | null;
       try {
