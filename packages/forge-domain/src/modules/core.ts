@@ -6,6 +6,7 @@ import {
   VersionedStore,
   type AnswerValue,
   type BumpKind,
+  type Gate,
   type HistoryEntry,
   type ModuleDefinition,
   type QuestionnaireDefinition,
@@ -49,6 +50,7 @@ const definition: ModuleDefinition<ForgeCoreAPI> = {
 
   async setup(ctx) {
     const updates = ctx.service<UpdateManager>('updates');
+    const gate = ctx.service<Gate>('gate');
     const catalogs = createCatalogs();
     const rules = new RuleEngine(FORGE_RULES);
 
@@ -121,6 +123,11 @@ const definition: ModuleDefinition<ForgeCoreAPI> = {
         const all = await projectsStore.load();
         const current = all[id];
         if (!current) throw new Error(`Projet introuvable : ${id}`);
+        await gate.authorize({
+          kind: 'project.edit',
+          target: id,
+          reason: `Modifier le projet « ${current.name} »${options.note ? ` : ${options.note}` : ''}`,
+        });
         const bump = options.bump ?? (patch.blueprint ? 'minor' : 'patch');
         const next: Project = {
           ...current,
@@ -135,6 +142,13 @@ const definition: ModuleDefinition<ForgeCoreAPI> = {
         return next;
       },
       async remove(id) {
+        const project = (await projectsStore.load())[id];
+        if (!project) throw new Error(`Projet introuvable : ${id}`);
+        await gate.authorize({
+          kind: 'fs.delete',
+          target: id,
+          reason: `Supprimer le projet « ${project.name} » (v${project.version}) et son historique`,
+        });
         await projectsStore.update((all) => {
           const { [id]: _removed, ...rest } = all;
           return rest;

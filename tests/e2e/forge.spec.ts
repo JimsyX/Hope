@@ -12,6 +12,15 @@ function watchErrors(page: Page): string[] {
 
 const click = (page: Page, label: string) => page.getByRole('button', { name: label, exact: false }).first().click();
 
+/** Répond à la fenêtre d'approbation de Forge Control. */
+async function decide(page: Page, verdict: 'Approuver' | 'Refuser', expected: RegExp) {
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText(expected);
+  await dialog.getByRole('button', { name: verdict }).click();
+  await expect(dialog).toBeHidden();
+}
+
 test.beforeEach(async ({ page }) => {
   // Chaque test part d'un stockage vide.
   await page.goto('/');
@@ -53,7 +62,12 @@ test('questionnaire → projet → versions → retour arrière → export', asy
   await page.getByPlaceholder('Qu’est-ce qui change ?').fill('Ajout du niveau 2');
   await click(page, 'Enregistrer la version');
   await expect(page.locator('h1 .badge')).toHaveText('v0.2.0');
+  // Le retour arrière demande une approbation : refusée, rien ne change ; approuvée, il a lieu.
   await click(page, 'Revenir à la version précédente');
+  await decide(page, 'Refuser', /Migrer ou restaurer/);
+  await expect(page.locator('h1 .badge')).toHaveText('v0.2.0');
+  await click(page, 'Revenir à la version précédente');
+  await decide(page, 'Approuver', /Revenir à la version 0\.1\.0/);
   await expect(page.locator('h1 .badge')).toHaveText('v0.1.0');
 
   // Export de l'archive.
@@ -69,6 +83,8 @@ test('mises à jour appliquées et conservées après rechargement', async ({ pa
   await page.goto('/#/mises-a-jour');
   await expect(page.getByRole('heading', { name: 'Mises à jour' })).toBeVisible();
   await click(page, 'Tout mettre à jour');
+  // Une seule approbation pour l'ensemble, avec le détail de chaque élément.
+  await decide(page, 'Approuver', /Références : v1\.0\.0 → v1\.1\.0/);
   await expect(page.locator('[role=status]')).toContainText('2 mise(s) à jour appliquée(s)');
   await page.reload();
   const row = page.locator('tr', { hasText: 'forge.ai.references' });
@@ -93,5 +109,33 @@ test('affichage mobile', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Atelier' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('Contrôle : un refus n’installe rien, et tout est journalisé', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/#/mises-a-jour');
+  await click(page, 'Tout mettre à jour');
+  await decide(page, 'Refuser', /Installer ou mettre à jour/);
+  await expect(page.locator('[role=status]')).toContainText('Refusé');
+  await page.reload();
+  const row = page.locator('tr', { hasText: 'forge.ai.references' });
+  await expect(row.locator('.badge').first()).toHaveText('v1.0.0');
+
+  await page.goto('/#/controle');
+  await expect(page.getByRole('heading', { name: 'Contrôle' })).toBeVisible();
+  await expect(page.getByText('Intégrité vérifiée')).toBeVisible();
+  const journal = page.locator('table.audit');
+  await expect(journal).toContainText('Demande d’approbation');
+  await expect(journal).toContainText('Refusé');
+
+  // Une règle peut assouplir une action ordinaire, mais jamais la publication.
+  await expect(page.getByLabel('Décision pour « Publier ou déployer »').locator('option[value=allow]')).toBeDisabled();
+  await page.getByLabel('Décision pour « Installer ou mettre à jour »').selectOption('allow');
+  await expect(journal).toContainText('Règle modifiée');
+  await page.goto('/#/mises-a-jour');
+  await click(page, 'Tout mettre à jour');
+  await expect(page.locator('[role=status]')).toContainText('2 mise(s) à jour appliquée(s)');
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
   expect(errors).toEqual([]);
 });

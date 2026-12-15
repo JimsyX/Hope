@@ -1,4 +1,5 @@
 import { EventBus } from './events.ts';
+import { openGate, type Gate } from './gate.ts';
 import { createLogger, type Logger, type LogLevel } from './logger.ts';
 import { isModuleSource, ModuleRegistry, type EcosystemApp, type ModuleSource } from './registry.ts';
 import { defaultStorage, namespaced, type StorageAdapter } from './storage.ts';
@@ -21,6 +22,8 @@ export interface KernelOptions {
   storage?: StorageAdapter;
   updateSources?: UpdateSource[];
   logLevel?: LogLevel;
+  /** Porte d'autorisation des actions sensibles (fournie par Forge Control). */
+  gate?: Gate;
 }
 
 export interface Kernel<E extends Record<string, unknown> = Record<string, never>> {
@@ -47,6 +50,7 @@ export function createKernel<E extends Record<string, unknown> = Record<string, 
     storage,
     bus: anyBus,
     sources: options.updateSources,
+    gate: options.gate,
   });
 
   // Installateur des modules : remplacement à chaud via le registre.
@@ -62,6 +66,7 @@ export function createKernel<E extends Record<string, unknown> = Record<string, 
     },
   });
 
+  registry.provide('gate', options.gate ?? openGate);
   registry.provide('updates', updates).provide('registry', registry).provide('bus', bus).provide('app', options.app);
   registry.registerAll(options.modules ?? []);
 

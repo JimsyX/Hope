@@ -1,4 +1,5 @@
 import type { EventBus } from './events.ts';
+import { openGate, type Gate } from './gate.ts';
 import { compareVersions, diffVersions, gt, isValidVersion, type BumpKind } from './semver.ts';
 import { VersionedStore, type StorageAdapter } from './storage.ts';
 import type { AnyEvents } from './types.ts';
@@ -76,6 +77,11 @@ export interface UpdateManagerOptions {
   installers?: Partial<Record<string, Installer>>;
   /** Nombre d'entrées d'historique conservées par cible (défaut 25). */
   historyLimit?: number;
+  /**
+   * Porte d'autorisation : installer (« deps.install ») et revenir en arrière (« data.migrate »)
+   * exigent une autorisation. Sans porte fournie, tout est autorisé (compatibilité).
+   */
+  gate?: Gate;
 }
 
 export class UpdateManager {
@@ -83,6 +89,7 @@ export class UpdateManager {
   private readonly sources: UpdateSource[];
   private readonly installers: Partial<Record<string, Installer>>;
   private readonly historyLimit: number;
+  private readonly gate: Gate;
   private state: State = { targets: {}, history: {} };
   /** Mises à jour déjà annoncées sur le bus : chaque nouveauté n'est signalée qu'une fois. */
   private readonly announced = new Set<string>();
@@ -95,6 +102,7 @@ export class UpdateManager {
     this.sources = [...(options.sources ?? [])];
     this.installers = { ...(options.installers ?? {}) };
     this.historyLimit = options.historyLimit ?? 25;
+    this.gate = options.gate ?? openGate;
   }
 
   async init(): Promise<this> {
@@ -185,12 +193,55 @@ export class UpdateManager {
     return out;
   }
 
-  /** Installe une version (la plus récente disponible par défaut). */
+  /** Installe une version (la plus récente disponible par défaut), après autorisation. */
   async apply(id: string, version?: string): Promise<UpdateTarget> {
+    const { target, release } = await this.resolve(id, version);
+    await this.gate.authorize({
+      kind: 'deps.install',
+      target: id,
+      reason: `Installer ${target.name} v${release.version} (actuellement v${target.version})`,
+      details: { items: [{ id, name: target.name, from: target.version, to: release.version, notes: release.notes }] },
+    });
+    return this.install(target, release);
+  }
+
+  /**
+   * Installe plusieurs mises à jour avec une seule autorisation.
+   * Une installation qui échoue n'empêche pas les autres ; elle est signalée dans « failed ».
+   */
+  async applyMany(items: { id: string; version?: string }[]): Promise<{ applied: UpdateTarget[]; failed: { id: string; error: string }[] }> {
+    const resolved = await Promise.all(items.map((i) => this.resolve(i.id, i.version)));
+    if (!resolved.length) return { applied: [], failed: [] };
+    await this.gate.authorize({
+      kind: 'deps.install',
+      target: resolved.map((r) => r.target.id).join(', '),
+      reason: `Installer ${resolved.length} mise(s) à jour`,
+      details: {
+        items: resolved.map(({ target, release }) => ({ id: target.id, name: target.name, from: target.version, to: release.version, notes: release.notes })),
+      },
+    });
+    const applied: UpdateTarget[] = [];
+    const failed: { id: string; error: string }[] = [];
+    for (const { target, release } of resolved) {
+      try {
+        applied.push(await this.install(target, release));
+      } catch (e) {
+        failed.push({ id: target.id, error: e instanceof Error ? e.message : String(e) });
+      }
+    }
+    return { applied, failed };
+  }
+
+  private async resolve(id: string, version?: string): Promise<{ target: UpdateTarget; release: Release }> {
     const target = this.requireTarget(id);
     const releases = await this.releases([id]);
     const release = version ? releases.find((r) => r.version === version) : pickLatest(releases, target);
     if (!release) throw new Error(version ? `Version ${version} introuvable pour ${id}` : `${id} est à jour`);
+    return { target, release };
+  }
+
+  private async install(target: UpdateTarget, release: Release): Promise<UpdateTarget> {
+    const id = target.id;
     const installer = this.installers[target.kind];
     const result = installer ? await installer.install(target, release) : undefined;
     const entry: HistoryEntry = {
@@ -229,6 +280,12 @@ export class UpdateManager {
     const history = this.history(id);
     const entry = [...history].reverse().find((e) => e.action !== 'rollback' && e.to === target.version);
     if (!entry) throw new Error(`Aucune version précédente pour ${id}`);
+    await this.gate.authorize({
+      kind: 'data.migrate',
+      target: id,
+      reason: `Revenir à la version ${entry.from} de ${target.name} (actuellement v${target.version})`,
+      details: { from: target.version, to: entry.from },
+    });
     const installer = this.installers[target.kind];
     if (installer?.rollback) {
       await installer.rollback(target, entry, await this.releases([id]));

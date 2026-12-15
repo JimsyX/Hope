@@ -212,7 +212,7 @@ Git est la fondation sur desktop (un dépôt par projet, une branche par changem
 
 ### 4.4 Forge Control
 
-Rôle : permissions, approbations, journal d'audit. **N'existe pas.** C'est la **première brique à construire** (voir [ROADMAP](ROADMAP.md)).
+Rôle : permissions, approbations, journal d'audit. **Existe** (phase 2) : `packages/control` (`@eco/control`), contrats dans `packages/contracts/src/control.ts`. Le cœur reçoit une porte (`Gate`, `core/src/gate.ts`) sans dépendre de Control. Sur desktop, la vérification passera dans le backend Rust (phase 5).
 
 ```ts
 type PermissionKind =

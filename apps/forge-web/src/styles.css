@@ -215,3 +215,17 @@ td small { display: block; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+
+/* Forge Control : fenêtre d'approbation */
+.nav-count { margin-left: auto; min-width: 1.4rem; padding: 0 0.4rem; border-radius: 999px; background: var(--accent); color: #1b0d00; font-size: 0.75rem; font-weight: 700; text-align: center; }
+.modal-backdrop { position: fixed; inset: 0; background: rgba(5, 6, 9, 0.72); display: grid; place-items: center; padding: 1rem; z-index: 50; }
+.modal { width: min(560px, 100%); max-height: calc(100vh - 2rem); overflow: auto; background: var(--surface); border: 1px solid var(--accent); border-radius: 14px; padding: 1.3rem 1.4rem; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5); }
+.modal h2 { margin: 0 0 0.4rem; font-size: 1.25rem; }
+.modal-reason { font-size: 1.02rem; margin: 0 0 0.7rem; }
+.modal-items { margin: 0 0 0.8rem; padding-left: 1.1rem; }
+.modal-meta { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 0.9rem; margin: 0 0 0.8rem; font-size: 0.9rem; }
+.modal-meta dt { color: var(--muted); }
+.modal-meta dd { margin: 0; word-break: break-all; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 0.6rem; margin-top: 1rem; }
+.audit td { font-size: 0.85rem; vertical-align: top; }
+.small { font-size: 0.85rem; }

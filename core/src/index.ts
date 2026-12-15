@@ -16,6 +16,7 @@ export * from './ai.ts';
 export * from './catalog.ts';
 export * from './queue.ts';
 export * from './registry.ts';
+export * from './gate.ts';
 export * from './updates.ts';
 export * from './kernel.ts';
 export type * from './types.ts';

@@ -23,18 +23,15 @@ const definition: ModuleDefinition<ForgeUpdateAPI> = {
       check: (ids) => updates.check(ids),
       apply: (id, version) => updates.apply(id, version),
       async applySafe() {
-        const applied: UpdateTarget[] = [];
         const skipped: AvailableUpdate[] = [];
-        for (const u of await updates.check()) {
-          if (u.breaking || u.target.kind === 'project') skipped.push(u);
-          else {
-            try {
-              applied.push(await updates.apply(u.target.id, u.release.version));
-            } catch (e) {
-              ctx.logger.warn(`mise à jour de ${u.target.id} impossible`, e);
-              skipped.push(u);
-            }
-          }
+        const safe: AvailableUpdate[] = [];
+        for (const u of await updates.check()) (u.breaking || u.target.kind === 'project' ? skipped : safe).push(u);
+        // Une seule demande d'approbation pour l'ensemble des mises à jour sans rupture.
+        const { applied, failed } = await updates.applyMany(safe.map((u) => ({ id: u.target.id, version: u.release.version })));
+        for (const f of failed) {
+          ctx.logger.warn(`mise à jour de ${f.id} impossible : ${f.error}`);
+          const u = safe.find((s) => s.target.id === f.id);
+          if (u) skipped.push(u);
         }
         return { applied, skipped };
       },

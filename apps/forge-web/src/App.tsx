@@ -1,4 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
+import { ApprovalDialog } from './components/ApprovalDialog.tsx';
+import { useControl } from './control.ts';
 import { startForge } from './forge.ts';
 import { href, useRoute, type Route } from './router.ts';
 import Atelier from './views/Atelier.tsx';
@@ -10,6 +12,7 @@ const ProjectView = lazy(() => import('./views/ProjectView.tsx'));
 const Updates = lazy(() => import('./views/Updates.tsx'));
 const Docs = lazy(() => import('./views/Docs.tsx'));
 const Assistant = lazy(() => import('./views/Assistant.tsx'));
+const ControlView = lazy(() => import('./views/Control.tsx'));
 
 const NAV: { route: Route; label: string; icon: string }[] = [
   { route: { name: 'atelier' }, label: 'Atelier', icon: '🔥' },
@@ -17,11 +20,13 @@ const NAV: { route: Route; label: string; icon: string }[] = [
   { route: { name: 'projets' }, label: 'Projets', icon: '🗂️' },
   { route: { name: 'assistant' }, label: 'Forge AI', icon: '🧠' },
   { route: { name: 'mises-a-jour' }, label: 'Mises à jour', icon: '🔄' },
+  { route: { name: 'controle' }, label: 'Contrôle', icon: '🛡️' },
   { route: { name: 'documentation' }, label: 'Documentation', icon: '📖' },
 ];
 
 export default function App() {
   const route = useRoute();
+  const { pending } = useControl();
   const [status, setStatus] = useState<'loading' | 'ready' | string>('loading');
 
   useEffect(() => {
@@ -48,6 +53,9 @@ export default function App() {
             <a key={n.label} href={href(n.route)} className={active(n.route) ? 'active' : undefined} aria-current={active(n.route) ? 'page' : undefined}>
               <span aria-hidden>{n.icon}</span>
               {n.label}
+              {n.route.name === 'controle' && pending.length > 0 && (
+                <span className="nav-count" aria-label={`${pending.length} demande(s) en attente`}>{pending.length}</span>
+              )}
             </a>
           ))}
         </nav>
@@ -70,9 +78,11 @@ export default function App() {
             {route.name === 'mises-a-jour' && <Updates />}
             {route.name === 'documentation' && <Docs page={route.page} />}
             {route.name === 'assistant' && <Assistant />}
+            {route.name === 'controle' && <ControlView />}
           </Suspense>
         )}
       </main>
+      <ApprovalDialog />
     </div>
   );
 }

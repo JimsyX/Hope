@@ -1,4 +1,4 @@
-import { createKernel, type AIProvider, type Kernel, type LogLevel, type StorageAdapter, type UpdateSource } from '@eco/core';
+import { createKernel, type AIProvider, type Gate, type Kernel, type LogLevel, type StorageAdapter, type UpdateSource } from '@eco/core';
 import { FORGE_MODULE_SOURCES } from './modules/index.ts';
 import { builtinReleaseSource } from './releases/index.ts';
 import { FORGE_MODULES as M, type ForgeEvents } from './types.ts';
@@ -43,6 +43,8 @@ export interface ForgeOptions {
   updateSources?: UpdateSource[];
   aiProvider?: AIProvider;
   logLevel?: LogLevel;
+  /** Porte d'autorisation (Forge Control). Sans porte, tout est autorisé : réservé aux tests. */
+  gate?: Gate;
 }
 
 export interface Forge {
@@ -70,6 +72,7 @@ export function createForge(options: ForgeOptions = {}): Forge {
     storage: options.storage,
     updateSources: [builtinReleaseSource(), ...(options.updateSources ?? [])],
     logLevel: options.logLevel,
+    gate: options.gate,
   });
   const api = <T>(id: string) => () => kernel.registry.api<T>(id);
 

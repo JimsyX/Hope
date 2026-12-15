@@ -9,6 +9,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@eco/contracts": "workspace:^",
+    "@eco/control": "workspace:^",
     "@eco/core": "workspace:^",
     "@eco/forge": "workspace:^",
     "react": "^19.2.4",

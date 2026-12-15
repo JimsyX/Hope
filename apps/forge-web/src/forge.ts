@@ -1,8 +1,9 @@
 import { createForge, type Forge } from '@eco/forge';
+import { localUserGate } from './control.ts';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 
 /** Instance unique de Forge pour l'application. */
-export const forge: Forge = createForge({ logLevel: 'warn' });
+export const forge: Forge = createForge({ logLevel: 'warn', gate: localUserGate });
 
 let ready: Promise<void> | null = null;
 export function startForge(): Promise<void> {

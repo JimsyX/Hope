@@ -85,6 +85,12 @@ Détail de chaque décision, tel que proposé :
 | ADR-011 | Scripts d'installation : seul `esbuild` autorisé | Politique de pnpm 10 ; ceux de `@google/genai` et `protobufjs` sont examinés et inutiles | ✅ |
 | ADR-012 | Manifeste v2 : champs inconnus refusés, migration v1 → v2 prudente (aucune permission, web uniquement) | Aucune permission ne peut se cacher ; on ne suppose jamais qu'un module marche sur une plateforme non vérifiée | ✅ |
 
+| ADR-013 | Le cœur ne dépend pas de Control : il reçoit une porte (`Gate`) | Le cœur reste indépendant (principe 1) ; une autre implémentation (Rust, serveur) peut prendre le relais sans toucher au cœur | ✅ |
+| ADR-014 | Toute action inconnue de Control est refusée | Échouer en sécurité : une action nouvelle doit être ajoutée explicitement à la politique | ✅ |
+| ADR-015 | Empreintes SHA-256 du journal calculées en TypeScript pur | `crypto.subtle` n'existe qu'en contexte sécurisé (HTTPS/localhost) ; vérifié contre Node | ✅ |
+| ADR-016 | Plusieurs mises à jour = une seule approbation (`applyMany`) | Une demande lisible plutôt qu'une série de fenêtres ; chaque élément reste détaillé | ✅ |
+| ADR-017 | Control chargé à la demande dans l'interface | Démarrage inchangé (+2 Ko) ; Control et Zod forment un fichier séparé | ✅ |
+
 ## Modèle pour une nouvelle décision
 
 ```md
