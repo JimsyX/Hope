@@ -1,4 +1,4 @@
-import { createId, GateRefusedError, redact, VersionedStore, type Gate, type GateRequest, type StorageAdapter } from '@eco/core';
+import { createId, GateRefusedError, randomToken, redact, VersionedStore, type Gate, type GateRequest, type StorageAdapter } from '@eco/core';
 import {
   ControlRuleSchema,
   PERMISSION_KINDS,
@@ -14,7 +14,6 @@ import {
   type Scope,
 } from '@eco/contracts';
 import { AuditLog } from './audit.ts';
-import { randomToken } from './hash.ts';
 
 /**
  * Politique par défaut (docs/SECURITY.md §3). Toute action inconnue est refusée.

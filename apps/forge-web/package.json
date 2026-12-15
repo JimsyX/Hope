@@ -13,6 +13,7 @@
     "@eco/contracts": "workspace:^",
     "@eco/control": "workspace:^",
     "@eco/core": "workspace:^",
+    "@eco/evolution": "workspace:^",
     "@eco/forge": "workspace:^",
     "react": "^19.2.4",
     "react-dom": "^19.2.4"

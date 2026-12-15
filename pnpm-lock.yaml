@@ -35,6 +35,9 @@ importers:
       '@eco/core':
         specifier: workspace:^
         version: link:../../core
+      '@eco/evolution':
+        specifier: workspace:^
+        version: link:../../packages/evolution
       '@eco/forge':
         specifier: workspace:^
         version: link:../../packages/forge-domain
@@ -122,6 +125,22 @@ importers:
       '@eco/forge':
         specifier: workspace:^
         version: link:../forge-domain
+
+  packages/evolution:
+    dependencies:
+      '@eco/blueprint':
+        specifier: workspace:^
+        version: link:../blueprint
+      '@eco/contracts':
+        specifier: workspace:^
+        version: link:../contracts
+      '@eco/core':
+        specifier: workspace:^
+        version: link:../../core
+    devDependencies:
+      '@eco/control':
+        specifier: workspace:^
+        version: link:../control
 
   packages/forge-domain:
     dependencies:

@@ -173,7 +173,7 @@ interface ModuleLifecycle {
 
 ### 4.3 Forge Evolution
 
-Rôle : versions, comparaisons, migrations, tests de compatibilité, sauvegardes, retours arrière, historique. **Existe en partie** (`core/src/updates.ts`), mais applique aujourd'hui les mises à jour immédiatement.
+Rôle : versions, comparaisons, migrations, tests de compatibilité, sauvegardes, retours arrière, historique. **Existe** (phase 4) : `packages/evolution` (`@eco/evolution`). Les mises à jour de modules (`core/src/updates.ts`) passent, elles, par la porte de Control depuis la phase 2.
 
 Cycle cible d'un changement (module, outil ou projet) :
 
@@ -198,17 +198,26 @@ sequenceDiagram
 ```
 
 ```ts
-interface Evolution {
-  prepare(change: ChangeProposal): Promise<StagedChange>;   // espace séparé, jamais la version stable
-  verify(staged: StagedChange): Promise<VerificationReport>;// tests + compatibilité + diff
-  submit(staged: StagedChange): Promise<ApprovalRequest>;   // passe par Control
-  integrate(approval: ApprovalGrant): Promise<HistoryEntry>;// refusé sans autorisation valide
-  rollback(targetId: string, to?: string): Promise<ApprovalRequest>;
-  history(targetId: string): Promise<HistoryEntry[]>;
+// packages/evolution/src/evolution.ts (simplifié)
+class Evolution {
+  constructor(o: { repo: Repository; gate: Gate; target: string; checks?: Check[] });
+  prepare(i: { title; author; changes: Record<path, string | null> }): Promise<StagedChange>; // branche staging/…, jamais main
+  verify(c: StagedChange): Promise<VerificationReport>; // diff + contrôles + permissions nécessaires
+  integrate(c: StagedChange): Promise<CommitInfo>;      // re-vérifie, refuse si main a bougé, autorise (Control), sauvegarde, intègre
+  discard(c: StagedChange): Promise<void>;
+  rollback(author: string, to?: string): Promise<CommitInfo>; // nouvelle version ; « data.migrate » ; sauvegarde
+  history(limit?: number): Promise<CommitInfo[]>;
 }
+interface Repository { resolve; readTree; commit; setRef(name, commit, expected); refs; log; info } // MemoryRepository | GitRepository
 ```
 
-Git est la fondation sur desktop (un dépôt par projet, une branche par changement préparé). Sur le web, un historique équivalent est stocké en base. Voir [DECISIONS](DECISIONS.md), P-08.
+- **Permissions** : toute intégration demande `project.edit` ; s'y ajoutent `fs.delete` (fichier supprimé), `deps.install` (`package.json`, `Cargo.toml`, verrous), `data.migrate` (migrations). Une seule réponse négative annule tout.
+- **Contrôles fournis** : Blueprint valide (niveaux 1 et 2), compatibilité (identité et marque inchangées, version en hausse, retrait de fonctionnalité ⇒ version incompatible), modules installés suffisants. D'autres contrôles (tests du projet, phase 6) s'ajoutent sans changer le cycle.
+- **Aucun écrasement silencieux** : chaque déplacement de référence est conditionnel (`expected`). Si la version stable a changé depuis la préparation, l'intégration est refusée (`ConflictError`).
+- **Intégrité** : en base, chaque commit est adressé par son empreinte SHA-256, vérifiée à la lecture ; avec Git, c'est Git lui-même.
+- **Sauvegardes** : `backup/<date>-<commit>-<aléa>` avant chaque intégration et chaque retour arrière.
+
+Git est la fondation sur desktop (un dépôt par projet, une branche par changement préparé) : `GitRepository` (`@eco/evolution/git`). Sur le web, un historique équivalent est stocké en base : `MemoryRepository`. Voir [DECISIONS](DECISIONS.md), P-08.
 
 ### 4.4 Forge Control
 
@@ -276,7 +285,7 @@ Les éléments de sensibilité `secret` ne sont **jamais** synchronisés, et les
 
 ### 4.7 Forge Blueprint
 
-Rôle : description universelle d'un projet, lisible par l'humain et par l'IA, validée et versionnée. Spécification complète : [BLUEPRINT_SPEC](BLUEPRINT_SPEC.md). **Existe** (phase 3) : schéma dans `packages/contracts`, validation en trois niveaux dans `packages/blueprint`. Le dépôt a son propre `forge.blueprint.json`, vérifié contre le code à chaque exécution des tests.
+Rôle : description universelle d'un projet, lisible par l'humain et par l'IA, validée et versionnée. Spécification complète : [BLUEPRINT_SPEC](BLUEPRINT_SPEC.md). **Existe** (phase 3) : schéma dans `packages/contracts`, validation en trois niveaux dans `packages/blueprint`. Le dépôt a son propre `forge.blueprint.json`, vérifié contre le code à chaque exécution des tests. Depuis la phase 4, chaque modification du Blueprint d'un projet passe par Evolution (§4.3).
 
 ### 4.8 Intelligence Hub
 
@@ -353,7 +362,7 @@ Une fonctionnalité n'est **terminée** que si ses tests passent, sa documentati
 |---|---|
 | — | ✅ `packages/contracts` (`@eco/contracts`) : schémas Zod, manifeste v2 |
 | — | ✅ `tests/e2e` : parcours Playwright de Forge |
-| `packages/core` (`@eco/core`) | ✅ `core/` (`@eco/core`). Plus tard : `ai.ts` et `resolver.ts` vers `intelligence/hub` (phase 6) ; `updates.ts` comme base de `packages/evolution` (phase 4) |
+| `packages/core` (`@eco/core`) | ✅ `core/` (`@eco/core`). Plus tard : `ai.ts` et `resolver.ts` vers `intelligence/hub` (phase 6) ; `hash.ts` partagé avec `packages/evolution` (phase 4) |
 | `packages/forge` (`@eco/forge`) | ✅ `packages/forge-domain` (questionnaire, catalogues, planificateurs) |
 | `apps/forge` | ✅ `apps/forge-web` |
 | `apps/hope` | ✅ `brands/hope/apps/hope-home` (faille S1 corrigée avant le déplacement) |

@@ -21,6 +21,21 @@ async function decide(page: Page, verdict: 'Approuver' | 'Refuser', expected: Re
   await expect(dialog).toBeHidden();
 }
 
+/** Crée le projet « Luciole » via le questionnaire. */
+async function createProject(page: Page) {
+  await page.goto('/#/nouveau');
+  await click(page, 'Jeu vidéo');
+  await page.locator('textarea').fill('Un jeu de plateforme où une luciole éclaire la forêt');
+  await click(page, 'Continuer');
+  for (const a of ['Pour le vendre', 'Débutant', '3D', 'Plateforme', 'Oui']) await click(page, a);
+  for (const p of ['Navigateur', 'Android', 'Windows']) await page.getByRole('button', { name: p }).click();
+  await click(page, 'Continuer');
+  for (const a of ['En ligne, synchronisées', 'Le grand public', 'Oui', 'Seul', 'Gratuit uniquement', 'Un mois']) await click(page, a);
+  await page.getByPlaceholder('Mon projet').fill('Luciole');
+  await click(page, 'Créer le projet');
+  await expect(page.getByRole('heading', { name: /Luciole/ })).toBeVisible();
+}
+
 test.beforeEach(async ({ page }) => {
   // Chaque test part d'un stockage vide.
   await page.goto('/');
@@ -37,17 +52,7 @@ test('l’Atelier démarre avec les 17 modules actifs', async ({ page }) => {
 
 test('questionnaire → projet → versions → retour arrière → export', async ({ page }) => {
   const errors = watchErrors(page);
-  await page.goto('/#/nouveau');
-  await click(page, 'Jeu vidéo');
-  await page.locator('textarea').fill('Un jeu de plateforme où une luciole éclaire la forêt');
-  await click(page, 'Continuer');
-  for (const a of ['Pour le vendre', 'Débutant', '3D', 'Plateforme', 'Oui']) await click(page, a);
-  for (const p of ['Navigateur', 'Android', 'Windows']) await page.getByRole('button', { name: p }).click();
-  await click(page, 'Continuer');
-  for (const a of ['En ligne, synchronisées', 'Le grand public', 'Oui', 'Seul', 'Gratuit uniquement', 'Un mois']) await click(page, a);
-  await page.getByPlaceholder('Mon projet').fill('Luciole');
-  await click(page, 'Créer le projet');
-  await expect(page.getByRole('heading', { name: /Luciole/ })).toBeVisible();
+  await createProject(page);
 
   // Chaque onglet s'affiche sans texte cassé.
   const tabs = ['Vision', 'Analyse', 'Architecture', 'Prototype', 'Versions', 'Tests', 'Données', 'Rendu', 'Publication', 'Sécurité', 'Documentation', 'Références'];
@@ -84,6 +89,60 @@ test('questionnaire → projet → versions → retour arrière → export', asy
   const download = page.waitForEvent('download');
   await click(page, 'Exporter l’archive');
   expect((await download).suggestedFilename()).toBe('luciole-v0.1.0.forge.json');
+  expect(errors).toEqual([]);
+});
+
+test('Evolution : préparer → vérifier → intégrer → revenir en arrière', async ({ page }) => {
+  const errors = watchErrors(page);
+  await createProject(page);
+  await page.locator('.tabs a', { hasText: 'Blueprint' }).click();
+  const content = page.getByLabel('Contenu du Blueprint');
+  await expect(content).toContainText('"version": "0.1.0"');
+
+  // 1. Préparer : la version stable ne bouge pas.
+  await click(page, 'Modifier le Blueprint');
+  const editor = page.getByLabel('Blueprint proposé');
+  await editor.fill((await editor.inputValue()).replace('"version": "0.1.0"', '"version": "0.2.0"').replace('"name": "Luciole"', '"name": "Luciole HD"'));
+  await page.getByLabel('Titre de la modification').fill('Passage en HD');
+  await click(page, 'Préparer la modification');
+  await expect(content).toContainText('"version": "0.1.0"');
+
+  // 2. Vérifier : contrôles réussis, différences visibles.
+  const proposal = page.locator('.card', { hasText: 'Proposition : Passage en HD' });
+  await expect(proposal.getByText('Vérifiée')).toBeVisible();
+  await expect(proposal.getByLabel('Différences dans forge.blueprint.json')).toContainText('+   "name": "Luciole HD"');
+
+  // 3. Intégrer : modification ordinaire par vous → autorisée d'office et journalisée.
+  await proposal.getByRole('button', { name: 'Intégrer' }).click();
+  await expect(content).toContainText('"version": "0.2.0"');
+  await expect(proposal).toBeHidden();
+
+  // Une proposition qui échoue aux contrôles ne peut pas être intégrée.
+  await click(page, 'Modifier le Blueprint');
+  await editor.fill((await editor.inputValue()).replace('"name": "Luciole HD"', '"name": "Luciole 4K"'));
+  await page.getByLabel('Titre de la modification').fill('Oubli de version');
+  await click(page, 'Préparer la modification');
+  const blocked = page.locator('.card', { hasText: 'Proposition : Oubli de version' });
+  await expect(blocked.getByText('Bloquée')).toBeVisible();
+  await expect(blocked).toContainText('doit augmenter');
+  await expect(blocked.getByRole('button', { name: 'Intégrer' })).toBeDisabled();
+  await blocked.getByRole('button', { name: 'Abandonner' }).click();
+  await expect(blocked).toBeHidden();
+
+  // 4. Revenir en arrière : approbation obligatoire ; un refus ne change rien.
+  const history = page.getByLabel('Historique du Blueprint');
+  await history.getByRole('button', { name: 'Revenir à cette version' }).click();
+  await decide(page, 'Refuser', /Revenir à la version « Version initiale »/);
+  await expect(page.getByRole('alert')).toContainText('Refusé');
+  await expect(content).toContainText('"version": "0.2.0"');
+  await history.getByRole('button', { name: 'Revenir à cette version' }).first().click();
+  await decide(page, 'Approuver', /Migrer ou restaurer/);
+  await expect(content).toContainText('"version": "0.1.0"');
+
+  // L'historique est conservé, y compris après rechargement.
+  await page.reload();
+  await expect(history.locator('li')).toHaveCount(3);
+  await expect(history).toContainText('Retour à « Version initiale »');
   expect(errors).toEqual([]);
 });
 

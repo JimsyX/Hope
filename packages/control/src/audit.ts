@@ -1,6 +1,5 @@
-import { redact, VersionedStore, type StorageAdapter } from '@eco/core';
+import { canonicalJson, redact, sha256, VersionedStore, type StorageAdapter } from '@eco/core';
 import { AuditEntrySchema, type AuditEntry, type AuditEventType } from '@eco/contracts';
-import { canonicalJson, sha256 } from './hash.ts';
 
 export const GENESIS = '0'.repeat(64);
 

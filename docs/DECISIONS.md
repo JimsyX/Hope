@@ -84,16 +84,19 @@ Détail de chaque décision, tel que proposé :
 | ADR-010 | `@playwright/test` épinglé en 1.63.0 | Correspond au navigateur installé ; mise à jour volontaire, jamais implicite | ✅ |
 | ADR-011 | Scripts d'installation : seul `esbuild` autorisé | Politique de pnpm 10 ; ceux de `@google/genai` et `protobufjs` sont examinés et inutiles | ✅ |
 | ADR-012 | Manifeste v2 : champs inconnus refusés, migration v1 → v2 prudente (aucune permission, web uniquement) | Aucune permission ne peut se cacher ; on ne suppose jamais qu'un module marche sur une plateforme non vérifiée | ✅ |
-
 | ADR-013 | Le cœur ne dépend pas de Control : il reçoit une porte (`Gate`) | Le cœur reste indépendant (principe 1) ; une autre implémentation (Rust, serveur) peut prendre le relais sans toucher au cœur | ✅ |
 | ADR-014 | Toute action inconnue de Control est refusée | Échouer en sécurité : une action nouvelle doit être ajoutée explicitement à la politique | ✅ |
 | ADR-015 | Empreintes SHA-256 du journal calculées en TypeScript pur | `crypto.subtle` n'existe qu'en contexte sécurisé (HTTPS/localhost) ; vérifié contre Node | ✅ |
 | ADR-016 | Plusieurs mises à jour = une seule approbation (`applyMany`) | Une demande lisible plutôt qu'une série de fenêtres ; chaque élément reste détaillé | ✅ |
 | ADR-017 | Control chargé à la demande dans l'interface | Démarrage inchangé (+2 Ko) ; Control et Zod forment un fichier séparé | ✅ |
-
 | ADR-018 | Le dépôt a son propre `forge.blueprint.json`, vérifié par les tests | Preuve continue que le Blueprint reste cohérent avec le code ; un écart fait échouer les tests | ✅ |
 | ADR-019 | Les extensions du Blueprint passent par des champs `x-…` ; le plan du questionnaire est conservé dans `x-intake` | Format strict (pas de faute de frappe silencieuse) mais extensible ; conversion sans perte | ✅ |
 | ADR-020 | Détection des secrets dans le cœur (`core/src/secrets.ts`), partagée par Control et Blueprint | Une seule définition ; une référence `secret://` n'est jamais prise pour un secret | ✅ |
+| ADR-021 | Evolution repose sur un port `Repository` à deux implémentations : en base (web) et Git (desktop, outils) | Même cycle partout ; sur desktop, l'historique est un vrai dépôt Git lisible avec les outils habituels (P-08) | ✅ |
+| ADR-022 | Le dépôt Git est piloté par les commandes de « plomberie » (`hash-object`, `write-tree`, `commit-tree`, `update-ref` conditionnel) | Aucun dossier de travail à salir, aucune dépendance ajoutée ; `update-ref` conditionnel empêche tout écrasement silencieux | ✅ |
+| ADR-023 | Une intégration demande une autorisation par type d'action touchée (modifier, supprimer, installer, migrer) | L'humain voit précisément ce qu'il approuve ; un refus partiel annule tout | ✅ |
+| ADR-024 | Le Blueprint d'un projet a son propre historique (Evolution), distinct des versions du projet | Évite une double approbation pour la même action ; l'onglet signale quand le projet a changé et propose la mise à jour, qui suit le même cycle | ✅ |
+| ADR-025 | L'empreinte SHA-256 passe dans le cœur (`core/src/hash.ts`) | Partagée par le journal de Control et les commits d'Evolution ; une version altérée est détectée à la lecture | ✅ |
 
 ## Modèle pour une nouvelle décision
 

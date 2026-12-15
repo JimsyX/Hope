@@ -22,13 +22,14 @@
     { "id": "f.updates", "name": "Mises à jour et retours arrière", "status": "done", "goals": ["g.evolve"], "modules": ["m.forge.update"] },
     { "id": "f.control", "name": "Permissions, approbations, journal d'audit", "status": "done", "goals": ["g.safe"] },
     { "id": "f.blueprint", "name": "Blueprint v1 validé et cohérent avec le code", "status": "done", "goals": ["g.create", "g.evolve"] },
+    { "id": "f.evolution", "name": "Évolution sûre : préparer, vérifier, intégrer avec approbation, revenir en arrière", "status": "done", "goals": ["g.evolve", "g.safe"] },
     { "id": "f.hope-relay", "name": "Relais IA de Hope : la clé reste côté serveur", "status": "done", "goals": ["g.safe"] }
   ],
   "architecture": {
     "style": "monorepo modulaire, noyau indépendant",
     "layers": [
       { "id": "l.apps", "name": "Applications", "components": ["c.forge-web", "c.hope-home"] },
-      { "id": "l.services", "name": "Services", "components": ["c.forge-domain", "c.control", "c.blueprint"] },
+      { "id": "l.services", "name": "Services", "components": ["c.forge-domain", "c.control", "c.blueprint", "c.evolution"] },
       { "id": "l.foundations", "name": "Fondations", "components": ["c.core", "c.contracts"] }
     ],
     "components": [
@@ -36,6 +37,7 @@
       { "id": "c.contracts", "name": "Contrats (@eco/contracts)", "paths": ["packages/contracts/src/**"] },
       { "id": "c.control", "name": "Forge Control (@eco/control)", "paths": ["packages/control/src/**"] },
       { "id": "c.blueprint", "name": "Forge Blueprint (@eco/blueprint)", "paths": ["packages/blueprint/src/**"] },
+      { "id": "c.evolution", "name": "Forge Evolution (@eco/evolution)", "paths": ["packages/evolution/src/**"] },
       { "id": "c.forge-domain", "name": "Modules de Forge (@eco/forge)", "paths": ["packages/forge-domain/src/**"] },
       { "id": "c.forge-web", "name": "Interface web de Forge", "paths": ["apps/forge-web/src/**"] },
       { "id": "c.hope-home", "name": "Application Hope", "paths": ["brands/hope/apps/hope-home/**/*.tsx", "brands/hope/apps/hope-home/**/*.ts"] }
@@ -59,10 +61,13 @@
     { "from": "c.contracts", "to": "c.core", "kind": "depends-on" },
     { "from": "c.control", "to": "c.contracts", "kind": "depends-on" },
     { "from": "c.blueprint", "to": "c.contracts", "kind": "depends-on" },
+    { "from": "c.evolution", "to": "c.blueprint", "kind": "depends-on" },
+    { "from": "c.evolution", "to": "c.core", "kind": "depends-on" },
     { "from": "c.forge-domain", "to": "c.core", "kind": "depends-on" },
     { "from": "c.forge-web", "to": "c.forge-domain", "kind": "depends-on" },
     { "from": "c.forge-web", "to": "c.control", "kind": "uses" },
-    { "from": "c.forge-web", "to": "c.blueprint", "kind": "uses" }
+    { "from": "c.forge-web", "to": "c.blueprint", "kind": "uses" },
+    { "from": "c.forge-web", "to": "c.evolution", "kind": "uses" }
   ],
   "platforms": ["web"],
   "configurations": {
@@ -76,8 +81,9 @@
       { "id": "t.forge", "kind": "unit", "paths": ["packages/forge-domain/test/**/*.test.ts"], "covers": ["f.questionnaire"] },
       { "id": "t.control", "kind": "unit", "paths": ["packages/control/test/**/*.test.ts"], "covers": ["f.control"] },
       { "id": "t.blueprint", "kind": "unit", "paths": ["packages/blueprint/test/**/*.test.ts"], "covers": ["f.blueprint"] },
+      { "id": "t.evolution", "kind": "unit", "paths": ["packages/evolution/test/**/*.test.ts"], "covers": ["f.evolution"] },
       { "id": "t.hope", "kind": "unit", "paths": ["brands/hope/apps/hope-home/test/**/*.test.ts"], "covers": ["f.hope-relay"] },
-      { "id": "t.e2e", "kind": "e2e", "paths": ["tests/e2e/**/*.spec.ts"], "covers": ["f.questionnaire", "f.updates", "f.control"] }
+      { "id": "t.e2e", "kind": "e2e", "paths": ["tests/e2e/**/*.spec.ts"], "covers": ["f.questionnaire", "f.updates", "f.control", "f.blueprint", "f.evolution"] }
     ]
   },
   "history": { "vcs": "git" },
