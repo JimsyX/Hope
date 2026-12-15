@@ -8,7 +8,7 @@ _Statut : **proposition** · Rien n'est installé tant que la phase concernée n
 |---|---|---|---|---|
 | **TypeScript** (strict) | Langage principal | ✅ Déjà adopté | — | Options strictes déjà actives (`noUncheckedIndexedAccess`, `verbatimModuleSyntax`). |
 | **React 19** | Interface | ✅ Déjà adopté | — | Utilisé par Forge et Hope. |
-| **Vite 6** | Développement et build web | ✅ Déjà adopté | — | Corriger le doublon de version dans `apps/hope` (AUDIT). |
+| **Vite 6** | Développement et build web | ✅ Déjà adopté | — | Une seule version installée depuis la migration vers pnpm. |
 | **Vitest** | Tests unitaires | ⬆️ Mettre à jour vers 5 | 1 | Corrige 3 failles signalées par `npm audit` (outils de développement uniquement). Changement majeur : à faire avec les tests existants comme filet. |
 | **Playwright** | Tests de bout en bout | ✅ Adopter | 1 | Déjà utilisé de façon ponctuelle ; à transformer en suite versionnée dans `tests/e2e`. |
 | **Zod** | Contrats et validation | ✅ Adopter | 1 | Uniquement dans `packages/contracts` : le cœur reste sans dépendance. Export JSON Schema pour le Blueprint. Évaluer `zod/mini` pour la taille. |

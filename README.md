@@ -4,11 +4,11 @@ Trois applications, **un seul cerveau** :
 
 | Application | Rôle | État |
 |---|---|---|
-| **Forge** (`apps/forge`) | Outils de création sans code : musique, vidéo, 3D, jeux, moteurs graphiques, applications, sites, publication | En construction : socle complet, 17 modules |
-| **Hope** (`apps/hope`) | Bien-être et maison (inventaire, recettes, ménage gamifié) | Application existante, à brancher sur le cerveau |
-| **Boreal** (`apps/boreal`) | Divertissement et jeux | À venir |
+| **Forge** (`apps/forge-web`) | Outils de création : musique, vidéo, 3D, jeux, moteurs graphiques, applications, sites, publication | En construction : socle complet, 17 modules |
+| **Hope** (`brands/hope`) | Bien-être et maison (inventaire, recettes, ménage gamifié) | Application existante, à brancher sur le cerveau |
+| **Boreal** (`brands/boreal`) | Divertissement et jeux | À venir |
 
-Le cerveau, `@eco/core` (`packages/core`), contient tout ce qui sert aux trois : modules versionnés, mises à jour avec retour arrière, événements, stockage, questionnaires, règles et IA de dernier recours.
+Le cerveau, `@eco/core` (`core/`), contient tout ce qui sert aux trois : modules versionnés, mises à jour avec retour arrière, événements, stockage, questionnaires, règles et IA de dernier recours.
 
 ## Démarrer
 
@@ -19,23 +19,26 @@ pnpm install
 pnpm dev:forge     # Forge sur http://localhost:3001
 pnpm test          # tests du cerveau, de Forge et de Hope
 pnpm typecheck
-pnpm build:forge   # version de production (apps/forge/dist)
+pnpm build:forge   # version de production (apps/forge-web/dist)
 ```
 
-Hope : `pnpm dev:hope`. La clé `GEMINI_API_KEY` se place dans `apps/hope/.env.local` ; elle reste côté serveur (relais) et n'est jamais envoyée au navigateur.
+Hope : `pnpm dev:hope`. La clé `GEMINI_API_KEY` se place dans `brands/hope/apps/hope-home/.env.local` ; elle reste côté serveur (relais) et n'est jamais envoyée au navigateur.
 
 ## Organisation
 
 ```
+core/                        @eco/core  — le cerveau commun (aucune dépendance)
 packages/
-  core/     @eco/core  — le cerveau commun (aucune dépendance)
-  forge/    @eco/forge — modules et logique de Forge (sans interface)
+  forge-domain/              @eco/forge — modules et logique de Forge (sans interface)
 apps/
-  forge/    interface de Forge (React + Vite)
-  hope/     application Hope
-  boreal/   à venir
-docs/
-  ARCHITECTURE.md
+  forge-web/                 interface web de Forge (React + Vite)
+brands/
+  hope/apps/hope-home/       application Hope (maison et bien-être)
+  boreal/                    à venir
+docs/                        audit, architecture, feuille de route, décisions…
 ```
 
-Pour comprendre le fonctionnement interne : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Les noms des paquets (`@eco/*`) n'ont pas changé : seuls les dossiers ont été déplacés.
+La structure cible complète est décrite dans [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) ;
+les dossiers des systèmes à venir (`intelligence/`, `studio/`, `runtime/`, `sync/`)
+seront créés à leur phase de la [feuille de route](docs/ROADMAP.md).

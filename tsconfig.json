@@ -3,5 +3,5 @@
   "compilerOptions": {
     "types": ["node"]
   },
-  "include": ["packages/*/src", "packages/*/test", "apps/forge/src"]
+  "include": ["core/src", "core/test", "packages/*/src", "packages/*/test", "apps/forge-web/src"]
 }

@@ -17,7 +17,7 @@ View your app in AI Studio: https://ai.studio/apps/drive/14R_c8_dn-4gZG-dsgd72-Q
    `pnpm install` (à la racine du dépôt)
 2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
 3. Run the app:
-   `pnpm dev:hope` (à la racine) ou `pnpm dev` (dans `apps/hope`)
+   `pnpm dev:hope` (à la racine) ou `pnpm dev` (dans `brands/hope/apps/hope-home`)
 
 ## Sécurité de la clé API
 

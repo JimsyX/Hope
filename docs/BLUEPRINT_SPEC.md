@@ -121,7 +121,7 @@ Le validateur sait lire **toutes** les versions passées. L'écriture se fait to
 
 ## 7. Lien avec l'existant
 
-Le plan technique actuel (`packages/forge/src/types.ts` → `Blueprint`) est un **résultat de questionnaire**. Il deviendra une **source** qui génère un Blueprint 1.0 initial :
+Le plan technique actuel (`packages/forge-domain/src/types.ts` → `Blueprint`) est un **résultat de questionnaire**. Il deviendra une **source** qui génère un Blueprint 1.0 initial :
 
 | Ancien champ | Nouveau champ |
 |---|---|
