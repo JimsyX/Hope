@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { GateRefusedError, type Gate, type GateRequest, type StorageAdapter } from '@eco/core';
 import type { Actor, AuditEntry, Decision, PermissionKind } from '@eco/contracts';
+import type { HttpResponse, HttpTransport } from '@eco/ai-providers';
 
 /** Entrée du journal tenu par le backend (il ajoute quelques événements : secrets, exports). */
 export type DesktopAuditEntry = Omit<AuditEntry, 'type'> & { type: string };
@@ -61,8 +62,10 @@ const LOCAL_USER: Actor = { kind: 'human', userId: 'local' };
 /** Porte d'autorisation : c'est le backend qui décide, et qui demande dans une fenêtre du système. */
 export function desktopGate(actor: Actor = LOCAL_USER): Gate {
   return {
-    async authorize(request: GateRequest) {
+    async authorize({ consumeLater, ...request }: GateRequest) {
       try {
+        // Autorisation différée : le backend la consommera lui-même au moment d'agir.
+        if (consumeLater) return (await invoke<{ token: string }>('control_grant', { actor, request })).token;
         await invoke('control_authorize', { actor, request });
       } catch (e) {
         if (isBackendError(e) && (e.code === 'denied' || e.code === 'rejected' || e.code === 'expired')) {
@@ -88,6 +91,49 @@ export const controlAudit = (limit = 200) =>
 export const saveSecret = (reference: string, value: string, actor: Actor = LOCAL_USER) => call<void>('secret_set', { actor, reference, value });
 export const hasSecret = (reference: string) => call<boolean>('secret_exists', { reference });
 export const deleteSecret = (reference: string, actor: Actor = LOCAL_USER) => call<void>('secret_delete', { actor, reference });
+
+// ---------------------------------------------------------------- Intelligence Hub
+
+/**
+ * Moteur local (Ollama, llama.cpp) joint par le backend : adresse de cette machine et chemins
+ * fixés côté Rust. La page ne choisit ni l'adresse, ni d'autres chemins.
+ */
+export function desktopLocalTransport(engine: 'ollama' | 'llamacpp'): HttpTransport {
+  return ({ method, path, body }) => call<HttpResponse>('ai_local', { engine, method, path, body: body ?? null });
+}
+
+/**
+ * IA distante jointe par le backend : la clé reste dans le trousseau du système, et le backend
+ * revérifie la sensibilité du contenu (il demande votre accord si nécessaire).
+ */
+export function desktopCloudTransport(provider: string, actor: Actor = LOCAL_USER): HttpTransport {
+  return async ({ method, path, body, grant, sensitivity }) => {
+    if (method !== 'POST' || !path.endsWith('/chat/completions')) {
+      // Rien d'autre que la conversation ne part vers une IA distante (la liste des modèles est déclarée).
+      return { status: 404, text: JSON.stringify({ error: { message: 'non disponible pour une IA distante' } }) };
+    }
+    try {
+      return await invoke<HttpResponse>('ai_cloud_chat', { actor, request: { provider, body, grant: grant ?? null, sensitivity: sensitivity ?? null } });
+    } catch (e) {
+      if (isBackendError(e) && (e.code === 'denied' || e.code === 'rejected' || e.code === 'expired')) {
+        throw new GateRefusedError(e.message, { kind: 'ai.cloud.sensitive', target: provider, reason: e.message }, e.code);
+      }
+      throw new Error(errorText(e));
+    }
+  };
+}
+
+export interface CloudProviderConfig {
+  id: string;
+  label: string;
+  baseUrl: string;
+  chatPath?: string;
+  secretRef: string;
+  models: { name: string; quality: number; contextTokens: number; costPerMTokens?: { input: number; output: number } }[];
+}
+export const listCloudProviders = () => call<(CloudProviderConfig & { hasKey: boolean })[]>('ai_cloud_list');
+export const saveCloudProvider = (provider: CloudProviderConfig, actor: Actor = LOCAL_USER) => call<void>('ai_cloud_save', { actor, provider });
+export const removeCloudProvider = (id: string, actor: Actor = LOCAL_USER) => call<void>('ai_cloud_remove', { actor, id });
 
 /** « Enregistrer sous » du système. Renvoie le nom du fichier écrit, ou null si annulé. */
 export const exportFile = (name: string, contents: string) => call<string | null>('export_file', { name, contents });

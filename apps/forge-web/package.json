@@ -9,6 +9,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@eco/ai-agents": "workspace:^",
+    "@eco/ai-hub": "workspace:^",
+    "@eco/ai-providers": "workspace:^",
     "@eco/blueprint": "workspace:^",
     "@eco/contracts": "workspace:^",
     "@eco/control": "workspace:^",

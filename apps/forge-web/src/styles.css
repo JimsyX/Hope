@@ -240,3 +240,14 @@ td small { display: block; }
 .diff .diff-gap { color: var(--muted); }
 details summary { cursor: pointer; margin: 0.4rem 0; }
 textarea.code { max-height: none; white-space: pre; }
+
+/* Intelligence Hub et agents */
+.engines { list-style: none; padding: 0; margin: 0.5rem 0 1rem; display: grid; gap: 0.4rem; }
+.route { font-size: 0.85rem; }
+.grid-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 1rem; align-items: end; }
+.grid-form .btn { margin-bottom: 1rem; }
+.findings { list-style: none; padding: 0; display: grid; gap: 0.4rem; }
+.findings li { display: flex; gap: 0.5rem; align-items: baseline; }
+.agent-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.6rem; }
+.agent-grid > div { border: 1px solid var(--border, #2a2f3a); border-radius: 10px; padding: 0.6rem 0.8rem; }
+.notice { margin-top: 1rem; padding: 0.75rem 1rem; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); }

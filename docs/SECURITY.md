@@ -64,6 +64,8 @@ Décisions possibles : `allow` · `ask` (approbation) · `deny`. L'utilisateur p
 
 Les secrets sont référencés par `secret://marque/projet/nom` dans les configurations et les Blueprints.
 
+**IA (phase 6).** Clés des IA distantes : `secret://forge/ia/<fournisseur>`, dans le trousseau. Pour chaque envoi, le backend Rust relit le contenu : un secret détecté bloque l'envoi ; des données personnelles (e-mail, téléphone, IBAN, n° de sécurité sociale, carte bancaire) le rendent confidentiel, et il faut alors un jeton d'autorisation à usage unique délivré par Forge Control (`ai.cloud.sensitive`, toujours demandé à un humain) ou l'accord donné dans une fenêtre du système. Le journal de l'IA ne garde que des métadonnées (modèle, durée, sensibilité), jamais le contenu ni la clé.
+
 ## 7. Runtime
 
 Le code généré ou importé s'exécute **hors** du processus principal, avec des limites explicites : temps, mémoire, réseau (aucun ou liste autorisée) et fichiers (dossier du projet, en lecture seule par défaut). Arrêt forcé garanti. Voir [ARCHITECTURE](ARCHITECTURE.md) §4.5.
@@ -86,4 +88,4 @@ Le code généré ou importé s'exécute **hors** du processus principal, avec d
 | S4 | Mettre en place Forge Control avant toute IA capable d'agir | Phase 2 |
 | S5 | Intégrer localement les ressources CDN de Hope | Moyenne (lors de la migration de Hope) |
 | S6 | Remplacer localStorage par IndexedDB / SQLite pour les projets | ✅ **Desktop** : SQLite (phase 5). Web : localStorage, à revoir avec Forge Sync |
-| S7 | Passer les modèles « preview » par le routeur et le registre de modèles | Phase 6 |
+| S7 | Passer les modèles « preview » par le routeur et le registre de modèles | ✅ **Forge** : tout appel d'IA passe par le Hub ; un modèle « preview » est refusé par le routeur sauf autorisation explicite (`allowPreview`). Hope : à faire lors de sa migration vers le Hub |

@@ -25,6 +25,10 @@ pnpm dev:desktop   # Forge pour ordinateur (Tauri 2 ; prérequis : apps/forge-de
 pnpm test:desktop  # tests du backend Rust
 ```
 
+IA locale (facultative, hors ligne) : installez [Ollama](https://ollama.com), puis par exemple
+`ollama pull qwen2.5:3b`. Forge le détecte tout seul (page Forge AI → Intelligence Hub). Sans moteur,
+tout fonctionne quand même : règles et connaissances d'abord, l'IA n'est qu'un dernier recours.
+
 Hope : `pnpm dev:hope`. La clé `GEMINI_API_KEY` se place dans `brands/hope/apps/hope-home/.env.local` ; elle reste côté serveur (relais) et n'est jamais envoyée au navigateur.
 
 ## Organisation
@@ -37,6 +41,10 @@ packages/
   control/                   @eco/control — Forge Control : permissions, approbations, journal
   blueprint/                 @eco/blueprint — validation des Blueprints (structure, cohérence, code)
   evolution/                 @eco/evolution — préparer, vérifier, intégrer, revenir en arrière
+intelligence/
+  hub/                       @eco/ai-hub — Intelligence Hub : confidentialité, politique, routage (local d'abord)
+  providers/                 @eco/ai-providers — moteurs : Ollama, llama.cpp, compatibles OpenAI
+  agents/                    @eco/ai-agents — agents Analyste et Architecte (les 4 autres sont déclarés)
 apps/
   forge-web/                 interface web de Forge (React + Vite)
   forge-desktop/             Forge pour ordinateur (Tauri 2 + Rust : SQLite, coffre-fort, Control)
@@ -49,5 +57,5 @@ docs/                        audit, architecture, feuille de route, décisions�
 
 Les noms des paquets (`@eco/*`) n'ont pas changé : seuls les dossiers ont été déplacés.
 La structure cible complète est décrite dans [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) ;
-les dossiers des systèmes à venir (`intelligence/`, `studio/`, `runtime/`, `sync/`)
+les dossiers des systèmes à venir (`studio/`, `runtime/`, `sync/`)
 seront créés à leur phase de la [feuille de route](docs/ROADMAP.md).

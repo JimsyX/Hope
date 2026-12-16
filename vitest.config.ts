@@ -5,6 +5,7 @@ export default defineConfig({
     include: [
       'core/test/**/*.test.ts',
       'packages/*/test/**/*.test.ts',
+      'intelligence/*/test/**/*.test.ts',
       'apps/*/test/**/*.test.ts',
       'brands/*/apps/*/test/**/*.test.ts',
     ],

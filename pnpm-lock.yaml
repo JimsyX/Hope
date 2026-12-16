@@ -29,6 +29,15 @@ importers:
 
   apps/forge-web:
     dependencies:
+      '@eco/ai-agents':
+        specifier: workspace:^
+        version: link:../../intelligence/agents
+      '@eco/ai-hub':
+        specifier: workspace:^
+        version: link:../../intelligence/hub
+      '@eco/ai-providers':
+        specifier: workspace:^
+        version: link:../../intelligence/providers
       '@eco/blueprint':
         specifier: workspace:^
         version: link:../../packages/blueprint
@@ -99,6 +108,63 @@ importers:
         version: 6.4.6(@types/node@22.20.8)
 
   core: {}
+
+  intelligence/agents:
+    dependencies:
+      '@eco/ai-hub':
+        specifier: workspace:^
+        version: link:../hub
+      '@eco/blueprint':
+        specifier: workspace:^
+        version: link:../../packages/blueprint
+      '@eco/contracts':
+        specifier: workspace:^
+        version: link:../../packages/contracts
+      '@eco/core':
+        specifier: workspace:^
+        version: link:../../core
+      '@eco/evolution':
+        specifier: workspace:^
+        version: link:../../packages/evolution
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@eco/ai-providers':
+        specifier: workspace:^
+        version: link:../providers
+      '@eco/control':
+        specifier: workspace:^
+        version: link:../../packages/control
+
+  intelligence/hub:
+    dependencies:
+      '@eco/contracts':
+        specifier: workspace:^
+        version: link:../../packages/contracts
+      '@eco/core':
+        specifier: workspace:^
+        version: link:../../core
+    devDependencies:
+      '@eco/control':
+        specifier: workspace:^
+        version: link:../../packages/control
+
+  intelligence/providers:
+    dependencies:
+      '@eco/ai-hub':
+        specifier: workspace:^
+        version: link:../hub
+      '@eco/contracts':
+        specifier: workspace:^
+        version: link:../../packages/contracts
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@eco/core':
+        specifier: workspace:^
+        version: link:../../core
 
   packages/blueprint:
     dependencies:

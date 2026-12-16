@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BrandIdSchema } from './common.ts';
+import { AgentRoleSchema, BrandIdSchema } from './common.ts';
 import { PermissionKindSchema } from './permissions.ts';
 
 /** Qui agit. Seul un humain peut décider d'une approbation. */
@@ -7,7 +7,7 @@ export const ActorSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('human'), userId: z.string().min(1) }),
   z.strictObject({
     kind: z.literal('agent'),
-    role: z.enum(['architect', 'developer', 'analyst', 'tester', 'optimizer', 'maintainer']),
+    role: AgentRoleSchema,
     sessionId: z.string().min(1),
   }),
   z.strictObject({ kind: z.literal('module'), moduleId: z.string().min(1) }),

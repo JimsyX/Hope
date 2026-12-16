@@ -10,7 +10,7 @@
     "description": "Plateforme modulaire de création (Forge), de bien-être (Hope) et de divertissement (Boreal), sur un cerveau commun.",
     "license": "UNLICENSED"
   },
-  "version": "0.1.0",
+  "version": "0.2.0",
   "goals": [
     { "id": "g.create", "text": "Créer tout type de projet sans avoir besoin de coder" },
     { "id": "g.safe", "text": "Aucune action sensible sans approbation humaine, tout est journalisé" },
@@ -24,6 +24,8 @@
     { "id": "f.blueprint", "name": "Blueprint v1 validé et cohérent avec le code", "status": "done", "goals": ["g.create", "g.evolve"] },
     { "id": "f.evolution", "name": "Évolution sûre : préparer, vérifier, intégrer avec approbation, revenir en arrière", "status": "done", "goals": ["g.evolve", "g.safe"] },
     { "id": "f.desktop", "name": "Forge pour ordinateur : base locale, coffre-fort du système, approbations dans des fenêtres du système", "status": "done", "goals": ["g.create", "g.safe"] },
+    { "id": "f.ai-hub", "name": "Intelligence Hub : IA locale d'abord, confidentialité garantie, aucune clé dans l'interface", "status": "done", "goals": ["g.create", "g.safe"] },
+    { "id": "f.agents", "name": "Agents Analyste et Architecte : lisent et proposent, n'intègrent jamais", "status": "done", "goals": ["g.create", "g.evolve", "g.safe"] },
     { "id": "f.hope-relay", "name": "Relais IA de Hope : la clé reste côté serveur", "status": "done", "goals": ["g.safe"] }
   ],
   "architecture": {
@@ -31,6 +33,7 @@
     "layers": [
       { "id": "l.apps", "name": "Applications", "components": ["c.forge-web", "c.forge-desktop", "c.hope-home"] },
       { "id": "l.services", "name": "Services", "components": ["c.forge-domain", "c.control", "c.blueprint", "c.evolution"] },
+      { "id": "l.intelligence", "name": "Intelligence", "components": ["c.ai-hub", "c.ai-providers", "c.ai-agents"] },
       { "id": "l.foundations", "name": "Fondations", "components": ["c.core", "c.contracts"] }
     ],
     "components": [
@@ -39,6 +42,9 @@
       { "id": "c.control", "name": "Forge Control (@eco/control)", "paths": ["packages/control/src/**"] },
       { "id": "c.blueprint", "name": "Forge Blueprint (@eco/blueprint)", "paths": ["packages/blueprint/src/**"] },
       { "id": "c.evolution", "name": "Forge Evolution (@eco/evolution)", "paths": ["packages/evolution/src/**"] },
+      { "id": "c.ai-hub", "name": "Intelligence Hub (@eco/ai-hub)", "paths": ["intelligence/hub/src/**"] },
+      { "id": "c.ai-providers", "name": "Moteurs d'IA : Ollama, llama.cpp, compatibles OpenAI (@eco/ai-providers)", "paths": ["intelligence/providers/src/**"] },
+      { "id": "c.ai-agents", "name": "Agents spécialisés (@eco/ai-agents)", "paths": ["intelligence/agents/src/**"] },
       { "id": "c.forge-domain", "name": "Modules de Forge (@eco/forge)", "paths": ["packages/forge-domain/src/**"] },
       { "id": "c.forge-web", "name": "Interface web de Forge", "paths": ["apps/forge-web/src/**"] },
       { "id": "c.forge-desktop", "name": "Forge pour ordinateur (Tauri 2, backend Rust)", "paths": ["apps/forge-desktop/src-tauri/src/**", "apps/forge-desktop/scripts/**"] },
@@ -61,9 +67,11 @@
     { "name": "@tauri-apps/cli", "kind": "npm", "version": "^2.0.0", "purpose": "construction du desktop", "manifest": "apps/forge-desktop/package.json" },
     { "name": "tauri", "kind": "cargo", "version": "2", "purpose": "application desktop", "manifest": "apps/forge-desktop/src-tauri/Cargo.toml" },
     { "name": "rusqlite", "kind": "cargo", "version": "0.37", "purpose": "base locale SQLite", "manifest": "apps/forge-desktop/src-tauri/Cargo.toml" },
-    { "name": "keyring", "kind": "cargo", "version": "3", "purpose": "coffre-fort du système pour les secrets", "manifest": "apps/forge-desktop/src-tauri/Cargo.toml" }
+    { "name": "keyring", "kind": "cargo", "version": "3", "purpose": "coffre-fort du système pour les secrets", "manifest": "apps/forge-desktop/src-tauri/Cargo.toml" },
+    { "name": "ureq", "kind": "cargo", "version": "3", "purpose": "requêtes vers les moteurs d'IA (backend desktop)", "manifest": "apps/forge-desktop/src-tauri/Cargo.toml" },
+    { "name": "ollama", "kind": "model", "version": ">=0.5", "purpose": "moteur d'IA local facultatif (hors ligne)" }
   ],
-  "technologies": ["typescript", "react", "vite", "zod", "vitest", "playwright", "rust", "tauri", "sqlite"],
+  "technologies": ["typescript", "react", "vite", "zod", "vitest", "playwright", "rust", "tauri", "sqlite", "ollama", "llama.cpp"],
   "relations": [
     { "from": "c.contracts", "to": "c.core", "kind": "depends-on" },
     { "from": "c.control", "to": "c.contracts", "kind": "depends-on" },
@@ -75,6 +83,14 @@
     { "from": "c.forge-web", "to": "c.control", "kind": "uses" },
     { "from": "c.forge-web", "to": "c.blueprint", "kind": "uses" },
     { "from": "c.forge-web", "to": "c.evolution", "kind": "uses" },
+    { "from": "c.ai-hub", "to": "c.contracts", "kind": "depends-on" },
+    { "from": "c.ai-hub", "to": "c.core", "kind": "depends-on" },
+    { "from": "c.ai-providers", "to": "c.ai-hub", "kind": "depends-on" },
+    { "from": "c.ai-agents", "to": "c.ai-hub", "kind": "depends-on" },
+    { "from": "c.ai-agents", "to": "c.evolution", "kind": "depends-on" },
+    { "from": "c.ai-agents", "to": "c.blueprint", "kind": "depends-on" },
+    { "from": "c.forge-web", "to": "c.ai-agents", "kind": "uses" },
+    { "from": "c.forge-web", "to": "c.ai-providers", "kind": "uses" },
     { "from": "c.forge-desktop", "to": "c.forge-web", "kind": "uses" }
   ],
   "platforms": ["web", "linux", "windows", "macos"],
@@ -92,8 +108,11 @@
       { "id": "t.evolution", "kind": "unit", "paths": ["packages/evolution/test/**/*.test.ts"], "covers": ["f.evolution"] },
       { "id": "t.desktop", "kind": "unit", "paths": ["apps/forge-desktop/src-tauri/src/**/*.rs"], "covers": ["f.desktop", "f.control"] },
       { "id": "t.desktop-smoke", "kind": "integration", "paths": ["apps/forge-desktop/scripts/smoke.mjs"], "covers": ["f.desktop"] },
+      { "id": "t.ai-hub", "kind": "unit", "paths": ["intelligence/hub/test/**/*.test.ts"], "covers": ["f.ai-hub"] },
+      { "id": "t.ai-providers", "kind": "unit", "paths": ["intelligence/providers/test/**/*.test.ts"], "covers": ["f.ai-hub"] },
+      { "id": "t.ai-agents", "kind": "unit", "paths": ["intelligence/agents/test/**/*.test.ts"], "covers": ["f.agents"] },
       { "id": "t.hope", "kind": "unit", "paths": ["brands/hope/apps/hope-home/test/**/*.test.ts"], "covers": ["f.hope-relay"] },
-      { "id": "t.e2e", "kind": "e2e", "paths": ["tests/e2e/**/*.spec.ts"], "covers": ["f.questionnaire", "f.updates", "f.control", "f.blueprint", "f.evolution"] }
+      { "id": "t.e2e", "kind": "e2e", "paths": ["tests/e2e/**/*.spec.ts"], "covers": ["f.questionnaire", "f.updates", "f.control", "f.blueprint", "f.evolution", "f.ai-hub", "f.agents"] }
     ]
   },
   "history": { "vcs": "git" },

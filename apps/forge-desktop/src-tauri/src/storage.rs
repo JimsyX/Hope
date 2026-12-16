@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS audit (
   hash TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS rules (kind TEXT PRIMARY KEY NOT NULL, decision TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS ai_cloud (id TEXT PRIMARY KEY NOT NULL, json TEXT NOT NULL);
 ";
 
 /// Taille maximale d'une valeur : protège la base contre un remplissage abusif.

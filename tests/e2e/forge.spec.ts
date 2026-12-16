@@ -3,9 +3,16 @@ import { test, expect, type Page } from '@playwright/test';
 // Parcours complet de Forge : il garantit qu'aucune fonctionnalité n'est perdue
 // lors des évolutions (réorganisation, mises à jour de dépendances…).
 
+// Moteurs d'IA locaux que Forge cherche sur la machine (absents pendant les tests, sauf simulation).
+const LOCAL_AI = /^http:\/\/127\.0\.0\.1:(11434|8080)\//;
+
 function watchErrors(page: Page): string[] {
   const errors: string[] = [];
-  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  page.on('console', (m) => {
+    // Le navigateur signale toujours une connexion refusée : c'est attendu quand aucun moteur n'est lancé.
+    if (m.type() !== 'error' || (m.text().startsWith('Failed to load resource') && LOCAL_AI.test(m.location().url))) return;
+    errors.push(m.text());
+  });
   page.on('pageerror', (e) => errors.push(String(e)));
   return errors;
 }
@@ -205,5 +212,86 @@ test('Contrôle : un refus n’installe rien, et tout est journalisé', async ({
   await click(page, 'Tout mettre à jour');
   await expect(page.locator('[role=status]')).toContainText('2 mise(s) à jour appliquée(s)');
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+/** Ollama simulé sur la machine locale (aucun vrai modèle pendant les tests). */
+async function fakeOllama(page: Page, answer: (body: { format?: string; messages: { content: string }[] }) => string) {
+  const seen: { messages: { content: string }[] }[] = [];
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'GET, POST' };
+  await page.route('http://127.0.0.1:8080/**', (route) => route.abort('connectionrefused'));
+  await page.route('http://127.0.0.1:11434/**', async (route) => {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const path = new URL(req.url()).pathname;
+    const json = (body: unknown) => route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (path === '/api/version') return json({ version: '0.40.0' });
+    if (path === '/api/tags') return json({ models: [{ name: 'qwen2.5:7b', details: { parameter_size: '7.6B' } }] });
+    if (path === '/api/chat') {
+      const body = req.postDataJSON() as { format?: string; messages: { content: string }[] };
+      seen.push(body);
+      return json({ message: { role: 'assistant', content: answer(body) }, done: true, prompt_eval_count: 20, eval_count: 10 });
+    }
+    return route.fulfill({ status: 404, headers: cors, body: '{}' });
+  });
+  return seen;
+}
+
+test('Agents : l’Analyste lit, l’Architecte propose, vous décidez', async ({ page }) => {
+  const errors = watchErrors(page);
+  // Aucun moteur d'IA sur la machine.
+  await page.route(LOCAL_AI, (route) => route.abort('connectionrefused'));
+  await createProject(page);
+  await page.locator('.tabs a', { hasText: 'Agents' }).click();
+  await expect(page.getByText('ils n’intègrent jamais')).toBeVisible();
+  await click(page, 'Analyser le projet');
+  const report = page.getByLabel('Rapport de l’Analyste');
+  await expect(report).toContainText('objectif(s)');
+  // Sans moteur d'IA : le rapport reste complet, avec une explication.
+  await click(page, 'Analyser avec un résumé de l’IA');
+  await expect(report).toContainText('Pas de résumé');
+
+  await page.getByRole('button', { name: 'Préparer' }).first().click();
+  await expect(page.locator('.notice[role=status]')).toContainText('Proposition préparée');
+  await page.getByRole('link', { name: 'ouvrez l’onglet Blueprint' }).click();
+  await expect(page.getByText('Proposée par un agent')).toBeVisible();
+  // Rien n'est intégré tant que vous ne l'avez pas décidé.
+  await expect(page.getByText(/version stable/).first()).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('Intelligence Hub : un modèle local répond, et l’Architecte propose à partir d’un objectif', async ({ page }) => {
+  const errors = watchErrors(page);
+  const seen = await fakeOllama(page, (body) =>
+    body.format === 'json'
+      ? JSON.stringify({ title: 'Lucioles cachées', explanation: 'Donner envie d’explorer.', features: [{ name: 'Lucioles à collectionner', description: 'Des lucioles cachées dans chaque niveau' }] })
+      : 'Une luciole veille, la forêt s’éclaire doucement.',
+  );
+  await page.goto('/#/assistant');
+  await expect(page.getByRole('table', { name: 'Modèles disponibles' })).toContainText('qwen2.5:7b');
+  await page.getByLabel('Autoriser l’IA en dernier recours').check();
+  await page.getByLabel('Question').fill('Écris un court poème sur une luciole');
+  await click(page, 'Demander');
+  await expect(page.getByText('Une luciole veille')).toBeVisible();
+  await expect(page.locator('.route')).toContainText('💻 Local');
+  await expect(page.locator('.route')).toContainText('qwen2.5:7b');
+  await expect(page.getByRole('table', { name: 'Journal de l’IA' })).toContainText('Réponse');
+  // Le journal ne garde jamais le contenu.
+  await expect(page.getByRole('table', { name: 'Journal de l’IA' })).not.toContainText('poème');
+
+  // Mode « local uniquement » : quitter ce mode demanderait votre accord.
+  await page.getByLabel('Mode de l’IA').selectOption('local-only');
+  await page.getByLabel('Mode de l’IA').selectOption('auto');
+  await decide(page, 'Refuser', /IA distante/);
+  await expect(page.getByLabel('Mode de l’IA')).toHaveValue('local-only');
+
+  await createProject(page);
+  await page.locator('.tabs a', { hasText: 'Agents' }).click();
+  await page.getByLabel('Objectif pour l’Architecte').fill('Donner envie d’explorer chaque niveau');
+  await click(page, 'Demander à l’Architecte');
+  await expect(page.locator('.notice[role=status]')).toContainText('Lucioles cachées');
+  expect(seen.at(-1)!.messages.map((m) => m.content).join('\n')).toContain('Donner envie d’explorer');
+  await page.getByRole('link', { name: 'ouvrez l’onglet Blueprint' }).click();
+  await expect(page.getByText('Proposition : Architecte : Lucioles cachées')).toBeVisible();
   expect(errors).toEqual([]);
 });

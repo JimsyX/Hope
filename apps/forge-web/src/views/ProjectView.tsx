@@ -7,10 +7,12 @@ import { href } from '../router.ts';
 
 // Chargé à la demande : la validation (Zod) n'alourdit pas l'ouverture d'un projet.
 const BlueprintTab = lazy(() => import('./BlueprintTab.tsx'));
+const AgentsTab = lazy(() => import('./AgentsTab.tsx'));
 
 const TABS = [
   ['plan', '📐 Plan'],
   ['blueprint', '🧬 Blueprint'],
+  ['agents', '🤖 Agents'],
   ['vision', '🔭 Vision'],
   ['analyse', '📊 Analyse'],
   ['architecture', '🏗️ Architecture'],
@@ -197,6 +199,11 @@ function ProjectBody({ project, tab }: { project: Project; tab: Tab }) {
       {tab === 'blueprint' && (
         <Suspense fallback={<p className="empty">Chargement du Blueprint…</p>}>
           <BlueprintTab project={project} />
+        </Suspense>
+      )}
+      {tab === 'agents' && (
+        <Suspense fallback={<p className="empty">Chargement des agents…</p>}>
+          <AgentsTab project={project} />
         </Suspense>
       )}
       {tab === 'versions' && <VersionsTab project={project} />}

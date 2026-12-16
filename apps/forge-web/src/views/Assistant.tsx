@@ -3,6 +3,8 @@ import type { Answer, Project } from '@eco/forge';
 import { useState } from 'react';
 import { Badge, Card } from '../components/ui.tsx';
 import { forge, useAsync, useForgeTick } from '../forge.ts';
+import { setActiveProject, useIntelligence, type Intelligence } from '../intelligence.ts';
+import HubPanel from './HubPanel.tsx';
 
 const TIER: Record<string, string> = { rules: 'Règles', knowledge: 'Connaissances', heuristic: 'Calcul', ai: 'IA générative' };
 
@@ -10,11 +12,14 @@ interface Exchange {
   id: number;
   question: string;
   answer: Resolution<Answer> | null;
+  /** Passage par l'Intelligence Hub : modèle choisi et pourquoi, ou raison du refus. */
+  route?: Intelligence['last'];
 }
 
 export default function Assistant() {
   const tick = useForgeTick();
   const ai = forge.ai();
+  const intel = useIntelligence();
   const { data: projects } = useAsync(() => forge.core().projects.list(), [tick]);
   const [projectId, setProjectId] = useState('');
   const [question, setQuestion] = useState('');
@@ -27,8 +32,11 @@ export default function Assistant() {
     if (!q.trim()) return;
     setBusy(true);
     try {
+      setActiveProject(project?.id);
+      if (intel) intel.last = undefined;
       const answer = await ai.ask(q, { blueprint: project?.blueprint });
-      setLog((l) => [{ id: (l[0]?.id ?? 0) + 1, question: q, answer }, ...l]);
+      const route = answer?.tier === 'ai' || !answer ? intel?.last : undefined;
+      setLog((l) => [{ id: (l[0]?.id ?? 0) + 1, question: q, answer, route }, ...l]);
       setQuestion('');
     } finally {
       setBusy(false);
@@ -72,13 +80,19 @@ export default function Assistant() {
               <p className="muted">
                 <Badge tone={x.answer.tier === 'ai' ? 'warn' : 'ok'}>{TIER[x.answer.tier]}</Badge> confiance {Math.round(x.answer.confidence * 100)} %{x.answer.cached && ' · depuis le cache'}
               </p>
+              {x.route?.result && (
+                <p className="muted route">
+                  <Badge tone={x.route.result.model.location === 'local' ? 'ok' : 'warn'}>{x.route.result.model.location === 'local' ? '💻 Local' : '☁️ Distant'}</Badge>{' '}
+                  {x.route.result.model.name} · {(x.route.result.durationMs / 1000).toFixed(1)} s · {x.route.result.decision.reason}
+                </p>
+              )}
               {x.answer.value.sources && x.answer.value.sources.length > 0 && (
                 <ul className="sources">{[...new Set(x.answer.value.sources)].map((s) => <li key={s}>{/^https?:/.test(s) ? <a href={s} target="_blank" rel="noreferrer noopener">{s}</a> : s}</li>)}</ul>
               )}
             </>
           ) : (
             <p>Forge n’a pas de réponse sûre à cette question.{' '}
-              {!ai.provider() ? 'Aucun fournisseur d’IA n’est branché.' : !settings.allowAI ? 'Vous pouvez autoriser l’IA en dernier recours ci-dessous.' : ''}
+              {x.route?.refusal ?? (!ai.provider() ? 'Aucun fournisseur d’IA n’est branché.' : !settings.allowAI ? 'Vous pouvez autoriser l’IA en dernier recours ci-dessous.' : '')}
             </p>
           )}
         </Card>
@@ -90,10 +104,11 @@ export default function Assistant() {
           <span>Autoriser l’IA en dernier recours</span>
         </label>
         <p className="muted">
-          Fournisseur : {ai.provider()?.label ?? 'aucun branché'}. Le cerveau accepte n’importe quel fournisseur (Gemini, Claude, modèle local) via une interface unique ;
-          les clés d’API ne doivent jamais être placées dans le code de l’application web.
+          L’IA passe par l’Intelligence Hub : il choisit un modèle local d’abord, n’envoie jamais un secret, et ne laisse
+          sortir des données confidentielles qu’avec votre accord. Aucune clé d’API n’est placée dans l’interface.
         </p>
       </Card>
+      {intel ? <HubPanel intel={intel} projectId={project?.id} /> : <p className="empty">Chargement de l’Intelligence Hub…</p>}
     </div>
   );
 }

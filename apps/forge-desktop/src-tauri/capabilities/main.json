@@ -9,6 +9,7 @@
     "allow-storage-delete",
     "allow-storage-keys",
     "allow-control-authorize",
+    "allow-control-grant",
     "allow-control-policy",
     "allow-control-set-rule",
     "allow-control-audit",
@@ -16,6 +17,11 @@
     "allow-secret-exists",
     "allow-secret-delete",
     "allow-export-file",
+    "allow-ai-local",
+    "allow-ai-cloud-list",
+    "allow-ai-cloud-save",
+    "allow-ai-cloud-remove",
+    "allow-ai-cloud-chat",
     "allow-app-ready"
   ]
 }

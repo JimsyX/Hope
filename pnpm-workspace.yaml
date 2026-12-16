@@ -1,6 +1,7 @@
 packages:
   - core
   - packages/*
+  - intelligence/*
   - apps/*
   - brands/*/apps/*
 

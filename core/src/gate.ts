@@ -13,11 +13,20 @@ export interface GateRequest {
   reason: string;
   /** Détails utiles à la décision (versions, éléments concernés…). Jamais de secret. */
   details?: Record<string, unknown>;
+  /**
+   * L'action sera effectuée plus tard par le backend, qui consommera lui-même l'autorisation :
+   * la porte renvoie alors un jeton à usage unique au lieu de l'utiliser tout de suite.
+   */
+  consumeLater?: boolean;
 }
 
 export interface Gate {
-  /** Se résout si l'action est autorisée (éventuellement après approbation), sinon rejette. */
-  authorize(request: GateRequest): Promise<void>;
+  /**
+   * Se résout si l'action est autorisée (éventuellement après approbation), sinon rejette.
+   * Peut renvoyer un jeton d'autorisation à usage unique, que le backend consommera
+   * lui-même au moment d'agir (desktop : envoi vers une IA distante).
+   */
+  authorize(request: GateRequest): Promise<string | void>;
 }
 
 /** Refus d'une porte : l'action n'a pas eu lieu. */

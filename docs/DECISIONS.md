@@ -99,10 +99,16 @@ Détail de chaque décision, tel que proposé :
 | ADR-025 | L'empreinte SHA-256 passe dans le cœur (`core/src/hash.ts`) | Partagée par le journal de Control et les commits d'Evolution ; une version altérée est détectée à la lecture | ✅ |
 | ADR-026 | Le desktop réutilise l'interface web ; `platform.ts` détecte Tauri et charge `desktop.ts` à part | Une seule interface à maintenir ; rien n'est ajouté au démarrage du web (+0,4 Ko) | ✅ |
 | ADR-027 | Sur desktop, les demandes d'approbation s'affichent dans une fenêtre du système, y compris pour changer une règle | La page (et une IA qui la piloterait) ne peut ni ouvrir ni valider ces fenêtres : seul l'humain répond | ✅ |
-| ADR-028 | Liste fermée de 13 commandes (`build.rs` + `capabilities/main.json`), CSP stricte, `freezePrototype`, aucune permission de plugin côté page | Surface minimale : la page ne peut rien faire d'autre que demander | ✅ |
+| ADR-028 | Liste fermée de commandes (13 en phase 5, 19 en phase 6) (`build.rs` + `capabilities/main.json`), CSP stricte, `freezePrototype`, aucune permission de plugin côté page | Surface minimale : la page ne peut rien faire d'autre que demander | ✅ |
 | ADR-029 | Secrets dans le trousseau du système (`keyring`), jamais renvoyés à la page, pas de repli en clair | Exigence « clés en stockage sécurisé, jamais dans le code client » ; remplacer ou supprimer un secret est demandé | ✅ |
 | ADR-030 | SQLite via `rusqlite` (embarqué) plutôt que le plugin SQL de Tauri | Le SQL n'est pas exposé à la page ; journal et règles dans des tables qu'elle ne peut pas écrire | ✅ |
 | ADR-031 | CI déclenchée seulement sur `main`, les demandes de fusion et à la main | Pas de calcul inutile sur les branches de travail ; Windows et macOS sont construits par la CI | ✅ |
+| ADR-032 | Quatre niveaux de sensibilité (`public` < `internal` < `confidential` < `secret`) ; une demande prend le niveau le plus élevé de ses parties, détecté ou déclaré | Une détection automatique ne peut que monter le niveau, jamais le baisser ; un secret n'est jamais envoyé, nulle part | ✅ |
+| ADR-033 | Routeur = fonction pure (filtres stricts, puis score) ; le Hub seul demande l'autorisation et exécute | Les règles de confidentialité sont testables sans réseau ni modèle ; les replis ne se font que parmi les modèles permis | ✅ |
+| ADR-034 | L'autorisation d'un envoi confidentiel est un jeton à usage unique que le backend consomme lui-même (`control_grant` → `consume_kind`) ; le backend reclasse le contenu | La page ne peut ni réutiliser une autorisation, ni minimiser la sensibilité ; sans jeton, le backend demande dans une fenêtre du système | ✅ |
+| ADR-035 | Un seul adaptateur pour tout serveur compatible OpenAI (llama.cpp, services distants) ; Ollama par son API native | Moins de code ; Ollama expose la taille des modèles, utile pour estimer leur niveau | ✅ |
+| ADR-036 | Les agents reçoivent une boîte à outils limitée à leur rôle, avec identité et projet imposés ; aucun outil d'intégration | Un agent propose (Evolution), l'humain décide ; la sortie d'un modèle est validée (Zod, secrets, Blueprint) et Forge calcule lui-même les identifiants | ✅ |
+| ADR-037 | Le Hub est chargé à la demande (Assistant, onglet Agents) ; dans le navigateur, seuls les moteurs de `localhost` sont joints | Démarrage inchangé (bundle principal 85,8 Ko gzip) ; aucune clé ni IA distante dans le navigateur | ✅ |
 
 ## Modèle pour une nouvelle décision
 

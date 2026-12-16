@@ -1,6 +1,6 @@
 # Forge Intelligence Hub — architecture de l'IA
 
-_Statut : **proposition** · Voir aussi : [ARCHITECTURE](ARCHITECTURE.md), [SECURITY](SECURITY.md)_
+_Statut : **en place** (phase 6 : Hub, moteurs Ollama / llama.cpp / compatibles OpenAI, agents Analyste et Architecte) · Voir aussi : [ARCHITECTURE](ARCHITECTURE.md), [SECURITY](SECURITY.md)_
 
 > **En clair** : le Hub est un aiguilleur. Pour chaque demande, il regarde ce qu'elle contient (est-ce confidentiel ?), ce qu'elle exige (est-ce difficile ?) et ce qui est disponible (y a-t-il un modèle local ? du réseau ?). Il applique d'abord **vos règles**, puis choisit le moteur le plus adapté. L'IA ne touche jamais directement à vos fichiers : elle **propose**, Forge Control **autorise**.
 
@@ -157,3 +157,11 @@ Hope utilise aujourd'hui Gemini directement depuis le navigateur (faille S1 dans
 2. Adaptateur Ollama, puis llama.cpp (desktop).
 3. Un adaptateur cloud derrière le backend + `SecretStore`.
 4. Agents Analyst et Architect (lecture seule) → puis Developer, Tester, Maintainer, **seulement après** Forge Control et le Runtime.
+
+**Réalisé (phase 6)** : étapes 1 à 4. Notes de mise en œuvre :
+
+- Code : `intelligence/hub` (classification, politique, routeur, Hub), `intelligence/providers`, `intelligence/agents`, et `apps/forge-desktop/src-tauri/src/ai.rs` pour le desktop.
+- Modèles locaux conseillés : 3 milliards de paramètres ou plus pour l'Architecte (`qwen2.5:3b`, `qwen2.5:7b`…). Avec un très petit modèle (0,5 à 1,5 milliard), ses propositions sont souvent hors format : elles sont alors **écartées proprement** (rien n'est préparé). Mesuré ici : 0,5 B ≈ 1 proposition valable sur 5, 1,5 B ≈ 4 sur 5.
+- Web : les moteurs locaux sont joints directement sur `localhost` (Ollama accepte les pages servies depuis `localhost` par défaut ; pour une autre adresse, régler `OLLAMA_ORIGINS`). Aucune IA distante dans le navigateur.
+- Desktop : IA distantes configurables (page Forge AI) ; l'adresse doit être en HTTPS, la clé va dans le trousseau.
+- Limites connues : pas de réponse en continu (streaming) ; la détection de données personnelles repose sur des motifs (e-mail, téléphone, IBAN, sécurité sociale, carte) et ne reconnaît pas un nom ou une adresse postale : déclarez le projet « confidentiel » dans l'onglet Agents si besoin.

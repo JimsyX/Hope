@@ -2,6 +2,7 @@
 //! garde les données (SQLite), les secrets (trousseau du système) et la décision finale
 //! sur les actions sensibles (Forge Control, fenêtres du système).
 
+pub mod ai;
 pub mod control;
 pub mod secrets;
 pub mod storage;
@@ -24,6 +25,8 @@ pub struct Backend {
     pub store: Arc<Store>,
     pub control: Arc<Control>,
     pub vault: Arc<dyn Vault>,
+    pub http: Arc<dyn ai::Http>,
+    pub engines: ai::LocalEngines,
 }
 
 type Shared = Arc<Backend>;
@@ -76,6 +79,28 @@ async fn control_authorize(
     let b = state.inner().clone();
     blocking(move || b.control.run(&actor, &request)).await
 }
+
+/// Comme `control_authorize`, mais l'autorisation n'est pas utilisée tout de suite : le jeton
+/// (usage unique, 5 minutes) accompagne l'opération que le backend effectuera ensuite.
+/// Seules les opérations que le backend sait consommer lui-même sont acceptées.
+#[tauri::command]
+async fn control_grant(
+    state: State<'_, Shared>,
+    actor: Actor,
+    request: Request,
+) -> CmdResult<control::Grant> {
+    if !GRANTABLE.contains(&request.kind.as_str()) {
+        return Err(Refusal::Invalid(format!(
+            "autorisation différée impossible pour « {} »",
+            request.kind
+        )));
+    }
+    let b = state.inner().clone();
+    blocking(move || b.control.authorize(&actor, &request)).await
+}
+
+/// Opérations dont le backend consomme lui-même l'autorisation.
+const GRANTABLE: [&str; 1] = ["ai.cloud.sensitive"];
 
 #[derive(Serialize)]
 struct PolicyLine {
@@ -262,6 +287,73 @@ async fn export_file(
     .await
 }
 
+// ---------------------------------------------------------------- Intelligence Hub
+
+/// Moteur local (Ollama, llama.cpp) : uniquement cette machine et les chemins permis.
+#[tauri::command]
+async fn ai_local(
+    state: State<'_, Shared>,
+    engine: String,
+    method: String,
+    path: String,
+    body: Option<Value>,
+) -> CmdResult<ai::HttpReply> {
+    let b = state.inner().clone();
+    blocking(move || {
+        ai::local_request(
+            &b.engines,
+            b.http.as_ref(),
+            &engine,
+            &method,
+            &path,
+            body.as_ref(),
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+fn ai_cloud_list(state: State<'_, Shared>) -> CmdResult<Vec<ai::CloudProviderView>> {
+    ai::cloud_list(&state.store, state.vault.as_ref())
+}
+
+#[tauri::command]
+async fn ai_cloud_save(
+    state: State<'_, Shared>,
+    actor: Actor,
+    provider: ai::CloudProvider,
+) -> CmdResult<()> {
+    let b = state.inner().clone();
+    blocking(move || ai::cloud_save(&b.store, &b.control, &actor, BRAND, &provider)).await
+}
+
+#[tauri::command]
+async fn ai_cloud_remove(state: State<'_, Shared>, actor: Actor, id: String) -> CmdResult<()> {
+    let b = state.inner().clone();
+    blocking(move || ai::cloud_remove(&b.store, &b.control, &actor, &id)).await
+}
+
+/// IA distante : le backend revérifie le contenu, demande votre accord si besoin et ajoute la clé.
+#[tauri::command]
+async fn ai_cloud_chat(
+    state: State<'_, Shared>,
+    actor: Actor,
+    request: ai::CloudChat,
+) -> CmdResult<ai::HttpReply> {
+    let b = state.inner().clone();
+    blocking(move || {
+        ai::cloud_chat(
+            &b.store,
+            &b.control,
+            b.vault.as_ref(),
+            b.http.as_ref(),
+            &actor,
+            &request,
+        )
+    })
+    .await
+}
+
 // ---------------------------------------------------------------- Démarrage
 
 /// L'interface signale qu'elle a démarré. En mode vérification (FORGE_SMOKE=1), l'application
@@ -357,6 +449,8 @@ pub fn run() {
                 store,
                 control,
                 vault: Arc::new(SystemVault::new(BRAND)),
+                http: Arc::new(ai::UreqHttp::new()),
+                engines: ai::LocalEngines::from_env(),
             }));
             Ok(())
         })
@@ -366,6 +460,7 @@ pub fn run() {
             storage_delete,
             storage_keys,
             control_authorize,
+            control_grant,
             control_policy,
             control_set_rule,
             control_audit,
@@ -373,6 +468,11 @@ pub fn run() {
             secret_exists,
             secret_delete,
             export_file,
+            ai_local,
+            ai_cloud_list,
+            ai_cloud_save,
+            ai_cloud_remove,
+            ai_cloud_chat,
             app_ready
         ])
         .run(tauri::generate_context!())
@@ -392,6 +492,8 @@ mod tests {
                 store,
                 control: Arc::new(control),
                 vault: Arc::new(MemoryVault::default()),
+                http: Arc::new(ai::UreqHttp::new()),
+                engines: ai::LocalEngines::from_env(),
             },
             approver,
         )

@@ -4,8 +4,13 @@ import type { Resolver, ResolverAnswer } from './resolver.ts';
  * Interface commune aux fournisseurs d'IA (Gemini, Claude, modèle local…).
  * Le cœur ne dépend d'aucun fournisseur : chaque application branche le sien.
  */
+/** Sensibilité des données envoyées (voir docs/AI_ARCHITECTURE.md). Par défaut : « internal ». */
+export type DataSensitivity = 'public' | 'internal' | 'confidential' | 'secret';
+
 export interface AIRequest {
   system?: string;
+  /** Sensibilité du contenu : le routeur s'en sert pour garder en local ce qui doit l'être. */
+  sensitivity?: DataSensitivity;
   prompt: string;
   /** Demande une réponse JSON. */
   json?: boolean;

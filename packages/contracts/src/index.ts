@@ -8,3 +8,4 @@ export * from './permissions.ts';
 export * from './manifest.ts';
 export * from './control.ts';
 export * from './blueprint.ts';
+export * from './ai.ts';

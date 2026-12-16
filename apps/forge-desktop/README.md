@@ -14,21 +14,23 @@ avec un **backend Rust** qui garde ce qui doit être protégé.
 | Stockage | `src-tauri/src/storage.rs` | SQLite local (`forge.sqlite` dans le dossier de données de l'application). Les données de l'ancienne version navigateur sont reprises une fois, sans rien écraser. Le journal et les règles sont dans des tables que l'interface ne peut pas écrire. |
 | Forge Control | `src-tauri/src/control.rs` | Même politique que le web. Action inconnue refusée. Demandes affichées dans une fenêtre du système. Autorisations à usage unique, liées à une action et une cible, qui expirent (2 min). Journal chaîné SHA-256, secrets masqués. Changer une règle se confirme aussi dans une fenêtre du système. |
 | Coffre-fort | `src-tauri/src/secrets.rs` | Trousseau du système (macOS, Windows, Secret Service sous Linux). Une valeur n'est jamais renvoyée à l'interface. Les secrets de Hope et de Boreal sont refusés. Pas de repli « en clair » si le trousseau est indisponible. Remplacer ou supprimer un secret est demandé. |
+| IA | `src-tauri/src/ai.rs` | Moteurs locaux (Ollama `127.0.0.1:11434`, llama.cpp `127.0.0.1:8080`, réglables par `FORGE_OLLAMA_URL` / `FORGE_LLAMACPP_URL`, adresses locales uniquement) : seulement la liste des modèles et la conversation. IA distantes : HTTPS obligatoire, clé lue dans le trousseau et ajoutée par le backend, seuls les champs utiles transmis. Le contenu est reclassé en Rust : secret → refusé ; données personnelles → accord nécessaire (jeton à usage unique de Control, sinon fenêtre du système). Journal sans contenu. |
 | Fichiers | `export_file` (`src-tauri/src/lib.rs`) | Écriture uniquement à l'endroit choisi dans « Enregistrer sous » ; nom de fichier contrôlé ; journalisé. |
 
 Sécurité de la fenêtre :
 - CSP stricte : aucune ressource externe, aucun script en ligne.
 - `freezePrototype` est activé.
-- Seules les 13 commandes de Forge sont permises (`capabilities/main.json`, liste fermée dans `build.rs`). Aucun accès direct au système, aux fichiers ou aux fenêtres de dialogue depuis la page.
+- Seules les 19 commandes de Forge sont permises (`capabilities/main.json`, liste fermée dans `build.rs`). Aucun accès direct au système, aux fichiers ou aux fenêtres de dialogue depuis la page.
 
-Côté interface, `apps/forge-web/src/platform.ts` détecte le desktop. Il charge alors `desktop.ts`, un fichier séparé jamais chargé dans un navigateur, qui branche trois choses sur le backend : le stockage, la porte d'autorisation et l'export.
+Côté interface, `apps/forge-web/src/platform.ts` détecte le desktop. Il charge alors `desktop.ts`, un fichier séparé jamais chargé dans un navigateur, qui branche quatre choses sur le backend : le stockage, la porte d'autorisation, l'export et l'IA (moteurs locaux et distants).
 
 ## Commandes
 
 ```bash
 pnpm dev:desktop          # développement (interface rechargée à chaud)
 pnpm build:desktop        # installateurs (.deb/.AppImage, .msi/.exe, .dmg selon le système)
-pnpm test:desktop         # tests Rust : stockage, Control, coffre-fort (cargo test)
+pnpm test:desktop         # tests Rust : stockage, Control, coffre-fort, IA (cargo test)
+FORGE_OLLAMA_TEST=1 pnpm test:desktop   # en plus : une vraie réponse d'Ollama, s'il est lancé
 pnpm --filter @eco/forge-desktop build:check   # construction rapide, sans installateur
 xvfb-run -a pnpm --filter @eco/forge-desktop smoke   # test de fumée (Linux sans écran)
 ```

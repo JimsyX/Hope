@@ -368,6 +368,20 @@ impl Control {
         }
     }
 
+    /// Utilise une autorisation dont la cible a été fixée au moment de la demande
+    /// (le backend agit pour elle, sans connaître le projet). Renvoie cette cible.
+    pub fn consume_kind(&self, actor: &Actor, token: &str, kind: &str) -> Result<String, Refusal> {
+        let target = self
+            .grants
+            .lock()
+            .map_err(|_| Refusal::Internal("Control indisponible".into()))?
+            .get(token)
+            .map(|g| g.target.clone())
+            .unwrap_or_else(|| "?".into());
+        self.consume(actor, token, kind, &target)?;
+        Ok(target)
+    }
+
     /// Autorise et utilise aussitôt : pour une action exécutée juste après par l'appelant.
     pub fn run(&self, actor: &Actor, request: &Request) -> Result<(), Refusal> {
         let grant = self.authorize(actor, request)?;
@@ -896,6 +910,23 @@ pub mod tests {
             c.consume(&human(), &g.token, "deps.install", "forge.audio"),
             Err(Refusal::Expired("autorisation expirée".into()))
         );
+    }
+
+    #[test]
+    fn autorisation_consommee_par_le_backend_pour_sa_cible() {
+        let (c, ..) = setup(&[true]);
+        let g = c
+            .authorize(&human(), &req("ai.cloud.sensitive", "prj_1"))
+            .unwrap();
+        assert!(c.consume_kind(&human(), &g.token, "deploy").is_err());
+        let g = c
+            .authorize(&human(), &req("project.edit", "prj_1"))
+            .unwrap();
+        assert_eq!(
+            c.consume_kind(&human(), &g.token, "project.edit").unwrap(),
+            "prj_1"
+        );
+        assert!(c.consume_kind(&human(), "inconnu", "project.edit").is_err());
     }
 
     #[test]

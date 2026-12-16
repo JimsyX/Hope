@@ -11,6 +11,11 @@ export const BRANDS = ['forge', 'hope', 'boreal'] as const;
 export const BrandIdSchema = z.enum(BRANDS);
 export type BrandId = z.infer<typeof BrandIdSchema>;
 
+/** Les six agents de l'Intelligence Hub (docs/AI_ARCHITECTURE.md §6). */
+export const AGENT_ROLES = ['architect', 'developer', 'analyst', 'tester', 'optimizer', 'maintainer'] as const;
+export const AgentRoleSchema = z.enum(AGENT_ROLES);
+export type AgentRole = z.infer<typeof AgentRoleSchema>;
+
 /** Applications de l'écosystème, telles que le cœur les connaît aujourd'hui. */
 export const EcosystemAppSchema = z.enum(['forge', 'hope', 'boreal', 'shared']);
 export const ModuleKindSchema = z.enum(['module', 'submodule', 'tool']);

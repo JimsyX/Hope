@@ -289,7 +289,12 @@ Rôle : description universelle d'un projet, lisible par l'humain et par l'IA, v
 
 ### 4.8 Intelligence Hub
 
-Rôle : IA hybride locale/cloud, routage, agents. Spécification : [AI_ARCHITECTURE](AI_ARCHITECTURE.md).
+Rôle : IA hybride locale/cloud, routage, agents. Spécification : [AI_ARCHITECTURE](AI_ARCHITECTURE.md). **Existe** (phase 6) :
+
+- `intelligence/hub` (`@eco/ai-hub`) : classe la sensibilité de chaque demande (secret → jamais envoyé ; données personnelles → confidentiel), applique la politique (marque + projet), choisit le modèle (local d'abord), demande `ai.cloud.sensitive` à Forge Control avant tout envoi confidentiel vers l'extérieur, se replie seulement sur des modèles permis, journalise sans contenu. Branché comme dernier niveau de la chaîne « IA en dernier recours » du cœur.
+- `intelligence/providers` (`@eco/ai-providers`) : Ollama, llama.cpp, tout serveur compatible OpenAI. Un moteur « local » doit être sur cette machine ; une IA distante n'est utilisable que par un transport backend.
+- `intelligence/agents` (`@eco/ai-agents`) : rôles (instructions, outils, permissions maximales). L'Analyste lit ; l'Architecte **prépare** des propositions dans Evolution, n'intègre jamais.
+- Desktop : le backend Rust (`src-tauri/src/ai.rs`) est le seul chemin vers les moteurs : adresses locales et chemins imposés, clé ajoutée par le backend, contenu reclassé côté Rust (la page ne peut pas déclarer « public » un texte qui contient un e-mail).
 
 ### 4.9 Studios
 
@@ -364,7 +369,7 @@ Une fonctionnalité n'est **terminée** que si ses tests passent, sa documentati
 |---|---|
 | — | ✅ `packages/contracts` (`@eco/contracts`) : schémas Zod, manifeste v2 |
 | — | ✅ `tests/e2e` : parcours Playwright de Forge |
-| `packages/core` (`@eco/core`) | ✅ `core/` (`@eco/core`). Plus tard : `ai.ts` et `resolver.ts` vers `intelligence/hub` (phase 6) ; `hash.ts` partagé avec `packages/evolution` (phase 4) |
+| `packages/core` (`@eco/core`) | ✅ `core/` (`@eco/core`). `ai.ts` et `resolver.ts` restent dans le cœur (contrat minimal, aucune dépendance) ; le Hub s'y branche comme fournisseur (`hubProvider`, phase 6) ; `hash.ts` partagé avec `packages/evolution` (phase 4) |
 | `packages/forge` (`@eco/forge`) | ✅ `packages/forge-domain` (questionnaire, catalogues, planificateurs) |
 | `apps/forge` | ✅ `apps/forge-web` |
 | `apps/hope` | ✅ `brands/hope/apps/hope-home` (faille S1 corrigée avant le déplacement) |

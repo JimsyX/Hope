@@ -1,47 +1,23 @@
 import { toBlueprintV1, type Project } from '@eco/forge';
 import { validateBlueprint, type Issue } from '@eco/blueprint';
-import { bumpVersion, GateRefusedError, gt, namespaced } from '@eco/core';
+import { bumpVersion, GateRefusedError, gt } from '@eco/core';
 import {
   BLUEPRINT_FILE,
-  blueprintChecks,
   compact,
   ConflictError,
-  Evolution,
-  MemoryRepository,
+  type Evolution,
   type CommitInfo,
   type StagedChange,
   type VerificationReport,
 } from '@eco/evolution';
 import { useEffect, useMemo, useState } from 'react';
 import { Badge, Card } from '../components/ui.tsx';
-import { KIND_LABELS, localUserGate } from '../control.ts';
+import { KIND_LABELS } from '../control.ts';
+import { blueprintJson, evolutionFor, HUMAN_AUTHOR } from '../evolution.ts';
 import { download } from '../forge.ts';
-import { appStorage } from '../platform.ts';
 
-const AUTHOR = 'humain:local';
-const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
-
-/** Un dépôt de versions par projet, conservé dans le navigateur (chargé à la demande). */
-const evolutions = new Map<string, Promise<Evolution>>();
-function evolutionFor(project: Project): Promise<Evolution> {
-  let evo = evolutions.get(project.id);
-  if (!evo) {
-    evo = (async () => {
-      const e = new Evolution({
-        repo: new MemoryRepository(namespaced(appStorage(), `eco:forge:evolution:${project.id}`)),
-        gate: localUserGate,
-        target: project.id,
-        label: `Blueprint de « ${project.name} »`,
-        checks: blueprintChecks(),
-      });
-      await e.init({ [BLUEPRINT_FILE]: json(toBlueprintV1(project)) }, AUTHOR);
-      return e;
-    })();
-    evolutions.set(project.id, evo);
-    evo.catch(() => evolutions.delete(project.id));
-  }
-  return evo;
-}
+const AUTHOR = HUMAN_AUTHOR;
+const json = blueprintJson;
 
 /** Ce qui compte pour comparer deux Blueprints : tout sauf la version et la provenance. */
 function essence(text: string): string {
@@ -195,6 +171,11 @@ export default function BlueprintTab({ project }: { project: Project }) {
           icon="🧪"
           actions={r.ok ? <Badge tone="ok">Vérifiée</Badge> : <Badge tone="danger">Bloquée</Badge>}
         >
+          {change.author.startsWith('agent:') && (
+            <p className="muted">
+              <Badge tone="accent">🤖 Proposée par un agent</Badge> {change.author === 'agent:architect' ? 'l’Architecte' : change.author.slice(6)} · à vous de décider.
+            </p>
+          )}
           <ul className="issues" aria-label="Contrôles">
             {r.checks.map((c) => (
               <li key={c.name}>
