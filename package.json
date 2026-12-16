@@ -7,8 +7,9 @@
   "scripts": {
     "dev:forge": "pnpm --filter @eco/forge-app dev",
     "dev:hope": "pnpm --filter @eco/hope dev",
+    "dev:boreal": "pnpm --filter @eco/boreal dev",
     "dev:desktop": "pnpm --filter @eco/forge-desktop dev",
-    "build": "pnpm --filter @eco/forge-app build && pnpm --filter @eco/hope build",
+    "build": "pnpm --filter @eco/forge-app build && pnpm --filter @eco/hope build && pnpm --filter @eco/boreal build",
     "build:forge": "pnpm --filter @eco/forge-app build",
     "build:desktop": "pnpm --filter @eco/forge-desktop build",
     "test": "vitest run",

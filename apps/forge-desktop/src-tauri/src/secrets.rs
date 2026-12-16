@@ -5,6 +5,7 @@
 //!   (par exemple, plus tard, l'appel à une IA distante) peuvent la lire.
 //! - Chaque marque a ses propres secrets : Forge refuse une référence de Hope ou de Boreal.
 //! - Si le trousseau du système est indisponible, rien n'est enregistré ailleurs (pas de repli en clair).
+//! - Mobile : pas encore de coffre (Keystore Android, Keychain iOS) ; enregistrer une clé est refusé.
 
 use regex::Regex;
 use std::collections::HashMap;
@@ -39,10 +40,12 @@ pub trait Vault: Send + Sync {
 }
 
 /// Trousseau du système.
+#[cfg(desktop)]
 pub struct SystemVault {
     service: String,
 }
 
+#[cfg(desktop)]
 impl SystemVault {
     pub fn new(brand: &str) -> Self {
         Self {
@@ -54,10 +57,12 @@ impl SystemVault {
     }
 }
 
+#[cfg(desktop)]
 fn unavailable(e: keyring::Error) -> String {
     format!("coffre-fort du système indisponible ({e}) : rien n'a été enregistré")
 }
 
+#[cfg(desktop)]
 impl Vault for SystemVault {
     fn set(&self, reference: &str, value: &str) -> Result<(), String> {
         self.entry(reference)?
@@ -79,6 +84,38 @@ impl Vault for SystemVault {
             Err(keyring::Error::NoEntry) => Ok(None),
             Err(e) => Err(unavailable(e)),
         }
+    }
+}
+
+/// Mobile (Android, iOS) : le coffre du système (Keystore, Keychain) n'est pas encore relié.
+/// Rien n'est enregistré, et l'interface l'explique : pas de repli en clair, jamais.
+#[cfg(mobile)]
+pub struct SystemVault;
+
+#[cfg(mobile)]
+impl SystemVault {
+    pub fn new(_brand: &str) -> Self {
+        Self
+    }
+}
+
+#[cfg(mobile)]
+const MOBILE_VAULT: &str =
+    "coffre-fort pas encore disponible sur mobile : rien n'a été enregistré (utilisez l'ordinateur pour les clés)";
+
+#[cfg(mobile)]
+impl Vault for SystemVault {
+    fn set(&self, _reference: &str, _value: &str) -> Result<(), String> {
+        Err(MOBILE_VAULT.into())
+    }
+    fn exists(&self, _reference: &str) -> Result<bool, String> {
+        Ok(false)
+    }
+    fn delete(&self, _reference: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn read(&self, _reference: &str) -> Result<Option<String>, String> {
+        Ok(None)
     }
 }
 

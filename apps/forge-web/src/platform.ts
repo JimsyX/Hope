@@ -8,6 +8,12 @@ import { defaultStorage, type StorageAdapter } from '@eco/core';
  */
 export const isDesktop: boolean = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
+/**
+ * Application installée sur un téléphone ou une tablette (Tauri mobile : Android, iOS). Même backend
+ * Rust que sur ordinateur (SQLite, Forge Control), mais sans coffre-fort pour l'instant.
+ */
+export const isMobileApp: boolean = isDesktop && typeof navigator !== 'undefined' && /Android|iPhone|iPad/i.test(navigator.userAgent);
+
 type DesktopModule = typeof import('./desktop.ts');
 let desktopModule: Promise<DesktopModule> | null = null;
 export function loadDesktop(): Promise<DesktopModule> {

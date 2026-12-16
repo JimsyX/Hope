@@ -1,4 +1,8 @@
-import { Type } from "@google/genai";
+/**
+ * Types de schéma de l'API Gemini (mêmes valeurs que `Type` de @google/genai). Copiés ici pour que
+ * le SDK, utilisé seulement par le relais serveur, ne soit pas embarqué dans l'application.
+ */
+const Type = { STRING: 'STRING', NUMBER: 'NUMBER', BOOLEAN: 'BOOLEAN', ARRAY: 'ARRAY', OBJECT: 'OBJECT' } as const;
 import { InventoryItem, Recipe, CleaningTask, ChatMessage, UserPreferences } from "../types";
 // La clé API n'est plus dans le navigateur : les appels passent par le relais serveur.
 import { ai } from "./aiRelay";

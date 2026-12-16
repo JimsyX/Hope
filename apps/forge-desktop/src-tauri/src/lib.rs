@@ -273,13 +273,7 @@ async fn export_file(
         else {
             return Ok(None);
         };
-        let path = chosen.into_path().map_err(internal)?;
-        std::fs::write(&path, contents)
-            .map_err(|e| Refusal::Internal(format!("écriture impossible : {e}")))?;
-        let saved = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or(name);
+        let saved = write_chosen_file(&app, chosen, &name, contents.as_bytes())?;
         b.control
             .append("export", "humain:local", None, Some(&saved), None)?;
         Ok(Some(saved))
@@ -388,7 +382,7 @@ struct DialogApprover {
 impl DialogApprover {
     fn show(&self, title: &str, message: String, approve: &str, reject: &str) -> bool {
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut dialog = self
+        let dialog = self
             .app
             .dialog()
             .message(message)
@@ -398,9 +392,12 @@ impl DialogApprover {
                 approve.into(),
                 reject.into(),
             ));
-        if let Some(window) = self.app.get_webview_window("main") {
-            dialog = dialog.parent(&window);
-        }
+        // Sur ordinateur, la fenêtre d'approbation est attachée à Forge (impossible sur mobile).
+        #[cfg(desktop)]
+        let dialog = match self.app.get_webview_window("main") {
+            Some(window) => dialog.parent(&window),
+            None => dialog,
+        };
         dialog.show(move |ok| {
             let _ = tx.send(ok);
         });
@@ -423,6 +420,45 @@ impl Approver for DialogApprover {
     }
 }
 
+/// Écrit le fichier choisi dans la fenêtre « Enregistrer ». Renvoie le nom affiché.
+#[cfg(desktop)]
+fn write_chosen_file(
+    _app: &AppHandle,
+    chosen: tauri_plugin_dialog::FilePath,
+    name: &str,
+    contents: &[u8],
+) -> CmdResult<String> {
+    let path = chosen.into_path().map_err(internal)?;
+    std::fs::write(&path, contents)
+        .map_err(|e| Refusal::Internal(format!("écriture impossible : {e}")))?;
+    Ok(path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| name.to_owned()))
+}
+
+/// Mobile : Android renvoie une adresse de document (`content://…`), pas un chemin ; le greffon
+/// « fs » de Tauri l'ouvre en écriture. Aucune commande « fs » n'est ouverte à la page.
+#[cfg(mobile)]
+fn write_chosen_file(
+    app: &AppHandle,
+    chosen: tauri_plugin_dialog::FilePath,
+    name: &str,
+    contents: &[u8],
+) -> CmdResult<String> {
+    use std::io::Write;
+    use tauri_plugin_fs::{FsExt, OpenOptions};
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    let mut file = app
+        .fs()
+        .open(chosen, options)
+        .map_err(|e| Refusal::Internal(format!("écriture impossible : {e}")))?;
+    file.write_all(contents)
+        .map_err(|e| Refusal::Internal(format!("écriture impossible : {e}")))?;
+    Ok(name.to_owned())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     if std::env::var_os("FORGE_SMOKE").is_some() {
@@ -433,8 +469,11 @@ pub fn run() {
             std::process::exit(2);
         });
     }
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
+    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    // Mobile : nécessaire pour écrire le fichier choisi (voir `write_chosen_file`).
+    #[cfg(mobile)]
+    let builder = builder.plugin(tauri_plugin_fs::init());
+    builder
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             let store = Arc::new(Store::open(&dir.join("forge.sqlite"))?);

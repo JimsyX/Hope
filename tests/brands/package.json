@@ -1,0 +1,16 @@
+{
+  "name": "@eco/brand-isolation-tests",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Tests d'isolation des données entre Forge, HOPE et BOREAL.",
+  "devDependencies": {
+    "@eco/boreal": "workspace:^",
+    "@eco/contracts": "workspace:^",
+    "@eco/control": "workspace:^",
+    "@eco/core": "workspace:^",
+    "@eco/forge": "workspace:^",
+    "@eco/hope": "workspace:^",
+    "@eco/sync": "workspace:^"
+  }
+}

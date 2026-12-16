@@ -4,7 +4,7 @@ import { GateRefusedError } from '@eco/core';
 import { useEffect, useState } from 'react';
 import { Badge, Card } from '../components/ui.tsx';
 import { MODE_LABELS, reloadIntelligence, type Intelligence } from '../intelligence.ts';
-import { isDesktop, loadDesktop } from '../platform.ts';
+import { isDesktop, isMobileApp, loadDesktop } from '../platform.ts';
 
 const explain = (e: unknown) => (e instanceof GateRefusedError ? 'Refusé : rien n’a été modifié.' : e instanceof Error ? e.message : String(e));
 const LEVELS: Record<string, string> = { public: 'publiques', internal: 'internes', confidential: 'confidentielles', secret: 'secrètes' };
@@ -99,7 +99,15 @@ export default function HubPanel({ intel }: { intel: Intelligence; projectId?: s
         )}
       </Card>
 
-      {isDesktop && <CloudProviders onChange={() => void reloadIntelligence().then(() => setRev((r) => r + 1))} />}
+      {isDesktop && !isMobileApp && <CloudProviders onChange={() => void reloadIntelligence().then(() => setRev((r) => r + 1))} />}
+      {isMobileApp && (
+        <Card title="IA distantes" icon="☁️">
+          <p className="muted">
+            Sur téléphone, Forge n’a pas encore de coffre-fort pour ranger une clé d’API : les IA distantes se configurent sur l’ordinateur.
+            Aucune clé n’est jamais enregistrée en clair.
+          </p>
+        </Card>
+      )}
 
       <Card title="Journal de l’IA" icon="🧾">
         <p className="muted">Ce que Forge retient de chaque demande : qui, quel modèle, où, combien de temps. Jamais le contenu.</p>

@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { ChatMessage, InventoryItem } from '../types';
 import { chatWithHope } from '../services/geminiService';
+import AvatarImage from './AvatarImage';
 
 interface Props {
   isOpen: boolean;
@@ -55,7 +56,7 @@ const ChatWithHope: React.FC<Props> = ({ isOpen, onClose, inventory }) => {
         <div className="bg-gradient-to-r from-pink-500 to-rose-500 p-4 flex justify-between items-center text-white">
           <div className="flex items-center gap-3">
              <div className="w-10 h-10 bg-white rounded-full flex items-center justify-center relative">
-                 <img src="https://api.dicebear.com/7.x/bottts/svg?seed=Hope&backgroundColor=ffdfbf" className="w-8 h-8 rounded-full" />
+                 <AvatarImage alt="Hope" className="w-8 h-8 rounded-full" />
                  <span className="absolute bottom-0 right-0 w-3 h-3 bg-green-400 border-2 border-white rounded-full"></span>
              </div>
              <div>

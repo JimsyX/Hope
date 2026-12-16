@@ -84,7 +84,7 @@ const HomeView: React.FC<Props> = ({ inventory, tasks, stats, userName, onLikeRe
 
           <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 relative overflow-hidden group">
               <div className="absolute right-0 top-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
-                   <i className="fas fa-sparkles text-5xl text-purple-500"></i>
+                   <i className="fas fa-wand-magic-sparkles text-5xl text-purple-500"></i>
               </div>
               <h3 className="text-slate-500 text-xs font-bold uppercase tracking-wider mb-1">Ménage</h3>
               <div className="flex items-end gap-1">

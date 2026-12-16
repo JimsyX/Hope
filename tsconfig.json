@@ -3,5 +3,5 @@
   "compilerOptions": {
     "types": ["node"]
   },
-  "include": ["core/src", "core/test", "packages/*/src", "packages/*/test", "intelligence/*/src", "intelligence/*/test", "studio/*/src", "studio/*/test", "runtime/host/src", "runtime/host/test", "sync/src", "sync/test", "apps/forge-web/src", "tests/e2e", "playwright.config.ts"]
+  "include": ["core/src", "core/test", "packages/*/src", "packages/*/test", "intelligence/*/src", "intelligence/*/test", "studio/*/src", "studio/*/test", "runtime/host/src", "runtime/host/test", "sync/src", "sync/test", "tests/brands", "apps/forge-web/src", "tests/e2e", "playwright.config.ts"]
 }

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { CleaningTask, UserGameStats, AvatarItem } from '../types';
+import AvatarImage from './AvatarImage';
 
 interface Props {
   tasks: CleaningTask[];
@@ -54,11 +55,7 @@ const CoachView: React.FC<Props> = ({ tasks, stats, avatarCatalog, onCompleteTas
         <div className="flex justify-between items-start mb-6">
           <div className="flex items-center gap-3">
             <div className="w-14 h-14 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-full flex items-center justify-center shadow-lg shadow-indigo-500/30 overflow-hidden border-2 border-white/50">
-               <img 
-                 src={`https://api.dicebear.com/7.x/avataaars/svg?seed=${stats.avatar.base}&clothing=${stats.avatar.clothing}&top=${stats.avatar.top}&accessories=${stats.avatar.accessories}`} 
-                 className="w-full h-full object-cover"
-                 alt="Avatar"
-               />
+               <AvatarImage avatar={stats.avatar} className="w-full h-full object-cover" />
             </div>
             <div>
               <h2 className="font-bold text-lg bg-white/50 px-2 rounded-lg backdrop-blur-sm inline-block">Niveau {stats.level}</h2>
@@ -142,7 +139,7 @@ const CoachView: React.FC<Props> = ({ tasks, stats, avatarCatalog, onCompleteTas
            
            {/* Event Banner */}
            <div className="bg-gradient-to-r from-indigo-900 to-purple-800 rounded-2xl p-4 text-white shadow-xl relative overflow-hidden group cursor-pointer">
-              <div className="absolute right-0 top-0 h-full w-1/2 bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] opacity-30"></div>
+              <div className="absolute right-0 top-0 h-full w-1/2 bg-stardust opacity-30"></div>
               <div className="relative z-10">
                   <div className="flex items-center gap-2 mb-1">
                       <span className="bg-yellow-400 text-yellow-900 text-[10px] font-bold px-1.5 py-0.5 rounded">EVENT</span>

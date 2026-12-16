@@ -1,0 +1,59 @@
+/* Identité visuelle de Boreal : nuit polaire et aurores. Aucune police ni image externe. */
+:root {
+  --night: #0b1020;
+  --night-2: #121a33;
+  --ink: #e8ecff;
+  --muted: #9aa6cf;
+  --aurora-1: #3df5b0;
+  --aurora-2: #7c5cff;
+  --aurora-3: #2bc8ff;
+  --danger: #ff6b8b;
+  --radius: 16px;
+  color-scheme: dark;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Ubuntu, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--night); color: var(--ink); min-height: 100vh; }
+.shell { position: relative; min-height: 100vh; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); overflow-x: hidden; }
+.aurora {
+  position: fixed; inset: -20% -10% auto; height: 70vh; z-index: 0; pointer-events: none; filter: blur(60px); opacity: 0.55;
+  background:
+    radial-gradient(40% 60% at 20% 40%, var(--aurora-1), transparent 70%),
+    radial-gradient(35% 55% at 60% 30%, var(--aurora-2), transparent 70%),
+    radial-gradient(30% 50% at 85% 50%, var(--aurora-3), transparent 70%);
+  animation: drift 18s ease-in-out infinite alternate;
+}
+@keyframes drift { from { transform: translateX(-4%) skewY(-2deg); } to { transform: translateX(4%) skewY(2deg); } }
+@media (prefers-reduced-motion: reduce) { .aurora { animation: none; } }
+.top, main, .foot { position: relative; z-index: 1; max-width: 1080px; margin: 0 auto; padding: 0 1.25rem; }
+.top { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between; padding-top: 1.5rem; padding-bottom: 1rem; }
+.brand { display: flex; gap: 0.75rem; align-items: center; }
+.brand h1 { margin: 0; font-size: 1.6rem; letter-spacing: 0.04em; }
+.brand p { margin: 0; color: var(--muted); font-size: 0.85rem; }
+.logo { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; font-size: 1.4rem; background: linear-gradient(135deg, var(--aurora-2), var(--aurora-3)); color: white; }
+h2 { font-size: 1.1rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; }
+.btn { font: inherit; border: 1px solid rgba(255, 255, 255, 0.15); background: rgba(255, 255, 255, 0.06); color: var(--ink); padding: 0.6rem 1rem; border-radius: 999px; cursor: pointer; min-height: 44px; }
+.btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
+.btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.btn:focus-visible { outline: 2px solid var(--aurora-3); outline-offset: 2px; }
+.btn.primary { border: 0; background: linear-gradient(135deg, var(--aurora-1), var(--aurora-3)); color: #04121a; font-weight: 700; }
+.btn.ghost { background: transparent; }
+.btn.small { min-height: 32px; padding: 0.25rem 0.75rem; }
+.notice { display: flex; gap: 1rem; align-items: center; justify-content: space-between; padding: 0.75rem 1rem; border-radius: var(--radius); background: rgba(61, 245, 176, 0.12); border: 1px solid rgba(61, 245, 176, 0.35); margin: 0.5rem 0 1rem; }
+.notice.error { background: rgba(255, 107, 139, 0.12); border-color: rgba(255, 107, 139, 0.45); }
+.muted { color: var(--muted); }
+.empty { background: rgba(18, 26, 51, 0.75); border: 1px dashed rgba(255, 255, 255, 0.2); border-radius: var(--radius); padding: 1.25rem 1.5rem; }
+.empty .big { font-size: 1.15rem; margin-top: 0; }
+.empty li { margin: 0.35rem 0; color: var(--muted); }
+.empty strong { color: var(--ink); }
+.grid { list-style: none; padding: 0; margin: 0; display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.card { display: flex; flex-direction: column; background: rgba(18, 26, 51, 0.85); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: var(--radius); overflow: hidden; backdrop-filter: blur(8px); }
+.cover { height: 110px; display: grid; place-items: center; font-size: 3rem; font-weight: 800; color: rgba(255, 255, 255, 0.85); background: linear-gradient(135deg, var(--aurora-2), var(--aurora-3) 60%, var(--aurora-1)); }
+.body { padding: 1rem; display: flex; flex-direction: column; gap: 0.5rem; flex: 1; }
+.body h3 { margin: 0; font-size: 1.1rem; }
+.version { color: var(--muted); font-weight: 400; font-size: 0.85rem; }
+.summary { margin: 0; color: var(--muted); font-size: 0.9rem; flex: 1; }
+.tags { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0; }
+.tags span { font-size: 0.75rem; padding: 0.15rem 0.5rem; border-radius: 999px; background: rgba(124, 92, 255, 0.2); color: #cfc4ff; }
+.actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.foot { color: var(--muted); font-size: 0.8rem; padding-top: 2rem; padding-bottom: 2rem; }

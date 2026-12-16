@@ -13,7 +13,7 @@ const Navigation: React.FC<NavigationProps> = ({ currentView, setView, inventory
     { id: 'inventory', label: 'Frigo', icon: 'fa-list' },
     { id: 'add', label: 'Ajouter', icon: 'fa-plus' },
     { id: 'shopping', label: 'Liste', icon: 'fa-shopping-cart' },
-    { id: 'coach', label: 'Coach', icon: 'fa-sparkles' },
+    { id: 'coach', label: 'Coach', icon: 'fa-wand-magic-sparkles' },
     { id: 'settings', label: 'Compte', icon: 'fa-user-group' },
   ];
 

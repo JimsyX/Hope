@@ -94,7 +94,15 @@ Règle : **ne pas synchroniser automatiquement les secrets ou données sensibles
 - **Journal** : 50 dernières opérations (envoi, réception, annulation) avec des nombres, jamais le contenu. Un enregistrement annulé n'est pas noté comme « paquet créé ».
 - **Limites connues** : un paquet non chiffré se lit avec n'importe quel éditeur de texte ; la sécurité d'un paquet chiffré dépend du mot de passe choisi ; la détection des secrets repose sur des motifs connus (comme les contrôles d'Evolution).
 
-## 9. Chaîne d'approvisionnement
+## 9. Mobile et marques
+
+**En place (phase 11).**
+- **Isolation des marques** : voir [ARCHITECTURE](ARCHITECTURE.md) §5 ; vérifiée par des tests (même stockage pour Forge, HOPE et BOREAL ; permissions et paquets de synchronisation refusés d'une marque à l'autre).
+- **Android** : même backend Rust que l'ordinateur (Control, journal chaîné, approbations dans une fenêtre du système). Pas de coffre-fort sur mobile pour l'instant : enregistrer une clé est **refusé** (aucun repli en clair) ; les IA distantes se configurent sur l'ordinateur. Le greffon `fs` de Tauri n'est utilisé que par le backend pour écrire le fichier choisi par l'humain ; aucune de ses commandes n'est ouverte à la page (aucune capacité ne les liste). Trafic en clair interdit dans la version de publication (`usesCleartextTraffic=false`). L'APK de test est signé avec la clé de débogage : une version publiée demandera une clé de signature, jamais versionnée (`keystore.properties` est ignoré par Git).
+- **Hope et Boreal** : aucune ressource externe ; CSP stricte (`default-src 'self'`, aucun script en ligne, images `data:` seulement) ; la clé de l'IA de Hope reste côté serveur. Boreal n'accepte que des archives de jeux de Forge, vérifiées (format, version, type, taille) ; un résumé qui ressemble à un secret n'est pas enregistré.
+- **Limites connues** : la CSP de Hope et Boreal est posée par une balise `<meta>` (un hébergeur devra la reprendre en en-tête HTTP, avec `frame-ancestors`) ; l'IA de Hope n'est pas encore passée par l'Intelligence Hub (S7).
+
+## 10. Chaîne d'approvisionnement
 
 - Fichier de verrouillage versionné ; installations reproductibles.
 - Audit des dépendances à chaque intégration (npm, et cargo quand Rust arrivera).
@@ -102,14 +110,14 @@ Règle : **ne pas synchroniser automatiquement les secrets ou données sensibles
 - Ressources tierces (polices, icônes, scripts) intégrées localement plutôt que chargées depuis un CDN.
 - Desktop : politique de sécurité du contenu (CSP) stricte et permissions Tauri minimales (« capabilities »).
 
-## 10. Actions immédiates issues de l'audit
+## 11. Actions immédiates issues de l'audit
 
 | Réf. | Action | Priorité |
 |---|---|---|
-| S1 | Retirer la clé Gemini du bundle de Hope ; révoquer la clé si elle a été publiée | ✅ **Corrigée** : relais serveur ; historique Git vérifié (aucune clé versionnée). Révocation : à faire par le propriétaire de la clé |
+| S1 | Retirer la clé Gemini du bundle de Hope ; révoquer la clé si elle a été publiée | ✅ **Corrigée** : relais serveur ; historique Git vérifié (aucune clé versionnée). Révocation : la propriétaire de la clé indique l'avoir supprimée dans Google AI Studio (16/12/2026) |
 | S2 | Passer à Vitest 5 | ✅ **Corrigée** (Vitest 5.1.2, `pnpm audit` : 0 faille) |
 | S3 | Signer les paquets de modules et vérifier la signature avant installation | Avant tout téléchargement de module (phase 4) |
 | S4 | Mettre en place Forge Control avant toute IA capable d'agir | Phase 2 |
-| S5 | Intégrer localement les ressources CDN de Hope | Moyenne (lors de la migration de Hope) |
+| S5 | Intégrer localement les ressources CDN de Hope | ✅ **Corrigée** (phase 11) : Tailwind construit localement, police, icônes et avatars embarqués, plus d'import map vers esm.sh ; CSP stricte sur la version construite ; test Playwright : aucune requête externe |
 | S6 | Remplacer localStorage par IndexedDB / SQLite pour les projets | ✅ **Desktop** : SQLite (phase 5). Web : localStorage, quota limité ; Sync (phase 10) permet de déplacer un projet vers l'ordinateur, chiffré pendant le transport. IndexedDB sur le web : à faire |
 | S7 | Passer les modèles « preview » par le routeur et le registre de modèles | ✅ **Forge** : tout appel d'IA passe par le Hub ; un modèle « preview » est refusé par le routeur sauf autorisation explicite (`allowPreview`). Hope : à faire lors de sa migration vers le Hub |

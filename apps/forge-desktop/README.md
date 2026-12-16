@@ -1,7 +1,7 @@
-# Forge pour ordinateur (Tauri 2)
+# Forge pour ordinateur et Android (Tauri 2)
 
-La même interface que Forge web (`apps/forge-web`), dans une application pour Windows, macOS et Linux,
-avec un **backend Rust** qui garde ce qui doit être protégé.
+La même interface que Forge web (`apps/forge-web`), dans une application pour Windows, macOS, Linux et
+**Android**, avec un **backend Rust** qui garde ce qui doit être protégé.
 
 > **En clair** : sur ordinateur, vos données sont dans une base locale, vos clés API dans le coffre-fort
 > du système, et chaque action sensible vous est demandée dans une **fenêtre du système** : ni la page,
@@ -36,6 +36,30 @@ xvfb-run -a pnpm --filter @eco/forge-desktop smoke   # test de fumée (Linux san
 ```
 
 **Vérifier le Code Studio dans la vraie fenêtre** (Linux) : installer `webkit2gtk-driver` et `cargo install tauri-driver --locked`, lancer `tauri-driver`, puis piloter `src-tauri/target/debug/forge-desktop` en WebDriver (capacité `tauri:options.application`). Monaco, sa coloration, son analyse de syntaxe et les contrôles y ont été vérifiés (phase 7), ainsi que le graphe du Visual Studio et le glisser-déposer entre couches (phase 8), puis le Runtime (phase 9) : approbation dans la fenêtre native, moteur WebAssembly fonctionnel, aucune API réseau dans le moteur, boucle infinie arrêtée à 5 s, fenêtre toujours réactive. Phase 10 : un paquet chiffré créé dans le navigateur a été reçu dans la fenêtre (mot de passe, plan, approbation native, projet ajouté) ; un paquet chiffré a été créé et enregistré par la fenêtre « Enregistrer » du système, puis relu avec son mot de passe.
+
+## Android
+
+Le même projet produit l'application Android (`src-tauri/gen/android`, versionné). Différences avec
+l'ordinateur, voulues et expliquées dans l'interface :
+
+- **pas de coffre-fort** pour l'instant (Keystore Android non relié) : enregistrer une clé est refusé,
+  les IA distantes se configurent sur l'ordinateur ;
+- pas de moteur d'IA local ;
+- éditeur de code CodeMirror (écran tactile) ;
+- « Enregistrer » ouvre le sélecteur de documents d'Android (le fichier est écrit par le backend).
+
+```bash
+export ANDROID_HOME=/chemin/vers/android-sdk NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358
+rustup target add aarch64-linux-android x86_64-linux-android
+pnpm --filter @eco/forge-desktop tauri android build --debug --apk --target aarch64   # APK de test (téléphone)
+pnpm --filter @eco/forge-desktop tauri android dev                                    # appareil branché en USB
+```
+
+L'APK de test est signé avec la clé de débogage : on peut l'installer sur son téléphone (« sources
+inconnues » autorisées). Une version publiée sur le Play Store demandera une **clé de signature**, à
+garder hors du dépôt (`keystore.properties` est ignoré par Git).
+
+**iOS** : `tauri ios init` puis `tauri ios build` sur un **Mac avec Xcode** (impossible sous Linux).
 
 **Prérequis** : Rust stable, et sous Linux `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev libdbus-1-dev`.
 

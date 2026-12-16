@@ -73,7 +73,7 @@ forge/                         (racine du monorepo)
 ├─ apps/                       Coquilles : assemblent les systèmes, aucune logique métier
 │  ├─ forge-web/               ← apps/forge actuel (renommé)
 │  ├─ forge-desktop/           Tauri 2 : réutilise forge-web + src-tauri/ (Rust) ✅
-│  └─ forge-mobile/            Tauri 2 mobile (phase tardive)
+│  └─ (mobile)                 ✅ Android : même projet que forge-desktop (src-tauri/gen/android) ; iOS préparé, à construire sur un Mac
 ├─ core/                       @eco/core : noyau, événements, registre de modules, configuration
 ├─ packages/                   Briques partagées
 │  ├─ contracts/               Types + schémas Zod de tous les contrats (manifestes, Blueprint, permissions…)
@@ -95,12 +95,13 @@ forge/                         (racine du monorepo)
 │  └─ crates/forge-runtime/    Exécution isolée côté Rust (desktop) — reportée (voir §4.5)
 ├─ sync/                       ✅ Sync (@eco/sync : paquets, horloges de version, plan, conflits, fusion d'historiques, sauvegarde)
 ├─ brands/
-│  ├─ hope/                    Identité, configuration, permissions, applications HOPE (← apps/hope)
-│  └─ boreal/                  Identité, configuration, permissions, applications BOREAL
+│  ├─ hope/                    ✅ HOPE : apps/hope-home (données dans l'espace eco:hope, aucune ressource externe)
+│  └─ boreal/                  ✅ BOREAL : apps/boreal-home (ludothèque des jeux créés avec Forge)
 ├─ projects/
 │  └─ templates/               Modèles de projets (les projets des utilisateurs vivent HORS du dépôt)
 ├─ tests/
-│  ├─ e2e/                     Playwright
+│  ├─ e2e/                     Playwright (Forge, Hope, Boreal)
+│  ├─ brands/                  ✅ Tests d'isolation des marques (données, permissions, synchronisation)
 │  └─ compat/                  Tests de compatibilité entre versions de modules
 └─ docs/
 ```
@@ -378,6 +379,14 @@ flowchart LR
 | Identité visuelle | `packages/ui` fournit des composants neutres ; chaque marque fournit ses jetons de design (`brands/*/theme`). |
 | Projets | Un projet appartient à une marque ; il peut **réutiliser un module**, jamais dépendre d'un autre projet. |
 
+**En place (phase 11).**
+- **Données** : chaque application crée son noyau avec sa marque (`createKernel({ app: 'hope' })`) ; tout ce qu'elle enregistre est préfixé `eco:<marque>:`, et le noyau ne peut ni lister ni toucher une clé hors de ce préfixe (une clé « déguisée » reste dans l'espace de la marque). Forge, HOPE et BOREAL peuvent donc partager le même stockage (même navigateur, même application) sans se voir.
+- **Permissions** : Forge Control est instancié par marque et refuse toute portée d'une autre marque ; les secrets (`secret://marque/…`) sont refusés par le backend d'une autre marque.
+- **Synchronisation** : un paquet porte sa marque ; une autre marque le refuse.
+- **Passage entre marques** : seulement par un fichier donné par l'utilisateur (un jeu de Forge entre dans Boreal par son archive) ; aucune marque ne lit les données d'une autre.
+- **Identité visuelle** : chaque application a la sienne (Hope : vert et blanc, Plus Jakarta Sans ; Boreal : nuit polaire et aurores) ; `packages/ui` (système de design commun) n'existe pas encore.
+- **Vérifié par** `tests/brands/isolation.test.ts` (même stockage pour les trois marques) et `tests/e2e/brands.spec.ts` (navigateur réel).
+
 ## 6. Adaptateurs de plateforme
 
 Chaque capacité est un contrat avec une implémentation par plateforme, enregistrée au démarrage :
@@ -392,6 +401,8 @@ Chaque capacité est un contrat avec une implémentation par plateforme, enregis
 | `LocalAI` | `localhost` si installé et autorisé | Ollama / llama.cpp | petits modèles, plus tard |
 
 L'interface masque ou désactive ce qui n'est pas disponible, avec une explication. Elle ne fait jamais semblant.
+
+État (phase 11) : l'application Android est **le même programme** que celle de l'ordinateur (même interface, même backend Rust, même base SQLite, même Forge Control avec fenêtres d'approbation du système). Différences : pas encore de `SecretStore` (Keystore Android non relié : enregistrer une clé est refusé avec une explication, jamais de repli en clair), donc pas d'IA distante ; pas de moteur d'IA local ; l'éditeur de code est CodeMirror (écran tactile) ; « Enregistrer » passe par le sélecteur de documents d'Android (adresse `content://`, écrite par le greffon `fs` de Tauri). iOS : projet préparable par `tauri ios init`, qui exige un Mac avec Xcode.
 
 État (phase 5) : sur desktop, `Database` (SQLite, `rusqlite`), `SecretStore` (trousseau du système, `keyring`) et l'export de fichiers (« Enregistrer sous » du système) existent dans `apps/forge-desktop`. `GitHost` existe en TypeScript (`@eco/evolution/git`). Côté interface, `apps/forge-web/src/platform.ts` choisit l'implémentation.
 
@@ -418,6 +429,7 @@ Une fonctionnalité n'est **terminée** que si ses tests passent, sa documentati
 | `packages/core` (`@eco/core`) | ✅ `core/` (`@eco/core`). `ai.ts` et `resolver.ts` restent dans le cœur (contrat minimal, aucune dépendance) ; le Hub s'y branche comme fournisseur (`hubProvider`, phase 6) ; `hash.ts` partagé avec `packages/evolution` (phase 4) |
 | `packages/forge` (`@eco/forge`) | ✅ `packages/forge-domain` (questionnaire, catalogues, planificateurs) |
 | `apps/forge` | ✅ `apps/forge-web` |
-| `apps/hope` | ✅ `brands/hope/apps/hope-home` (faille S1 corrigée avant le déplacement) |
-| `apps/boreal` | ✅ `brands/boreal/` |
+| `apps/hope` | ✅ `brands/hope/apps/hope-home` (faille S1 corrigée avant le déplacement ; phase 11 : données dans l'espace HOPE du cerveau commun, ressources embarquées) |
+| `apps/boreal` | ✅ `brands/boreal/` ; phase 11 : `apps/boreal-home` (ludothèque) |
+| — | ✅ Android : `apps/forge-desktop/src-tauri/gen/android` (phase 11) |
 | `docs/ARCHITECTURE.md` (ancienne version : description de l'implémentation actuelle) | remplacée par ce document ; l'ancienne version reste dans l'historique Git (commit `2771e86`) |

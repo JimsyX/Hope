@@ -1,0 +1,53 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background-color: #f8fafc;
+}
+/* Hide scrollbar for clean horizontal scrolling */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Premium Backgrounds */
+.bg-theme-default {
+  background-color: #f8fafc;
+}
+.bg-theme-sunset {
+  background: linear-gradient(-45deg, #ee7752, #e73c7e, #23a6d5, #23d5ab);
+  background-size: 400% 400%;
+  animation: gradient-x 15s ease infinite;
+}
+.bg-theme-midnight {
+  background: radial-gradient(ellipse at bottom, #1b2735 0%, #090a0f 100%);
+  color: white; /* Force text to be readable */
+}
+.bg-theme-forest {
+  background: linear-gradient(to top, #96fbc4 0%, #f9f586 100%);
+}
+
+/* Chat Bubble Animation */
+.chat-enter {
+  animation: slideIn 0.3s ease-out forwards;
+}
+@keyframes slideIn {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Motif étoilé dessiné en CSS (remplace une image chargée depuis un site externe). */
+.bg-stardust {
+  background-image:
+    radial-gradient(1px 1px at 20% 30%, rgba(255, 255, 255, 0.9) 50%, transparent 51%),
+    radial-gradient(1px 1px at 70% 60%, rgba(255, 255, 255, 0.7) 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 40% 80%, rgba(255, 255, 255, 0.8) 50%, transparent 51%),
+    radial-gradient(1px 1px at 85% 15%, rgba(255, 255, 255, 0.6) 50%, transparent 51%);
+  background-size: 48px 48px, 64px 64px, 80px 80px, 56px 56px;
+}

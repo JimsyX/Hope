@@ -6,7 +6,7 @@ import type { SyncEngine, SyncSource } from '@eco/sync';
 import { localUserGate } from './control.ts';
 import { forgetProject } from './evolution.ts';
 import { forge } from './forge.ts';
-import { appStorage, isDesktop } from './platform.ts';
+import { appStorage, isDesktop, isMobileApp } from './platform.ts';
 
 /**
  * Forge Sync côté application : trois sources de données synchronisables (projets, historiques,
@@ -142,7 +142,7 @@ export function loadSync(): Promise<SyncEngine> {
       storage: namespaced(storage, 'eco:forge:sync'),
       sources: sources(storage),
       gate: localUserGate,
-      defaultDeviceName: isDesktop ? 'Ordinateur' : 'Navigateur',
+      defaultDeviceName: isMobileApp ? 'Téléphone' : isDesktop ? 'Ordinateur' : 'Navigateur',
     });
   }));
 }

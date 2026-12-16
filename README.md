@@ -53,11 +53,12 @@ intelligence/
   agents/                    @eco/ai-agents — agents Analyste et Architecte (les 4 autres sont déclarés)
 apps/
   forge-web/                 interface web de Forge (React + Vite)
-  forge-desktop/             Forge pour ordinateur (Tauri 2 + Rust : SQLite, coffre-fort, Control)
+  forge-desktop/             Forge pour ordinateur et Android (Tauri 2 + Rust : SQLite, coffre-fort, Control)
 brands/
-  hope/apps/hope-home/       application Hope (maison et bien-être)
-  boreal/                    à venir
-tests/e2e/                   tests de bout en bout (Playwright)
+  hope/apps/hope-home/       application Hope (maison et bien-être), données dans l'espace HOPE
+  boreal/apps/boreal-home/   application Boreal (ludothèque des jeux créés avec Forge)
+tests/e2e/                   tests de bout en bout (Playwright : Forge, Hope, Boreal)
+tests/brands/                tests d'isolation des marques
 docs/                        audit, architecture, feuille de route, décisions…
 ```
 

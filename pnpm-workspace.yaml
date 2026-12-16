@@ -5,6 +5,7 @@ packages:
   - studio/*
   - runtime/host
   - sync
+  - tests/brands
   - apps/*
   - brands/*/apps/*
 

@@ -9,6 +9,11 @@ import ShoppingListView from './components/ShoppingListView';
 import Navigation from './components/Navigation';
 import ChatWithHope from './components/ChatWithHope';
 import { generateCleaningTasks } from './services/geminiService';
+import AvatarImage from './components/AvatarImage';
+import { HopeStore } from './data/hopeStore';
+
+/** Données de Hope, dans l'espace de la marque HOPE (cerveau commun). */
+const store = new HopeStore();
 
 // Define Avatar Catalog
 const AVATAR_CATALOG: AvatarItem[] = [
@@ -28,16 +33,16 @@ const AVATAR_CATALOG: AvatarItem[] = [
 
     // Tops/Hats/Hair (Free)
     { id: 'top_short', type: 'top', name: 'Court', value: 'shortHairShortFlat', price: 0, icon: 'fa-user' },
-    { id: 'top_long', type: 'top', name: 'Long', value: 'longHairMiaWallace', price: 0, icon: 'fa-user-long-hair' },
+    { id: 'top_long', type: 'top', name: 'Long', value: 'longHairMiaWallace', price: 0, icon: 'fa-person-dress' },
     
     // Tops/Hats/Hair (Shop)
-    { id: 'top_beanie', type: 'top', name: 'Bonnet Hiver', value: 'winterHat1', price: 120, icon: 'fa-hat-winter' },
+    { id: 'top_beanie', type: 'top', name: 'Bonnet Hiver', value: 'winterHat1', price: 120, icon: 'fa-snowflake' },
     { id: 'top_cowboy', type: 'top', name: 'Chapeau Cowboy', value: 'hatCowboy', price: 250, icon: 'fa-hat-cowboy' },
-    { id: 'top_big_hair', type: 'top', name: 'Volume Max', value: 'longHairBigHair', price: 180, icon: 'fa-user-punk' },
+    { id: 'top_big_hair', type: 'top', name: 'Volume Max', value: 'longHairBigHair', price: 180, icon: 'fa-bolt' },
 
     // Accessories (Shop)
     { id: 'acc_glasses', type: 'accessories', name: 'Lunettes', value: 'prescription02', price: 80, icon: 'fa-glasses' },
-    { id: 'acc_shades', type: 'accessories', name: 'Lunettes Soleil', value: 'sunglasses', price: 150, icon: 'fa-sunglasses' },
+    { id: 'acc_shades', type: 'accessories', name: 'Lunettes Soleil', value: 'sunglasses', price: 150, icon: 'fa-sun' },
 ];
 
 const App: React.FC = () => {
@@ -71,10 +76,15 @@ const App: React.FC = () => {
     }
   });
 
-  // Load Data
+  // Chargement : rien n'est enregistré avant la fin du chargement (sinon l'état vide initial
+  // écraserait les données).
+  const [loaded, setLoaded] = useState(false);
   useEffect(() => {
-    const savedInv = localStorage.getItem('frigosmart_inventory');
-    if (savedInv) setInventory(JSON.parse(savedInv));
+    let cancelled = false;
+    void store.load().then(({ data, unreadable }) => {
+    if (cancelled) return;
+    if (unreadable.length) console.warn('Hope : anciennes données illisibles, laissées intactes :', unreadable.join(', '));
+    if (data.inventory) setInventory(data.inventory);
     else {
          // Default items
          setInventory([
@@ -83,12 +93,10 @@ const App: React.FC = () => {
          ]);
     }
 
-    const savedList = localStorage.getItem('frigosmart_shopping');
-    if (savedList) setShoppingList(JSON.parse(savedList));
+    if (data.shopping) setShoppingList(data.shopping);
 
-    const savedStats = localStorage.getItem('frigosmart_stats');
-    if (savedStats) {
-        const parsed = JSON.parse(savedStats);
+    if (data.stats) {
+        const parsed = data.stats;
         // Migration helper: ensure new avatar structure exists if loading old data
         if (!parsed.avatar.clothing) {
             parsed.avatar = { base: parsed.avatar.base, clothing: 'blazerAndShirt', top: 'shortHairShortFlat', accessories: 'none' };
@@ -97,9 +105,8 @@ const App: React.FC = () => {
         setGameStats(parsed);
     }
 
-    const savedTasks = localStorage.getItem('frigosmart_tasks');
-    if (savedTasks) {
-        const parsedTasks = JSON.parse(savedTasks);
+    if (data.tasks) {
+        const parsedTasks = data.tasks;
         if (parsedTasks.length > 0 && parsedTasks[0].date === new Date().toISOString().split('T')[0]) {
              setTasks(parsedTasks);
         } else {
@@ -108,13 +115,19 @@ const App: React.FC = () => {
     } else {
         refreshTasks();
     }
+    setLoaded(true);
+    }, (e: unknown) => {
+      // Stockage illisible : on n'enregistre rien, pour ne rien écraser.
+      console.error('Hope : chargement impossible', e);
+    });
+    return () => { cancelled = true; };
   }, []);
 
-  // Persistence
-  useEffect(() => localStorage.setItem('frigosmart_inventory', JSON.stringify(inventory)), [inventory]);
-  useEffect(() => localStorage.setItem('frigosmart_shopping', JSON.stringify(shoppingList)), [shoppingList]);
-  useEffect(() => localStorage.setItem('frigosmart_stats', JSON.stringify(gameStats)), [gameStats]);
-  useEffect(() => localStorage.setItem('frigosmart_tasks', JSON.stringify(tasks)), [tasks]);
+  // Enregistrement (après le chargement seulement)
+  useEffect(() => { if (loaded) void store.save('inventory', inventory); }, [loaded, inventory]);
+  useEffect(() => { if (loaded) void store.save('shopping', shoppingList); }, [loaded, shoppingList]);
+  useEffect(() => { if (loaded) void store.save('stats', gameStats); }, [loaded, gameStats]);
+  useEffect(() => { if (loaded) void store.save('tasks', tasks); }, [loaded, tasks]);
 
   // Actions
   const handleAddItem = (item: Omit<InventoryItem, 'id' | 'addedDate' | 'userId'>) => {
@@ -268,10 +281,6 @@ const App: React.FC = () => {
     return matchesLoc && matchesSearch;
   }).sort((a, b) => new Date(a.expiryDate).getTime() - new Date(b.expiryDate).getTime());
 
-  // Helper for avatar URL
-  const getAvatarUrl = () => {
-      return `https://api.dicebear.com/7.x/avataaars/svg?seed=${gameStats.avatar.base}&clothing=${gameStats.avatar.clothing}&top=${gameStats.avatar.top}&accessories=${gameStats.avatar.accessories}`;
-  }
 
   return (
     <div className={`min-h-screen font-sans pb-safe transition-colors duration-500 ${getThemeClass()} ${gameStats.activeTheme === 'midnight' ? 'text-white' : 'text-slate-900'}`}>
@@ -297,7 +306,7 @@ const App: React.FC = () => {
                 className="w-10 h-10 rounded-full bg-white/20 border border-white/30 flex items-center justify-center overflow-hidden"
                 onClick={() => setView('settings')}
             >
-                <img src={getAvatarUrl()} className="w-full h-full object-cover" />
+                <AvatarImage avatar={gameStats.avatar} className="w-full h-full object-cover" />
             </button>
         </div>
       </header>
@@ -403,7 +412,7 @@ const App: React.FC = () => {
                  <div className="bg-white/90 backdrop-blur-xl rounded-2xl border border-white/50 shadow-xl overflow-hidden text-slate-800">
                     <div className="bg-gradient-to-br from-indigo-500 to-purple-600 p-6 flex justify-center items-center relative">
                         <div className="w-32 h-32 rounded-full border-4 border-white shadow-lg overflow-hidden bg-white/20">
-                            <img src={getAvatarUrl()} className="w-full h-full" />
+                            <AvatarImage avatar={gameStats.avatar} className="w-full h-full" />
                         </div>
                         <div className="absolute top-4 right-4 bg-white/20 backdrop-blur-md px-3 py-1 rounded-full text-white text-xs font-bold border border-white/20">
                             <i className="fas fa-coins mr-1 text-yellow-300"></i> {gameStats.coins}
