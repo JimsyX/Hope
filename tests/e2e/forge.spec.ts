@@ -489,6 +489,127 @@ test('Runtime : tests exécutés hors de la page, avec approbation ; réseau abs
   expect(errors).toEqual([]);
 });
 
+/** Crée le paquet de synchronisation et renvoie son texte (téléchargement). */
+async function exportPackage(page: Page, password?: string): Promise<string> {
+  await page.goto('/#/synchronisation');
+  await expect(page.getByLabel('Contenu du paquet')).toBeVisible();
+  const protect = page.getByLabel(/Protéger le paquet/);
+  if (password) {
+    await protect.check();
+    await page.getByLabel('Mot de passe du paquet', { exact: true }).fill(password);
+    await page.getByLabel('Confirmer le mot de passe').fill(password);
+  } else await protect.uncheck();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Créer le paquet' }).click();
+  const file = await download;
+  await expect(page.getByRole('status').first()).toContainText('Paquet créé');
+  return readFileSync(await file.path(), 'utf8');
+}
+
+/** Ouvre un paquet reçu sur la page Synchronisation (sans l'appliquer). */
+async function openPackage(page: Page, text: string, password?: string) {
+  await page.goto('/#/synchronisation');
+  await page.getByLabel('Paquet de synchronisation').setInputFiles({ name: 'forge-sync.json', mimeType: 'application/json', buffer: Buffer.from(text) });
+  if (password) {
+    await page.getByLabel('Mot de passe du paquet reçu').fill(password);
+    await page.getByRole('button', { name: 'Ouvrir' }).click();
+  }
+  await expect(page.getByLabel('Plan de synchronisation')).toBeVisible({ timeout: 20_000 });
+}
+
+test('Synchronisation entre deux appareils : paquet chiffré, conflit tranché par l’humain, annulation, secrets jamais transmis', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const ctxA = await browser.newContext();
+  const ctxB = await browser.newContext();
+  const a = await ctxA.newPage();
+  const b = await ctxB.newPage();
+  const errorsA = watchErrors(a);
+  const errorsB = watchErrors(b);
+
+  // Appareil A : un projet, et un fichier dans le brouillon du Code Studio.
+  await createProject(a);
+  await openCode(a);
+  await writeFile(a, 'src/a.ts', 'export const a = 1;\n');
+  const PASSWORD = 'luciole des bois 2026';
+  const encrypted = await exportPackage(a, PASSWORD);
+  await expect(a.getByLabel('Contenu du paquet')).toContainText('Projet « Luciole »');
+  await expect(a.getByLabel('Contenu du paquet')).toContainText('Historique de « Luciole »');
+  await expect(a.getByLabel('Contenu du paquet')).toContainText('Brouillon du Code Studio de « Luciole »');
+  expect(encrypted).not.toContain('Luciole');
+  expect(encrypted).toContain('"encrypted":true');
+
+  // Appareil B : il reçoit tout, après le mot de passe et une approbation.
+  await b.goto('/#/synchronisation');
+  await b.getByLabel('Nom de cet appareil').fill('Portable');
+  await b.getByRole('button', { name: 'Renommer' }).click();
+  await openPackage(b, encrypted, PASSWORD);
+  const plan = b.getByLabel('Plan de synchronisation');
+  await expect(plan).toContainText('3 À recevoir');
+  await b.getByRole('button', { name: 'Appliquer la synchronisation' }).click();
+  await decide(b, 'Approuver', /Recevoir des données de « Navigateur »/);
+  await expect(b.getByRole('status').filter({ hasText: 'Synchronisation appliquée' })).toContainText('3 reçu(s)');
+  await b.goto('/#/projets');
+  await b.getByText('Luciole').first().click();
+  await openCode(b);
+  await b.locator('.file-list button', { hasText: 'a.ts' }).click();
+  await expect(b.locator('.monaco-editor .view-lines')).toContainText('export const a = 1;');
+
+  // Les deux appareils modifient le même brouillon : conflit, rien n'est écrasé sans choix.
+  await writeFile(b, 'src/b.ts', 'export const b = 2;\n');
+  await a.goto('/#/projets');
+  await a.getByText('Luciole').first().click();
+  await openCode(a);
+  await writeFile(a, 'src/c.ts', 'export const c = 3;\n');
+  const fromB = await exportPackage(b);
+  await openPackage(a, fromB);
+  const planA = a.getByLabel('Plan de synchronisation');
+  await expect(planA).toContainText('Conflits : choisissez');
+  await expect(planA).toContainText('Brouillon du Code Studio de « Luciole »');
+  await expect(a.getByRole('button', { name: 'Appliquer la synchronisation' })).toBeDisabled();
+  await planA.getByLabel('Prendre celle de « Portable »').check();
+  await a.getByRole('button', { name: 'Appliquer la synchronisation' }).click();
+  await decide(a, 'Approuver', /Recevoir des données de « Portable »/);
+  await expect(a.getByRole('status').filter({ hasText: 'Synchronisation appliquée' })).toContainText('1 conflit(s) résolu(s)');
+  await a.goto('/#/projets');
+  await a.getByText('Luciole').first().click();
+  await openCode(a);
+  await expect(a.locator('.file-list')).toContainText('b.ts');
+  await expect(a.locator('.file-list')).not.toContainText('c.ts');
+
+  // Annuler : la version d'avant (c.ts) revient.
+  await a.goto('/#/synchronisation');
+  await a.getByRole('button', { name: 'Annuler la dernière synchronisation' }).click();
+  await decide(a, 'Approuver', /Annuler la synchronisation reçue de « Portable »/);
+  await expect(a.getByRole('status').filter({ hasText: 'Synchronisation annulée' })).toContainText('1 élément(s) remis');
+  await expect(a.getByLabel('Journal de synchronisation')).toContainText('Synchronisation annulée');
+  await a.goto('/#/projets');
+  await a.getByText('Luciole').first().click();
+  await openCode(a);
+  await expect(a.locator('.file-list')).toContainText('c.ts');
+  await expect(a.locator('.file-list')).not.toContainText('b.ts');
+
+  // Un secret dans le brouillon : le brouillon reste sur l'appareil, le paquet ne contient pas la clé.
+  const KEY = `sk-proj-${'Z'.repeat(32)}`;
+  await writeFile(a, 'src/api.ts', `const cle = "${KEY}";\n`);
+  const withSecret = await exportPackage(a);
+  await expect(a.getByLabel('Exclus du paquet')).toContainText('ressemble à un secret');
+  expect(withSecret).not.toContain(KEY);
+  expect(withSecret).not.toContain('src/api.ts');
+
+  // Un mauvais mot de passe n'ouvre rien.
+  await b.goto('/#/synchronisation');
+  await b.getByLabel('Paquet de synchronisation').setInputFiles({ name: 'p.json', mimeType: 'application/json', buffer: Buffer.from(encrypted) });
+  await b.getByLabel('Mot de passe du paquet reçu').fill('pas le bon');
+  await b.getByRole('button', { name: 'Ouvrir' }).click();
+  await expect(b.getByRole('status').filter({ hasText: 'Mot de passe incorrect' })).toBeVisible();
+  await expect(b.getByLabel('Plan de synchronisation')).toHaveCount(0);
+
+  expect(errorsA).toEqual([]);
+  expect(errorsB).toEqual([]);
+  await ctxA.close();
+  await ctxB.close();
+});
+
 /** Ouvre l'onglet Visuel d'un projet et attend le graphe. */
 async function openVisual(page: Page) {
   await page.locator('.tabs a', { hasText: 'Visuel' }).first().click();

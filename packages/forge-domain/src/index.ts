@@ -20,6 +20,7 @@ export { FORGE_RULES, type Recommendation } from './rules.ts';
 export { createBlueprint, hasTag, hasTool, hasModule } from './blueprint.ts';
 export { toBlueprintV1, fromBlueprintV1, slugify, type IntakeRecord } from './blueprint-v1.ts';
 export { answerLabel, answerLabels } from './labels.ts';
+export { validateProject } from './project-check.ts';
 export { BUILTIN_RELEASES } from './releases/index.ts';
 export { FORGE_MODULE_SOURCES } from './modules/index.ts';
 export type { ForgeCoreAPI, ProjectPatch } from './modules/core.ts';

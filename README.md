@@ -46,6 +46,7 @@ studio/
   visual/                    @eco/visual-studio — Visual Studio : le Blueprint en graphe, modifiable, vérifié contre le code
 runtime/
   host/                      @eco/runtime — Runtime : exécution isolée (QuickJS/WebAssembly dans un worker), limites, journal
+sync/                        @eco/sync — Sync : paquets chiffrés entre appareils, conflits tranchés par l'humain, annulation
 intelligence/
   hub/                       @eco/ai-hub — Intelligence Hub : confidentialité, politique, routage (local d'abord)
   providers/                 @eco/ai-providers — moteurs : Ollama, llama.cpp, compatibles OpenAI

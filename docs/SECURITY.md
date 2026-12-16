@@ -81,7 +81,20 @@ Le code généré ou importé s'exécute **hors** du processus principal, avec d
 - **CSP du desktop** : `script-src 'self' 'wasm-unsafe-eval'`. Ce mot-clé permet de compiler du WebAssembly, **pas** `eval()` (toujours refusé, vérifié dans la vraie fenêtre). Sans lui, un moteur Chromium (WebView2 sous Windows) bloquerait le moteur ; un test Playwright sert le worker avec cette CSP pour le garantir (ADR-050).
 - **Limites connues** : pas de limite de CPU distincte du temps ; un moteur WebAssembly reste un logiciel (une faille de QuickJS serait contenue par le worker, puis par la page et la CSP) ; pas encore de processus natif ni de réseau sur liste autorisée.
 
-## 8. Chaîne d'approvisionnement
+## 8. Synchronisation
+
+Règle : **ne pas synchroniser automatiquement les secrets ou données sensibles ; ne jamais écraser silencieusement des modifications locales.** Voir [ARCHITECTURE](ARCHITECTURE.md) §4.6.
+
+**En place (phase 10).**
+- **Rien d'automatique** : la synchronisation se fait par paquet, créé et ouvert par l'humain. Aucun serveur, aucun envoi réseau.
+- **Jamais transmis** : réglages et journal de Forge Control, politique de l'IA, journaux d'exécution, clés et secrets (le coffre-fort reste sur l'appareil). Tout élément dont le contenu ressemble à un secret est exclu à l'envoi, et un paquet modifié à la main qui en contiendrait est **refusé** à la réception.
+- **Confidentiel** : exclu par défaut ; inclus seulement après une approbation `data.migrate` (Forge Control) ; sensibilité `secret` : jamais. Si la politique de l'IA est illisible, tout est traité comme confidentiel.
+- **Pas d'écrasement silencieux** : un élément modifié des deux côtés est un conflit, tranché par l'humain ; l'application est refusée si l'appareil a changé depuis le plan ; tout ce qui est remplacé est sauvegardé d'abord (annulation possible) ; chaque réception demande `data.migrate`.
+- **Paquet** : chiffré par défaut (AES-256-GCM, PBKDF2-SHA-256 600 000 itérations, sel et vecteur aléatoires) ; un mauvais mot de passe ne révèle rien. Chaque élément est vérifié (empreinte, marque, forme) avant d'être proposé ; un projet reçu est validé comme un projet créé dans Forge.
+- **Journal** : 50 dernières opérations (envoi, réception, annulation) avec des nombres, jamais le contenu. Un enregistrement annulé n'est pas noté comme « paquet créé ».
+- **Limites connues** : un paquet non chiffré se lit avec n'importe quel éditeur de texte ; la sécurité d'un paquet chiffré dépend du mot de passe choisi ; la détection des secrets repose sur des motifs connus (comme les contrôles d'Evolution).
+
+## 9. Chaîne d'approvisionnement
 
 - Fichier de verrouillage versionné ; installations reproductibles.
 - Audit des dépendances à chaque intégration (npm, et cargo quand Rust arrivera).
@@ -89,7 +102,7 @@ Le code généré ou importé s'exécute **hors** du processus principal, avec d
 - Ressources tierces (polices, icônes, scripts) intégrées localement plutôt que chargées depuis un CDN.
 - Desktop : politique de sécurité du contenu (CSP) stricte et permissions Tauri minimales (« capabilities »).
 
-## 9. Actions immédiates issues de l'audit
+## 10. Actions immédiates issues de l'audit
 
 | Réf. | Action | Priorité |
 |---|---|---|
@@ -98,5 +111,5 @@ Le code généré ou importé s'exécute **hors** du processus principal, avec d
 | S3 | Signer les paquets de modules et vérifier la signature avant installation | Avant tout téléchargement de module (phase 4) |
 | S4 | Mettre en place Forge Control avant toute IA capable d'agir | Phase 2 |
 | S5 | Intégrer localement les ressources CDN de Hope | Moyenne (lors de la migration de Hope) |
-| S6 | Remplacer localStorage par IndexedDB / SQLite pour les projets | ✅ **Desktop** : SQLite (phase 5). Web : localStorage, à revoir avec Forge Sync |
+| S6 | Remplacer localStorage par IndexedDB / SQLite pour les projets | ✅ **Desktop** : SQLite (phase 5). Web : localStorage, quota limité ; Sync (phase 10) permet de déplacer un projet vers l'ordinateur, chiffré pendant le transport. IndexedDB sur le web : à faire |
 | S7 | Passer les modèles « preview » par le routeur et le registre de modèles | ✅ **Forge** : tout appel d'IA passe par le Hub ; un modèle « preview » est refusé par le routeur sauf autorisation explicite (`allowPreview`). Hope : à faire lors de sa migration vers le Hub |

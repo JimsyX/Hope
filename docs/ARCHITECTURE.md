@@ -93,7 +93,7 @@ forge/                         (racine du monorepo)
 ├─ runtime/
 │  ├─ host/                    ✅ Runtime (@eco/runtime : moteur isolé QuickJS/WebAssembly dans un worker, limites, journal)
 │  └─ crates/forge-runtime/    Exécution isolée côté Rust (desktop) — reportée (voir §4.5)
-├─ sync/                       Moteur de synchronisation et de détection de conflits
+├─ sync/                       ✅ Sync (@eco/sync : paquets, horloges de version, plan, conflits, fusion d'historiques, sauvegarde)
 ├─ brands/
 │  ├─ hope/                    Identité, configuration, permissions, applications HOPE (← apps/hope)
 │  └─ boreal/                  Identité, configuration, permissions, applications BOREAL
@@ -285,18 +285,34 @@ interface RunHandle { id: string; logs: LogLine[]; tests: TestResult[]; stop(): 
 
 ### 4.6 Forge Sync
 
-Rôle : synchroniser projets, configurations, modules, versions, documents, ressources. **N'existe pas** ; prévu tard.
+Rôle : travailler sur plusieurs appareils sans jamais perdre une modification. **Existe** (phase 10) : `sync/` (`@eco/sync`), contrats dans `packages/contracts/src/sync.ts`.
 
 ```ts
-interface SyncEngine {
-  plan(): Promise<SyncPlan>;                    // ce qui partirait / arriverait, sans rien faire
-  apply(plan: SyncPlan): Promise<SyncReport>;   // jamais d'écrasement silencieux
+class SyncEngine {
+  preview(): Promise<ExportPreview>;                         // ce qui partirait, ce qui est exclu et pourquoi
+  exportPackage(o: { includeConfidential?; password?; save? }): Promise<{ text; filename; count; saved }>;
+  readPackage(text: string, password?: string): Promise<SyncPackage>;   // déchiffre, valide, vérifie ; ne modifie rien
+  plan(pkg: SyncPackage): Promise<SyncPlan>;                 // ce qui changerait, sans rien faire
+  apply(plan: SyncPlan, choices: Record<string, 'local' | 'remote'>): Promise<SyncReport>;
+  undoLast(): Promise<SyncReport>;                           // remet ce que la dernière synchronisation a remplacé
 }
-interface SyncItem { id: string; kind: 'project' | 'config' | 'module' | 'version' | 'document' | 'asset'; hash: string; clock: VersionVector; sensitivity: Sensitivity; }
-type Conflict = { item: SyncItem; local: Revision; remote: Revision; resolution?: 'keep-local' | 'keep-remote' | 'merge' };
+interface SyncItem { id: `${'project' | 'history' | 'draft'}:${string}`; kind; label; hash; clock: VersionClock; sensitivity: 'public' | 'internal' | 'confidential'; content; }
+interface SyncSource { kind; list(); validate(id, content); write(id, content); merge?(id, local, remote, stamp); }
 ```
 
-Les éléments de sensibilité `secret` ne sont **jamais** synchronisés, et les éléments `confidential` ne le sont que sur autorisation. Un conflit est toujours présenté à l'utilisateur.
+**Ce qui est en place.**
+- **Pas de serveur** : un appareil crée un **paquet** (fichier JSON), l'utilisateur le transporte (clé USB, dossier partagé, e-mail) et l'ouvre sur l'autre appareil. Un serveur pourra plus tard transporter les mêmes paquets sans changer le moteur (ADR-054).
+- **Ce qui voyage** (Forge) : les projets, leurs historiques d'Evolution et les brouillons du Code Studio, déclarés comme « sources » par l'application (`apps/forge-web/src/sync.ts`). Chaque source valide ce qu'elle reçoit avant toute écriture.
+- **Ce qui ne voyage jamais** : réglages et journal de Forge Control, politique de l'IA, journaux d'exécution, clés et secrets. Un élément dont le contenu ressemble à un secret est exclu (et refusé à la réception) ; un élément de sensibilité `secret` ne quitte jamais l'appareil ; un élément `confidential` n'est mis dans le paquet qu'avec l'accord de Forge Control.
+- **Horloges de version** : chaque appareil a un compteur par élément. Comparer deux horloges dit si l'une contient l'autre (rien à décider) ou si elles sont **concurrentes** (modifié des deux côtés : conflit).
+- **Plan** : pour chaque élément, `receive`, `merge`, `conflict`, `same`, `local-newer`, `local-only`, `deleted-here` ou `refused`, avec la raison. Rien n'est modifié avant « Appliquer ».
+- **Application** : refusée s'il reste un conflit sans choix, ou si quelque chose a changé sur l'appareil depuis le plan ; une approbation `data.migrate` ; puis **sauvegarde** de tout ce qui sera remplacé (3 dernières), écriture, mise à jour des horloges. « Garder la version de cet appareil » fait avancer son horloge : le choix repartira vers l'autre appareil.
+- **Historiques d'Evolution** : fusionnés sans perte (union des versions, chaque version vérifiée par son empreinte). Si la version stable a avancé des deux côtés, l'humain choisit laquelle reste stable ; l'autre est conservée sous une référence `backup/sync-…`.
+- **Annulation** : « Annuler la dernière synchronisation » remet ce qui a été remplacé (ce qui a été reçu en plus reste).
+- **Chiffrement** : AES-256-GCM, clé dérivée du mot de passe (PBKDF2-SHA-256, 600 000 itérations), 8 caractères au moins ; le mot de passe n'est enregistré nulle part.
+- **Contrôles à la réception** : format, marque, empreinte de chaque élément, paquet venant du même appareil refusé, taille bornée (5 000 éléments).
+- **Suppressions** : elles ne se propagent pas. Un élément supprimé ici n'est pas recréé (« supprimé ici ») ; s'il a été modifié entre-temps sur l'autre appareil, c'est un conflit que l'humain tranche.
+- **Interface** : page « Synchronisation » (cet appareil, envoyer, recevoir avec plan et choix, historique et annulation).
 
 ### 4.7 Forge Blueprint
 

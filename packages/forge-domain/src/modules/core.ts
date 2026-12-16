@@ -15,6 +15,7 @@ import {
 import { createBlueprint } from '../blueprint.ts';
 import { createCatalogs, type ForgeCatalogs } from '../catalog/index.ts';
 import { MANIFESTS } from '../manifests.ts';
+import { validateProject } from '../project-check.ts';
 import { FORGE_QUESTIONNAIRE } from '../questionnaire.ts';
 import { FORGE_RULES, type Recommendation } from '../rules.ts';
 import type { Blueprint, ForgeTool, Project } from '../types.ts';
@@ -40,6 +41,12 @@ export interface ForgeCoreAPI {
     remove(id: string): Promise<void>;
     history(id: string): readonly HistoryEntry[];
     rollback(id: string): Promise<Project>;
+    /**
+     * Reçoit la version d'un projet venue d'un autre appareil (Forge Sync), **après** que Sync a
+     * obtenu l'autorisation. Le projet est revérifié ; la version remplacée reste dans
+     * l'historique (retour arrière possible). Ne supprime jamais rien.
+     */
+    adopt(project: Project, options: { note: string }): Promise<Project>;
   };
 }
 
@@ -158,6 +165,23 @@ const definition: ModuleDefinition<ForgeCoreAPI> = {
       },
       history(id) {
         return updates.history(id);
+      },
+      async adopt(project, options) {
+        const invalid = validateProject(project);
+        if (invalid) throw new Error(`Projet refusé : ${invalid}`);
+        const incoming: Project = structuredClone(project);
+        const all = await projectsStore.load();
+        const current = all[incoming.id];
+        await projectsStore.set({ ...all, [incoming.id]: incoming });
+        if (current) {
+          await updates.track({ id: incoming.id, kind: 'project', name: incoming.name, version: current.version });
+          await updates.recordChange(incoming.id, incoming.version, { note: options.note, snapshot: current });
+          ctx.bus.emit('forge:project:updated', { id: incoming.id, from: current.version, to: incoming.version });
+        } else {
+          await updates.track({ id: incoming.id, kind: 'project', name: incoming.name, version: incoming.version });
+          ctx.bus.emit('forge:project:created', { id: incoming.id, name: incoming.name });
+        }
+        return incoming;
       },
       async rollback(id) {
         await updates.rollback(id);

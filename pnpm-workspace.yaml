@@ -4,6 +4,7 @@ packages:
   - intelligence/*
   - studio/*
   - runtime/host
+  - sync
   - apps/*
   - brands/*/apps/*
 

@@ -9,3 +9,4 @@ export * from './manifest.ts';
 export * from './control.ts';
 export * from './blueprint.ts';
 export * from './ai.ts';
+export * from './sync.ts';

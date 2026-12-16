@@ -92,6 +92,9 @@ importers:
       '@eco/runtime':
         specifier: workspace:^
         version: link:../../runtime/host
+      '@eco/sync':
+        specifier: workspace:^
+        version: link:../../sync
       '@eco/visual-studio':
         specifier: workspace:^
         version: link:../../studio/visual
@@ -323,6 +326,15 @@ importers:
       '@eco/core':
         specifier: workspace:^
         version: link:../../core
+
+  sync:
+    dependencies:
+      '@eco/contracts':
+        specifier: workspace:^
+        version: link:../packages/contracts
+      '@eco/core':
+        specifier: workspace:^
+        version: link:../core
 
 packages:
 

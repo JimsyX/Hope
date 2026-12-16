@@ -44,3 +44,12 @@ export function workspaceFor(project: Project): Promise<CodeWorkspace> {
   }
   return ws;
 }
+
+/**
+ * Oublie les instances chargées d'un projet (après une synchronisation reçue) : la prochaine
+ * ouverture relit l'historique et le brouillon depuis le stockage.
+ */
+export function forgetProject(projectId: string): void {
+  evolutions.delete(projectId);
+  workspaces.delete(projectId);
+}

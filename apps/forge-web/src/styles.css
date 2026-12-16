@@ -325,3 +325,10 @@ textarea.code { max-height: none; white-space: pre; }
 .run-tests { width: 100%; border-collapse: collapse; font-size: 0.88rem; margin-top: 0.4rem; }
 .run-tests td { padding: 0.25rem 0.4rem; border-bottom: 1px solid var(--border); vertical-align: top; }
 .run-tests .run-error { color: var(--danger); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; white-space: pre-wrap; }
+
+/* Synchronisation */
+.check { display: flex; align-items: flex-start; gap: 0.45rem; margin: 0.5rem 0; cursor: pointer; }
+.check input { width: auto; flex: none; margin-top: 0.2rem; accent-color: var(--accent); }
+.sync-section { margin: 0.6rem 0; }
+.sync-section summary { cursor: pointer; font-weight: 600; }
+.sync-section .row { margin-top: 0.3rem; }

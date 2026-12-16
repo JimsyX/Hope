@@ -34,16 +34,17 @@ export function appStorage(): StorageAdapter {
   return (storage ??= isDesktop ? desktopStorage() : defaultStorage());
 }
 
-/** Enregistre un texte comme fichier : téléchargement (web) ou « Enregistrer sous » du système (desktop). */
-export async function saveFile(filename: string, content: string, type = 'application/json'): Promise<void> {
-  if (isDesktop) {
-    await (await loadDesktop()).exportFile(filename, content);
-    return;
-  }
+/**
+ * Enregistre un texte comme fichier : téléchargement (web) ou « Enregistrer sous » du système (desktop).
+ * Renvoie `false` si l'humain a annulé la fenêtre « Enregistrer » (desktop).
+ */
+export async function saveFile(filename: string, content: string, type = 'application/json'): Promise<boolean> {
+  if (isDesktop) return (await (await loadDesktop()).exportFile(filename, content)) !== null;
   const url = URL.createObjectURL(new Blob([content], { type }));
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return true;
 }

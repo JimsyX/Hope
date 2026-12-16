@@ -1,6 +1,6 @@
 import { MemoryStorage, type AIProvider } from '@eco/core';
 import { describe, expect, it, vi } from 'vitest';
-import { createForge, FORGE_MODULES as M, FORGE_QUESTIONNAIRE, FORGE_RULES, type Forge } from '../src/index.ts';
+import { createForge, FORGE_MODULES as M, FORGE_QUESTIONNAIRE, FORGE_RULES, validateProject, type Forge } from '../src/index.ts';
 
 const GAME = {
   type: 'game',
@@ -117,6 +117,24 @@ describe('Forge — du questionnaire au projet', () => {
     const back2 = await again.core().projects.rollback(p.id);
     expect(back2.version).toBe('0.1.0');
     expect(back2.content).toEqual({});
+  });
+
+  it('reçoit un projet d’un autre appareil (Sync) : vérifié, et l’ancienne version reste restaurable', async () => {
+    const a = (await started()).core();
+    const b = (await started()).core();
+    const p = await a.projects.create('Luciole', a.blueprint(GAME));
+    expect(validateProject(p)).toBeNull();
+    expect(await b.projects.adopt(p, { note: 'reçu' })).toEqual(p);
+    const changed = await a.projects.update(p.id, { name: 'Luciole 2' });
+    await b.projects.adopt(changed, { note: 'Synchronisation' });
+    expect((await b.projects.get(p.id))?.name).toBe('Luciole 2');
+    expect((await b.projects.rollback(p.id)).name).toBe('Luciole');
+    // Données extérieures : rien n'est accepté sans vérification.
+    expect(validateProject({ ...p, id: '../x' })).toMatch(/identifiant/);
+    expect(validateProject({ ...p, version: 'abc' })).toMatch(/version/);
+    expect(validateProject({ ...p, blueprint: { ...p.blueprint, projectType: 'inconnu' } })).toMatch(/type de projet/);
+    expect(validateProject(p, 'prj_autre')).toMatch(/différent/);
+    await expect(b.projects.adopt({ ...p, name: '' }, { note: 'x' })).rejects.toThrow(/Projet refusé/);
   });
 
   it('génère un squelette portable et un audit de sécurité', async () => {

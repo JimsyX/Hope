@@ -144,4 +144,4 @@ Ces chiffres seront **mesurés** avant toute optimisation (règle §13).
 | Deux copies de Vite, erreur de typage dans Hope | ✅ Disparue avec pnpm (une seule version) |
 | Dépendance non déclarée (`@types/node` à la racine) | ✅ Déclarée (détectée par pnpm) |
 | `index.html` de Hope ne charge pas `index.tsx` | ⏸️ Inchangé (dépend d'AI Studio) : à traiter lors de la migration de Hope |
-| S3 à S7 | ⏸️ Planifiés dans [SECURITY](SECURITY.md) §9 |
+| S3 à S7 | ⏸️ Planifiés dans [SECURITY](SECURITY.md) §10 |

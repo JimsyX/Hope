@@ -14,6 +14,7 @@ const Updates = lazy(() => import('./views/Updates.tsx'));
 const Docs = lazy(() => import('./views/Docs.tsx'));
 const Assistant = lazy(() => import('./views/Assistant.tsx'));
 const ControlView = lazy(() => import('./views/Control.tsx'));
+const SyncView = lazy(() => import('./views/Sync.tsx'));
 
 const NAV: { route: Route; label: string; icon: string }[] = [
   { route: { name: 'atelier' }, label: 'Atelier', icon: '🔥' },
@@ -21,6 +22,7 @@ const NAV: { route: Route; label: string; icon: string }[] = [
   { route: { name: 'projets' }, label: 'Projets', icon: '🗂️' },
   { route: { name: 'assistant' }, label: 'Forge AI', icon: '🧠' },
   { route: { name: 'mises-a-jour' }, label: 'Mises à jour', icon: '🔄' },
+  { route: { name: 'synchronisation' }, label: 'Synchronisation', icon: '📲' },
   { route: { name: 'controle' }, label: 'Contrôle', icon: '🛡️' },
   { route: { name: 'documentation' }, label: 'Documentation', icon: '📖' },
 ];
@@ -86,6 +88,7 @@ export default function App() {
             {route.name === 'documentation' && <Docs page={route.page} />}
             {route.name === 'assistant' && <Assistant />}
             {route.name === 'controle' && <ControlView />}
+            {route.name === 'synchronisation' && <SyncView />}
           </Suspense>
         )}
       </main>

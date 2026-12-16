@@ -30,6 +30,7 @@
     "@eco/evolution": "workspace:^",
     "@eco/forge": "workspace:^",
     "@eco/runtime": "workspace:^",
+    "@eco/sync": "workspace:^",
     "@eco/visual-studio": "workspace:^",
     "@tauri-apps/api": "^2.13.0",
     "@xyflow/react": "13.1.0",
