@@ -38,16 +38,20 @@ function hasCardNumber(text: string): boolean {
  * Sensibilité d'une demande : le maximum de tout ce qu'elle contient.
  * - un secret (clé API, mot de passe…) → « secret » : rien ne part ;
  * - une donnée personnelle (e-mail, téléphone, IBAN, carte, n° de sécurité sociale) → « confidential » ;
- * - sinon, la sensibilité déclarée de chaque morceau (défaut : `fallback`).
+ * - sinon, la sensibilité déclarée de chaque morceau, jamais en dessous de celle du projet
+ *   (`projectLevel`, réglée dans la politique de l'IA) : un morceau marqué « interne » d'un projet
+ *   confidentiel est confidentiel. Seules les consignes génériques, marquées « public », gardent
+ *   leur niveau. Un morceau sans niveau déclaré prend celui du projet.
  */
-export function classify(parts: readonly AIPart[], fallback: Sensitivity = 'internal'): Classification {
+export function classify(parts: readonly AIPart[], projectLevel: Sensitivity = 'internal'): Classification {
   let level: Sensitivity = 'public';
   const reasons = new Set<string>();
   for (const part of parts) {
     const where = part.label ? ` (${part.label})` : '';
-    const declared = part.sensitivity ?? fallback;
+    const declared = part.sensitivity === 'public' ? 'public' : maxSensitivity(part.sensitivity ?? projectLevel, projectLevel);
     level = maxSensitivity(level, declared);
     if (part.sensitivity && part.sensitivity !== 'public' && part.sensitivity !== 'internal') reasons.add(`donnée marquée « ${part.sensitivity} »${where}`);
+    else if (declared !== 'public' && declared !== 'internal') reasons.add(`données ${SENSITIVITY_LABELS[declared]} du projet${where}`);
     if (containsSecret(part.text)) {
       level = 'secret';
       reasons.add(`secret détecté${where}`);

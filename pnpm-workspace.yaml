@@ -6,6 +6,7 @@ packages:
   - runtime/host
   - sync
   - tests/brands
+  - tests/integration
   - apps/*
   - brands/*/apps/*
 

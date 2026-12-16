@@ -413,6 +413,7 @@ L'interface masque ou désactive ce qui n'est pas disponible, avec une explicati
 | Unitaires | Vitest | chaque paquet, chaque contrat | à chaque modification |
 | Contrats | Vitest + schémas Zod | toute implémentation d'un contrat passe la même suite (ex. tous les adaptateurs `Database`) | à chaque modification |
 | Rust | `cargo test` | runtime, secrets, permissions côté backend | à chaque modification Rust |
+| Intégration | Vitest (`tests/integration`, `tests/brands`) | les modules des différentes phases branchés ensemble comme dans l'application (questionnaire → Blueprint → studios → Evolution → Runtime ; deux appareils synchronisés ; agents et IA ; mises à jour), et l'isolation des marques | à chaque modification |
 | Compatibilité | Vitest (`tests/compat`) | module en version N+1 face aux dépendants et aux données en version N (migrations) | avant toute intégration (Evolution) |
 | De bout en bout | Playwright (`tests/e2e`) | parcours principaux de Forge Web ; Desktop vérifié via WebDriver Tauri (`tauri-driver`, à la main pour l'instant) | avant chaque fusion |
 | Sécurité | tests dédiés | refus de permission, contournement par un agent, fuite de secret dans les journaux | à chaque modification de Control, Hub ou Runtime |

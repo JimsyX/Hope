@@ -415,6 +415,48 @@ importers:
         specifier: workspace:^
         version: link:../../sync
 
+  tests/integration:
+    devDependencies:
+      '@eco/ai-agents':
+        specifier: workspace:^
+        version: link:../../intelligence/agents
+      '@eco/ai-hub':
+        specifier: workspace:^
+        version: link:../../intelligence/hub
+      '@eco/blueprint':
+        specifier: workspace:^
+        version: link:../../packages/blueprint
+      '@eco/code-studio':
+        specifier: workspace:^
+        version: link:../../studio/code
+      '@eco/contracts':
+        specifier: workspace:^
+        version: link:../../packages/contracts
+      '@eco/control':
+        specifier: workspace:^
+        version: link:../../packages/control
+      '@eco/core':
+        specifier: workspace:^
+        version: link:../../core
+      '@eco/evolution':
+        specifier: workspace:^
+        version: link:../../packages/evolution
+      '@eco/forge':
+        specifier: workspace:^
+        version: link:../../packages/forge-domain
+      '@eco/forge-app':
+        specifier: workspace:^
+        version: link:../../apps/forge-web
+      '@eco/runtime':
+        specifier: workspace:^
+        version: link:../../runtime/host
+      '@eco/sync':
+        specifier: workspace:^
+        version: link:../../sync
+      '@eco/visual-studio':
+        specifier: workspace:^
+        version: link:../../studio/visual
+
 packages:
 
   '@alloc/quick-lru@5.3.0':

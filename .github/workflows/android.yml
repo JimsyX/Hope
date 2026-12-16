@@ -1,0 +1,125 @@
+# Construit l'application Android de Forge (APK à installer sur un téléphone).
+#
+# Se lance tout seul à chaque envoi sur la branche principale ou sur une branche « claude/… »
+# (sauf si seule la documentation change), et à la main depuis l'onglet « Actions »
+# (bouton « Run workflow », disponible une fois ce fichier présent sur la branche principale).
+# Résultat : onglet « Actions » → la construction → « Artifacts » → forge-android.
+#
+# Signature : avec les secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD et
+# ANDROID_KEY_ALIAS (Settings → Secrets and variables → Actions), l'APK est signé avec ta clé
+# permanente et chaque nouvelle version remplace la précédente. Sans eux, une clé temporaire
+# est créée : l'APK s'installe, mais il faut désinstaller l'ancienne version avant chaque mise à jour.
+# Voir apps/forge-desktop/README.md (« Android »).
+name: Android
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths-ignore: ['docs/**', '**/*.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    name: APK Android (téléphones ARM 64 et 32 bits)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # Mêmes versions que celles vérifiées en local (docs/DECISIONS.md, ADR-065).
+      NDK_VERSION: 28.2.13676358
+      BUILD_TOOLS_VERSION: 36.0.0
+      PLATFORM: android-37.0
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # Gradle 9 et le greffon Android 9 demandent Java 17 ou plus.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/forge-desktop/src-tauri
+          key: android
+
+      - name: Outils Android (NDK, build-tools, plateforme)
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$sdkmanager" --licenses > /dev/null
+          "$sdkmanager" --install "ndk;$NDK_VERSION" "build-tools;$BUILD_TOOLS_VERSION" "platforms;$PLATFORM" > /dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "ANDROID_BUILD_TOOLS=$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION" >> "$GITHUB_ENV"
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Construction (interface web + Rust + Gradle)
+        working-directory: apps/forge-desktop
+        run: pnpm tauri android build --apk --target aarch64 --target armv7 --ci
+
+      - name: Signature
+        id: sign
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          bash apps/forge-desktop/scripts/sign-android.sh \
+            apps/forge-desktop/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk \
+            dist/forge-android.apk
+          cd dist && sha256sum forge-android.apk > forge-android.apk.sha256
+
+      - name: Vérification du contenu de l'APK
+        run: |
+          badging="$("$ANDROID_BUILD_TOOLS/aapt2" dump badging dist/forge-android.apk)"
+          echo "$badging" | grep -E "^package: name='app.ecosysteme.forge'"
+          echo "$badging" | grep -E "^native-code: 'arm64-v8a' 'armeabi-v7a'"
+          perms="$(echo "$badging" | grep -E '^uses-permission:' || true)"
+          echo "$perms"
+          # Une version « release » ne demande que l'accès à Internet (IA et mises à jour), plus la
+          # permission interne qu'AndroidX déclare au nom de l'application elle-même (aucun accès).
+          others="$(echo "$perms" | grep -v -e "name='android.permission.INTERNET'" -e "name='app.ecosysteme.forge.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'" || true)"
+          if [ -n "$others" ]; then echo "Permissions inattendues :"; echo "$others"; exit 1; fi
+
+      - name: Résumé
+        env:
+          MODE: ${{ steps.sign.outputs.mode }}
+        run: |
+          {
+            echo "## Forge pour Android"
+            echo
+            echo "- Fichier : **forge-android.apk** ($(du -h dist/forge-android.apk | cut -f1)), dans « Artifacts » en bas de cette page."
+            echo "- Empreinte SHA-256 : \`$(cut -d' ' -f1 dist/forge-android.apk.sha256)\`"
+            echo "- Téléphones : processeurs ARM 64 bits et 32 bits, Android 7 ou plus récent."
+            if [ "$MODE" = "permanente" ]; then
+              echo "- Signature : clé permanente. Cette version peut remplacer la précédente."
+            else
+              echo "- Signature : clé **temporaire** (aucun secret de signature configuré)."
+              echo "  Pour installer cette version, désinstalle d'abord l'ancienne Forge du téléphone."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forge-android
+          path: |
+            dist/forge-android.apk
+            dist/forge-android.apk.sha256
+          retention-days: 30
+          if-no-files-found: error

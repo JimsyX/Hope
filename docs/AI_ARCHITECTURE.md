@@ -98,7 +98,7 @@ interface RoutingDecision {
 ## 5. Algorithme de routage
 
 1. **Niveau déterministe** : règles → base de connaissances → calcul. Si l'un d'eux répond avec assez de confiance, aucun modèle n'est appelé.
-2. **Classification** : la sensibilité de la demande est le **maximum** des sensibilités de tout ce qu'elle contient (fichiers, Blueprint, texte saisi). Un secret détecté donne `secret`.
+2. **Classification** : la sensibilité de la demande est le **maximum** des sensibilités de tout ce qu'elle contient (fichiers, Blueprint, texte saisi). Un secret détecté donne `secret`. La sensibilité du projet (politique de l'IA) est un **minimum** pour toute donnée du projet : un morceau marqué « interne » d'un projet confidentiel est confidentiel ; seules les consignes génériques, marquées « public », gardent leur niveau (ADR-073).
 3. **Filtres durs** (élimination, jamais compensée par un score) :
    - `secret` → **aucun moteur** : le contenu est retiré ou la tâche refusée.
    - `confidential` → moteurs **locaux** uniquement, sauf `ApprovalGrant` explicite pour `ai.cloud.sensitive`.

@@ -17,7 +17,7 @@ Prérequis : Node.js 22.12 ou plus et pnpm 10 (`corepack enable` l'active automa
 ```bash
 pnpm install
 pnpm dev:forge     # Forge sur http://localhost:3001
-pnpm test          # tests du cerveau, de Forge et de Hope
+pnpm test          # tous les tests : chaque paquet, l'intégration entre phases, les marques
 pnpm test:e2e      # parcours complet de Forge dans un navigateur (Playwright)
 pnpm typecheck
 pnpm build:forge   # version de production (apps/forge-web/dist)
@@ -59,6 +59,8 @@ brands/
   boreal/apps/boreal-home/   application Boreal (ludothèque des jeux créés avec Forge)
 tests/e2e/                   tests de bout en bout (Playwright : Forge, Hope, Boreal)
 tests/brands/                tests d'isolation des marques
+tests/integration/           tests entre phases (un « appareil » Forge complet, branché comme l'application)
+.github/workflows/           vérifications automatiques (ci.yml) et APK Android (android.yml)
 docs/                        audit, architecture, feuille de route, décisions…
 ```
 

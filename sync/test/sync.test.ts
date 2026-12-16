@@ -225,8 +225,12 @@ describe('Forge Sync : secrets et confidentialité', () => {
     const a = device('A');
     a.data.project.set('project:p1', { v: 1 });
     a.sensitivity.set('project:p1', 'confidential');
-    expect((await a.engine.exportPackage()).count).toBe(0);
+    const without = await a.engine.exportPackage();
+    expect(without.count).toBe(0);
     expect(a.requests).toEqual([]);
+    // Le paquet signale l'élément non envoyé sans le nommer (le nom aussi est confidentiel).
+    expect(without.text).not.toContain('project project:p1');
+    expect((JSON.parse(without.text) as SyncPackage).excluded).toEqual([{ id: 'project:p1', label: 'Un projet', reason: expect.stringMatching(/confidentiel/) }]);
     const withConsent = await a.engine.exportPackage({ includeConfidential: true });
     expect(withConsent.count).toBe(1);
     expect(a.requests[0]).toMatchObject({ kind: 'data.migrate', reason: expect.stringMatching(/confidentielles/) });

@@ -124,6 +124,8 @@ export class PasswordRequiredError extends Error {
 const JOURNAL_SIZE = 50;
 const BACKUPS = 3;
 const MAX_PACKAGE_CHARS = 64 * 1024 * 1024;
+/** Comment un élément non envoyé est décrit dans le paquet (jamais par son nom). */
+const UNNAMED: Record<SyncItemKind, string> = { project: 'Un projet', history: 'Un historique de versions', draft: 'Un brouillon du Code Studio' };
 export const hashContent = (content: unknown) => sha256(canonicalJson(content));
 const NEVER_SYNCED = 'Jamais synchronisés : réglages et journal de Forge Control, politique de l’IA, journaux d’exécution, clés et secrets.';
 export { NEVER_SYNCED };
@@ -264,7 +266,8 @@ export class SyncEngine {
         const item = local.get(c.id)!;
         return { id: item.id, kind: item.kind, label: item.label, hash: item.hash, clock: state.items[item.id]!.clock, sensitivity: c.sensitivity as SyncItem['sensitivity'], content: item.content };
       }),
-      excluded: excluded.map((e) => ({ id: e.id.slice(0, 100), label: e.label.slice(0, 200), reason: e.reason.slice(0, 300) })),
+      // Le paquet dit ce qui n'est pas envoyé, sans le nommer : le nom d'un projet confidentiel est lui-même confidentiel.
+      excluded: excluded.map((e) => ({ id: e.id.slice(0, 100), label: UNNAMED[local.get(e.id)?.kind ?? 'project'], reason: e.reason.slice(0, 300) })),
     };
     const plain = JSON.stringify(pkg);
     const text = options.password ? JSON.stringify(await encryptText(plain, options.password)) : plain;

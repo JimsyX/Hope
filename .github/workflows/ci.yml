@@ -1,10 +1,11 @@
-# Vérifications automatiques. Déclenchées seulement sur la branche principale, les demandes
-# de fusion et à la main (onglet « Actions ») : rien ne se lance sur les autres branches.
+# Vérifications automatiques. Déclenchées sur la branche principale, les branches de travail
+# de Claude (« claude/… »), les demandes de fusion et à la main (onglet « Actions ») :
+# rien ne se lance sur les autres branches.
 name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'claude/**']
   pull_request:
   workflow_dispatch:
 

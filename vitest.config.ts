@@ -10,6 +10,7 @@ export default defineConfig({
       'runtime/host/test/**/*.test.ts',
       'sync/test/**/*.test.ts',
       'tests/brands/**/*.test.ts',
+      'tests/integration/**/*.test.ts',
       'apps/*/test/**/*.test.ts',
       'brands/*/apps/*/test/**/*.test.ts',
     ],

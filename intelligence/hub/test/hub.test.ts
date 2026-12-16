@@ -97,6 +97,20 @@ describe('Classification de la sensibilité', () => {
     expect(classify([{ text: 'a', sensitivity: 'public' }, { text: 'b', sensitivity: 'confidential', label: 'Blueprint' }]).level).toBe('confidential');
   });
 
+  it('le niveau du projet est un minimum : une donnée « interne » d’un projet confidentiel est confidentielle', () => {
+    const parts = [
+      { text: 'Résume ce projet', sensitivity: 'public' as const, label: 'consigne' },
+      { text: '{"name":"Dossier"}', sensitivity: 'internal' as const, label: 'Blueprint du projet' },
+    ];
+    const c = classify(parts, 'confidential');
+    expect(c.level).toBe('confidential');
+    expect(c.reasons).toEqual(['données confidentielles du projet (Blueprint du projet)']);
+    // Seule une consigne générique (publique) reste publique.
+    expect(classify([parts[0]!], 'confidential').level).toBe('public');
+    // Un projet public ne baisse pas une donnée marquée interne.
+    expect(classify([parts[1]!], 'public').level).toBe('internal');
+  });
+
   it('une version ou une date ne sont pas des données personnelles', () => {
     expect(classify([{ text: 'Passer de 1.2.0 à 1.10.3 le 2026-12-15, 17 modules, 34 tests' }]).level).toBe('internal');
   });

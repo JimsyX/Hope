@@ -1,6 +1,7 @@
 import { namespaced } from '@eco/core';
 import type { Runtime } from '@eco/runtime';
 import { localUserGate } from '../control.ts';
+import { SPACES } from '../project-spaces.ts';
 import { appStorage } from '../platform.ts';
 
 /**
@@ -14,7 +15,7 @@ export function loadRuntime(): Promise<Runtime> {
       new Runtime({
         gate: localUserGate,
         backend: workerBackend(() => new Worker(new URL('./sandbox.worker.ts', import.meta.url), { type: 'module', name: 'forge-runtime' })),
-        journal: namespaced(appStorage(), 'eco:forge:runtime'),
+        journal: namespaced(appStorage(), SPACES.runtime),
       }),
   ));
 }

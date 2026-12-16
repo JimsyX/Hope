@@ -59,6 +59,39 @@ L'APK de test est signé avec la clé de débogage : on peut l'installer sur son
 inconnues » autorisées). Une version publiée sur le Play Store demandera une **clé de signature**, à
 garder hors du dépôt (`keystore.properties` est ignoré par Git).
 
+### APK construit par GitHub (sans rien installer)
+
+Le workflow `.github/workflows/android.yml` construit l'APK à chaque envoi sur `main` ou sur une
+branche `claude/…` (sauf si seule la documentation change), et à la main depuis l'onglet **Actions**
+une fois le fichier présent sur `main`. Il produit un APK pour téléphones ARM 64 et 32 bits
+(Android 7 ou plus), le signe (`scripts/sign-android.sh`), vérifie son contenu (identifiant,
+processeurs, permissions) et le dépose dans **Actions → la construction → Artifacts → forge-android**
+(gardé 30 jours, avec son empreinte SHA-256).
+
+**Signature.** Sans réglage, une clé **temporaire** est créée à chaque construction : l'APK
+s'installe, mais il faut désinstaller l'ancienne version avant d'installer la suivante. Pour que
+chaque version remplace la précédente, crée une fois ta clé permanente sur ton ordinateur :
+
+```bash
+keytool -genkeypair -keystore forge-release.jks -storetype PKCS12 -alias forge \
+  -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Forge"
+base64 -w0 forge-release.jks > forge-release.jks.base64      # sous macOS : base64 -i forge-release.jks
+```
+
+puis, dans GitHub : **Settings → Secrets and variables → Actions → New repository secret** :
+
+| Secret | Valeur |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | le contenu de `forge-release.jks.base64` |
+| `ANDROID_KEYSTORE_PASSWORD` | le mot de passe choisi pour le fichier |
+| `ANDROID_KEY_ALIAS` | `forge` |
+| `ANDROID_KEY_PASSWORD` | (facultatif) seulement s'il diffère du précédent |
+
+Garde `forge-release.jks` et son mot de passe en lieu sûr, **hors du dépôt** : sans eux, aucune mise
+à jour de l'application ne pourra plus remplacer celle installée (ni sur le Play Store). Les secrets
+ne sont jamais affichés dans les journaux de GitHub, et ne sont pas transmis aux constructions
+lancées depuis une copie (« fork ») du dépôt.
+
 **iOS** : `tauri ios init` puis `tauri ios build` sur un **Mac avec Xcode** (impossible sous Linux).
 
 **Prérequis** : Rust stable, et sous Linux `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev libdbus-1-dev`.
@@ -67,4 +100,4 @@ garder hors du dépôt (`keystore.properties` est ignoré par Git).
 
 - **Actions exécutées dans la page.** Les projets et les modules sont encore modifiés par le code de la page : le backend décide et journalise, mais il ne peut pas encore empêcher une page compromise de modifier ses propres données. Les actions exécutées par Rust (secrets, fichiers, puis exécution et IA locale) sont, elles, entièrement contrôlées. Ces opérations passeront côté Rust avec Forge Runtime.
 - **Identité de l'acteur.** L'acteur (« vous » ou un agent IA) est déclaré par la page. Une page compromise ne peut pas valider une demande, mais elle pourrait se présenter comme « vous » pour une action autorisée d'office (modifier un projet). Les agents IA tourneront côté Rust (phase 6), qui les identifiera lui-même.
-- **Plateformes.** Construction et test de fumée vérifiés sous Linux. Windows et macOS sont construits par la CI (`.github/workflows/ci.yml`). Les installateurs ne sont pas signés. Mobile : hors périmètre pour l'instant (P-04).
+- **Plateformes.** Construction et test de fumée vérifiés sous Linux. Windows et macOS sont construits par la CI (`.github/workflows/ci.yml`), Android par `.github/workflows/android.yml`. Les installateurs ne sont pas signés ; l'APK l'est (clé permanente si configurée, sinon temporaire).

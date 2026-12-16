@@ -5,6 +5,7 @@ import { namespaced, type AIProvider } from '@eco/core';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { localUserGate } from './control.ts';
 import { forge } from './forge.ts';
+import { SPACES } from './project-spaces.ts';
 import { appStorage, isDesktop, loadDesktop } from './platform.ts';
 
 /**
@@ -51,7 +52,7 @@ async function providers(): Promise<ProviderAdapter[]> {
 }
 
 async function build(): Promise<Intelligence> {
-  const policy = await PolicyStore.open(namespaced(appStorage(), 'eco:forge:ai'), localUserGate);
+  const policy = await PolicyStore.open(namespaced(appStorage(), SPACES.ai), localUserGate);
   const log: HubLogEntry[] = [];
   const state: Intelligence = { hub: undefined as unknown as Hub, policy, log };
   state.hub = new Hub({

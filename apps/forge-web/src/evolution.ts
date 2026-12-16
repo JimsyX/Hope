@@ -4,6 +4,7 @@ import { CodeWorkspace } from '@eco/code-studio';
 import { BLUEPRINT_FILE, blueprintChecks, Evolution, MemoryRepository } from '@eco/evolution';
 import { localUserGate } from './control.ts';
 import { appStorage } from './platform.ts';
+import { SPACES } from './project-spaces.ts';
 
 export const HUMAN_AUTHOR = 'humain:local';
 export const blueprintJson = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
@@ -18,7 +19,7 @@ export function evolutionFor(project: Project): Promise<Evolution> {
   if (!evo) {
     evo = (async () => {
       const e = new Evolution({
-        repo: new MemoryRepository(namespaced(appStorage(), `eco:forge:evolution:${project.id}`)),
+        repo: new MemoryRepository(namespaced(appStorage(), SPACES.evolution(project.id))),
         gate: localUserGate,
         target: project.id,
         label: `Blueprint de « ${project.name} »`,
@@ -38,7 +39,7 @@ const workspaces = new Map<string, Promise<CodeWorkspace>>();
 export function workspaceFor(project: Project): Promise<CodeWorkspace> {
   let ws = workspaces.get(project.id);
   if (!ws) {
-    ws = evolutionFor(project).then((evolution) => CodeWorkspace.open({ evolution, storage: namespaced(appStorage(), `eco:forge:code:${project.id}`) }));
+    ws = evolutionFor(project).then((evolution) => CodeWorkspace.open({ evolution, storage: namespaced(appStorage(), SPACES.code(project.id)) }));
     workspaces.set(project.id, ws);
     ws.catch(() => workspaces.delete(project.id));
   }
