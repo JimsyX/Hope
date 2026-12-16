@@ -56,6 +56,12 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          # Outils Gradle gardés d'une construction à l'autre : moins de téléchargements
+          # (Maven Central refuse parfois les demandes trop nombreuses : « 429 »).
+          cache: gradle
+          cache-dependency-path: |
+            apps/forge-desktop/src-tauri/gen/android/**/*.gradle*
+            apps/forge-desktop/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -84,7 +90,17 @@ jobs:
         working-directory: apps/forge-desktop
         env:
           VERSION_CODE: ${{ steps.version.outputs.code }}
-        run: pnpm tauri android build --apk --target aarch64 --target armv7 --ci --config "{\"bundle\":{\"android\":{\"versionCode\":$VERSION_CODE}}}"
+        # Jusqu'à 3 essais : un serveur de téléchargement surchargé ne doit pas faire échouer la
+        # construction (le code Rust déjà compilé est réutilisé, un nouvel essai est rapide).
+        run: |
+          for attempt in 1 2 3; do
+            if pnpm tauri android build --apk --target aarch64 --target armv7 --ci --config "{\"bundle\":{\"android\":{\"versionCode\":$VERSION_CODE}}}"; then
+              exit 0
+            fi
+            echo "::warning::Essai $attempt échoué ; nouvel essai dans 60 s."
+            sleep 60
+          done
+          exit 1
 
       - name: Signature
         id: sign
