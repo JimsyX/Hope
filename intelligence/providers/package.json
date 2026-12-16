@@ -1,0 +1,19 @@
+{
+  "name": "@eco/ai-providers",
+  "version": "0.1.0",
+  "description": "Moteurs de l'Intelligence Hub : Ollama et tout serveur compatible OpenAI (llama.cpp, fournisseurs distants via le backend).",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@eco/ai-hub": "workspace:^",
+    "@eco/contracts": "workspace:^",
+    "zod": "^4.6.7"
+  },
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "@eco/core": "workspace:^"
+  }
+}

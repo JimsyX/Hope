@@ -1,0 +1,48 @@
+{
+  "name": "@eco/forge-app",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit -p . && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/lang-css": "6.3.1",
+    "@codemirror/lang-html": "6.4.12",
+    "@codemirror/lang-javascript": "6.2.5",
+    "@codemirror/lang-json": "6.0.2",
+    "@codemirror/lang-markdown": "6.5.3",
+    "@codemirror/lang-rust": "6.0.2",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.3",
+    "@eco/ai-agents": "workspace:^",
+    "@eco/ai-hub": "workspace:^",
+    "@eco/ai-providers": "workspace:^",
+    "@eco/blueprint": "workspace:^",
+    "@eco/code-studio": "workspace:^",
+    "@eco/contracts": "workspace:^",
+    "@eco/control": "workspace:^",
+    "@eco/core": "workspace:^",
+    "@eco/evolution": "workspace:^",
+    "@eco/forge": "workspace:^",
+    "@eco/runtime": "workspace:^",
+    "@eco/sync": "workspace:^",
+    "@eco/visual-studio": "workspace:^",
+    "@tauri-apps/api": "^2.13.0",
+    "@xyflow/react": "13.1.0",
+    "monaco-editor": "0.58.0",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "typescript": "~5.8.2",
+    "vite": "^6.2.0"
+  }
+}

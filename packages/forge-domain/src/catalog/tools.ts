@@ -1,0 +1,37 @@
+import { FORGE_MODULES as M, type ForgeTool } from '../types.ts';
+
+/**
+ * Outils (studios) de Forge. Chaque outil est versionné et se met à jour indépendamment.
+ * maturity indique honnêtement où en est l'outil : « prévu » = conçu, pas encore construit.
+ */
+export const TOOLS: ForgeTool[] = [
+  { id: 'tool.questionnaire', name: 'Assistant de démarrage', icon: '🧭', version: '1.0.0', maturity: 'disponible', module: M.core, tags: ['all'], technologies: [], description: 'Questionnaire qui détermine outils et technologies.' },
+  { id: 'tool.blueprint', name: 'Plan de projet', icon: '📐', version: '1.0.0', maturity: 'disponible', module: M.builder, tags: ['all'], technologies: [], description: 'Plan de construction, architecture et squelette du projet.' },
+  { id: 'tool.data-studio', name: 'Studio de données', icon: '🗃️', version: '0.2.0', maturity: 'prototype', module: M.data, tags: ['app', 'game', 'data'], technologies: ['indexeddb', 'sqlite-wasm'], description: 'Définir ses données (fiches, champs, liens) sans code.' },
+  { id: 'tool.audio-studio', name: 'Studio audio', icon: '🎛️', version: '0.1.0', maturity: 'prévu', module: M.render, tags: ['audio', 'music'], technologies: ['web-audio', 'tone-js'], description: 'Séquenceur, instruments virtuels, effets et mixage.' },
+  { id: 'tool.recorder', name: 'Enregistreur', icon: '⏺️', version: '0.1.0', maturity: 'prévu', module: M.render, tags: ['audio', 'video', 'recording'], technologies: ['media-recorder', 'web-audio'], description: 'Enregistrer voix, instruments, caméra ou écran.' },
+  { id: 'tool.midi', name: 'Contrôleurs MIDI', icon: '🎹', version: '0.1.0', maturity: 'prévu', module: M.render, tags: ['audio', 'midi'], technologies: ['web-midi'], description: 'Jouer et enregistrer depuis un clavier MIDI.' },
+  { id: 'tool.video-editor', name: 'Studio vidéo', icon: '🎞️', version: '0.1.0', maturity: 'prévu', module: M.render, tags: ['video'], technologies: ['webcodecs', 'ffmpeg-wasm'], description: 'Montage sur ligne de temps, transitions, effets.' },
+  { id: 'tool.subtitles', name: 'Sous-titres', icon: '💬', version: '0.1.0', maturity: 'prévu', module: M.render, tags: ['video', 'subtitles'], technologies: ['webvtt'], description: 'Créer et synchroniser des sous-titres.' },
+  { id: 'tool.color', name: 'Étalonnage', icon: '🎨', version: '0.1.0', maturity: 'prévu', module: M.render, tags: ['video'], technologies: ['webgpu'], description: 'Corriger et styliser les couleurs.' },
+  { id: 'tool.modeler-3d', name: 'Atelier 3D', icon: '🧊', version: '0.1.0', maturity: 'prévu', module: M.render, tags: ['3d'], technologies: ['threejs', 'gltf'], description: 'Modélisation par formes, sculpture simple, matériaux.' },
+  { id: 'tool.scene-editor', name: 'Éditeur de scène', icon: '🏞️', version: '0.1.0', maturity: 'prévu', module: M.render, tags: ['3d', 'game'], technologies: ['threejs', 'gltf'], description: 'Placer objets, lumières et caméras.' },
+  { id: 'tool.print-3d', name: 'Export impression 3D', icon: '🖨️', version: '0.1.0', maturity: 'prévu', module: M.render, tags: ['3d', 'print'], technologies: ['stl'], description: 'Vérifier et exporter un modèle imprimable.' },
+  { id: 'tool.animator-2d', name: 'Animateur 2D', icon: '✏️', version: '0.1.0', maturity: 'prévu', module: M.render, tags: ['2d', 'animation'], technologies: ['pixijs', 'lottie'], description: 'Images clés, os, sprites et animations vectorielles.' },
+  { id: 'tool.game-logic', name: 'Logique visuelle', icon: '🧩', version: '0.1.0', maturity: 'prévu', module: M.builder, tags: ['game', 'interactive'], technologies: [], description: 'Règles du jeu en blocs « quand… alors… ».' },
+  { id: 'tool.physics', name: 'Physique', icon: '🪀', version: '0.1.0', maturity: 'prévu', module: M.render, tags: ['game', 'physics'], technologies: ['rapier'], description: 'Collisions, gravité, objets dynamiques.' },
+  { id: 'tool.engine-lab', name: 'Laboratoire moteur', icon: '⚙️', version: '0.1.0', maturity: 'prévu', module: M.render, tags: ['engine', 'render'], technologies: ['webgpu', 'webgl2', 'wasm'], description: 'Assembler un moteur graphique par graphe de rendu.' },
+  { id: 'tool.shader-graph', name: 'Graphe de shaders', icon: '🔮', version: '0.1.0', maturity: 'prévu', module: M.render, tags: ['engine', 'render', '3d'], technologies: ['wgsl'], description: 'Créer des effets visuels en reliant des nœuds.' },
+  { id: 'tool.xr', name: 'Réalité virtuelle', icon: '🥽', version: '0.1.0', maturity: 'prévu', module: M.render, tags: ['vr'], technologies: ['webxr'], description: 'Rendre un projet compatible casques VR/AR.' },
+  { id: 'tool.ui-builder', name: 'Constructeur d’interface', icon: '🧱', version: '0.1.0', maturity: 'prévu', module: M.builder, tags: ['app', 'web'], technologies: ['react', 'vite'], description: 'Écrans par glisser-déposer.' },
+  { id: 'tool.logic-flows', name: 'Flux logiques', icon: '🔀', version: '0.1.0', maturity: 'prévu', module: M.builder, tags: ['app'], technologies: [], description: 'Automatisations et comportements sans code.' },
+  { id: 'tool.site-builder', name: 'Constructeur de site', icon: '🧭', version: '0.1.0', maturity: 'prévu', module: M.builder, tags: ['web', 'website'], technologies: ['vite'], description: 'Pages, sections et thèmes.' },
+  { id: 'tool.accounts', name: 'Comptes utilisateurs', icon: '👤', version: '0.1.0', maturity: 'prévu', module: M.security, tags: ['auth'], technologies: ['webauthn', 'web-crypto'], description: 'Inscription et connexion sécurisées.' },
+  { id: 'tool.payments', name: 'Paiements', icon: '💳', version: '0.1.0', maturity: 'prévu', module: M.network, tags: ['payments'], technologies: ['stripe'], description: 'Vendre produits, abonnements ou contenus.' },
+  { id: 'tool.realtime', name: 'Temps réel & multijoueur', icon: '🔌', version: '0.1.0', maturity: 'prévu', module: M.network, tags: ['realtime', 'network'], technologies: ['websocket', 'webrtc'], description: 'Synchroniser joueurs ou utilisateurs en direct.' },
+  { id: 'tool.notifications', name: 'Notifications', icon: '🔔', version: '0.1.0', maturity: 'prévu', module: M.network, tags: ['notifications'], technologies: ['web-push'], description: 'Prévenir les utilisateurs.' },
+  { id: 'tool.packager-mobile', name: 'Empaqueteur mobile', icon: '📦', version: '0.1.0', maturity: 'prévu', module: M.network, tags: ['mobile'], technologies: ['capacitor'], description: 'Générer les applications Android et iOS.' },
+  { id: 'tool.packager-desktop', name: 'Empaqueteur bureau', icon: '📦', version: '0.1.0', maturity: 'prévu', module: M.network, tags: ['desktop'], technologies: ['tauri'], description: 'Générer les installateurs Windows, macOS et Linux.' },
+  { id: 'tool.publisher', name: 'Publication', icon: '🚀', version: '0.2.0', maturity: 'prototype', module: M.network, tags: ['publish'], technologies: [], description: 'Préparer et suivre la publication.' },
+  { id: 'tool.podcast', name: 'Studio podcast', icon: '🎙️', version: '0.1.0', maturity: 'prévu', module: M.render, tags: ['podcast', 'audio'], technologies: ['web-audio', 'rss'], description: 'Montage voix, nettoyage du son, flux RSS.' },
+];

@@ -1,0 +1,144 @@
+import { invoke } from '@tauri-apps/api/core';
+import { GateRefusedError, type Gate, type GateRequest, type StorageAdapter } from '@eco/core';
+import type { Actor, AuditEntry, Decision, PermissionKind } from '@eco/contracts';
+import type { HttpResponse, HttpTransport } from '@eco/ai-providers';
+
+/** Entrée du journal tenu par le backend (il ajoute quelques événements : secrets, exports). */
+export type DesktopAuditEntry = Omit<AuditEntry, 'type'> & { type: string };
+
+/**
+ * Pont vers le backend Rust de Forge pour ordinateur (fichier chargé seulement sur desktop).
+ * Chaque appel passe par une commande Tauri explicitement autorisée (capabilities/main.json).
+ */
+
+interface BackendError {
+  code: 'denied' | 'rejected' | 'expired' | 'invalid' | 'internal';
+  message: string;
+}
+const isBackendError = (e: unknown): e is BackendError =>
+  typeof e === 'object' && e !== null && 'code' in e && 'message' in e;
+const errorText = (e: unknown) => (isBackendError(e) ? e.message : e instanceof Error ? e.message : String(e));
+
+async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(command, args);
+  } catch (e) {
+    throw new Error(errorText(e));
+  }
+}
+
+export const tauriStorage: StorageAdapter = {
+  get: (key) => call<string | null>('storage_get', { key }),
+  set: (key, value) => call<void>('storage_set', { key, value }),
+  delete: (key) => call<void>('storage_delete', { key }),
+  keys: (prefix = '') => call<string[]>('storage_keys', { prefix }),
+};
+
+const IMPORTED = '__desktop:navigateur-importe';
+let importing: Promise<void> | null = null;
+/**
+ * Une seule fois : reprend les données que l'interface avait rangées dans le navigateur
+ * intégré (versions précédentes). Rien n'est écrasé : une clé déjà en base est conservée.
+ */
+export function importBrowserData(): Promise<void> {
+  return (importing ??= (async () => {
+    if (await tauriStorage.get(IMPORTED)) return;
+    const ls = globalThis.localStorage;
+    let copied = 0;
+    for (let i = 0; ls && i < ls.length; i++) {
+      const key = ls.key(i);
+      if (!key?.startsWith('eco:')) continue;
+      const value = ls.getItem(key);
+      if (value === null || (await tauriStorage.get(key)) !== null) continue;
+      await tauriStorage.set(key, value);
+      copied++;
+    }
+    await tauriStorage.set(IMPORTED, JSON.stringify({ at: new Date().toISOString(), copied }));
+  })());
+}
+
+const LOCAL_USER: Actor = { kind: 'human', userId: 'local' };
+
+/** Porte d'autorisation : c'est le backend qui décide, et qui demande dans une fenêtre du système. */
+export function desktopGate(actor: Actor = LOCAL_USER): Gate {
+  return {
+    async authorize({ consumeLater, ...request }: GateRequest) {
+      try {
+        // Autorisation différée : le backend la consommera lui-même au moment d'agir.
+        if (consumeLater) return (await invoke<{ token: string }>('control_grant', { actor, request })).token;
+        await invoke('control_authorize', { actor, request });
+      } catch (e) {
+        if (isBackendError(e) && (e.code === 'denied' || e.code === 'rejected' || e.code === 'expired')) {
+          throw new GateRefusedError(e.message, request, e.code);
+        }
+        throw new Error(errorText(e));
+      }
+    },
+  };
+}
+
+export interface PolicyLine {
+  kind: PermissionKind;
+  decision: Decision;
+  locked: boolean;
+}
+export const controlPolicy = () => call<PolicyLine[]>('control_policy');
+export const setControlRule = (kind: PermissionKind, decision: Decision) => call<void>('control_set_rule', { kind, decision });
+export const controlAudit = (limit = 200) =>
+  call<{ entries: DesktopAuditEntry[]; integrity: { ok: boolean; count: number; brokenAt?: number; problem?: string } }>('control_audit', { limit });
+
+/** Le secret part dans le trousseau du système ; il ne revient jamais dans l'interface. */
+export const saveSecret = (reference: string, value: string, actor: Actor = LOCAL_USER) => call<void>('secret_set', { actor, reference, value });
+export const hasSecret = (reference: string) => call<boolean>('secret_exists', { reference });
+export const deleteSecret = (reference: string, actor: Actor = LOCAL_USER) => call<void>('secret_delete', { actor, reference });
+
+// ---------------------------------------------------------------- Intelligence Hub
+
+/**
+ * Moteur local (Ollama, llama.cpp) joint par le backend : adresse de cette machine et chemins
+ * fixés côté Rust. La page ne choisit ni l'adresse, ni d'autres chemins.
+ */
+export function desktopLocalTransport(engine: 'ollama' | 'llamacpp'): HttpTransport {
+  return ({ method, path, body }) => call<HttpResponse>('ai_local', { engine, method, path, body: body ?? null });
+}
+
+/**
+ * IA distante jointe par le backend : la clé reste dans le trousseau du système, et le backend
+ * revérifie la sensibilité du contenu (il demande votre accord si nécessaire).
+ */
+export function desktopCloudTransport(provider: string, actor: Actor = LOCAL_USER): HttpTransport {
+  return async ({ method, path, body, grant, sensitivity }) => {
+    if (method !== 'POST' || !path.endsWith('/chat/completions')) {
+      // Rien d'autre que la conversation ne part vers une IA distante (la liste des modèles est déclarée).
+      return { status: 404, text: JSON.stringify({ error: { message: 'non disponible pour une IA distante' } }) };
+    }
+    try {
+      return await invoke<HttpResponse>('ai_cloud_chat', { actor, request: { provider, body, grant: grant ?? null, sensitivity: sensitivity ?? null } });
+    } catch (e) {
+      if (isBackendError(e) && (e.code === 'denied' || e.code === 'rejected' || e.code === 'expired')) {
+        throw new GateRefusedError(e.message, { kind: 'ai.cloud.sensitive', target: provider, reason: e.message }, e.code);
+      }
+      throw new Error(errorText(e));
+    }
+  };
+}
+
+export interface CloudProviderConfig {
+  id: string;
+  label: string;
+  baseUrl: string;
+  chatPath?: string;
+  secretRef: string;
+  models: { name: string; quality: number; contextTokens: number; costPerMTokens?: { input: number; output: number } }[];
+}
+export const listCloudProviders = () => call<(CloudProviderConfig & { hasKey: boolean })[]>('ai_cloud_list');
+export const saveCloudProvider = (provider: CloudProviderConfig, actor: Actor = LOCAL_USER) => call<void>('ai_cloud_save', { actor, provider });
+export const removeCloudProvider = (id: string, actor: Actor = LOCAL_USER) => call<void>('ai_cloud_remove', { actor, id });
+
+/** « Enregistrer sous » du système. Renvoie le nom du fichier écrit, ou null si annulé. */
+export const exportFile = (name: string, contents: string) => call<string | null>('export_file', { name, contents });
+
+/** Signale au backend que l'interface a démarré (sert au test de fumée du desktop). */
+export async function reportReady(report: Record<string, unknown>): Promise<void> {
+  await call<void>('app_ready', { report: { ...report, storage: 'desktop' } });
+}

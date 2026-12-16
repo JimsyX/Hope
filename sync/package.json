@@ -1,0 +1,15 @@
+{
+  "name": "@eco/sync",
+  "version": "0.1.0",
+  "description": "Forge Sync : travailler sur plusieurs appareils par paquets de synchronisation, avec horloges de version, détection de conflits, fusion des historiques, exclusion des secrets, chiffrement facultatif et retour arrière.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@eco/contracts": "workspace:^",
+    "@eco/core": "workspace:^"
+  },
+  "license": "UNLICENSED"
+}

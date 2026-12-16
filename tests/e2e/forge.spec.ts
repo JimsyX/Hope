@@ -1,0 +1,733 @@
+import { readFileSync } from 'node:fs';
+import { test, expect, type Page } from '@playwright/test';
+
+// Parcours complet de Forge : il garantit qu'aucune fonctionnalité n'est perdue
+// lors des évolutions (réorganisation, mises à jour de dépendances…).
+
+// Moteurs d'IA locaux que Forge cherche sur la machine (absents pendant les tests, sauf simulation).
+const LOCAL_AI = /^http:\/\/127\.0\.0\.1:(11434|8080)\//;
+
+function watchErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on('console', (m) => {
+    // Le navigateur signale toujours une connexion refusée : c'est attendu quand aucun moteur n'est lancé.
+    if (m.type() !== 'error' || (m.text().startsWith('Failed to load resource') && LOCAL_AI.test(m.location().url))) return;
+    errors.push(m.text());
+  });
+  page.on('pageerror', (e) => errors.push(String(e)));
+  return errors;
+}
+
+const click = (page: Page, label: string) => page.getByRole('button', { name: label, exact: false }).first().click();
+
+/** Répond à la fenêtre d'approbation de Forge Control. */
+async function decide(page: Page, verdict: 'Approuver' | 'Refuser', expected: RegExp) {
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText(expected);
+  await dialog.getByRole('button', { name: verdict }).click();
+  await expect(dialog).toBeHidden();
+}
+
+/** Crée le projet « Luciole » via le questionnaire. */
+async function createProject(page: Page) {
+  await page.goto('/#/nouveau');
+  await click(page, 'Jeu vidéo');
+  await page.locator('textarea').fill('Un jeu de plateforme où une luciole éclaire la forêt');
+  await click(page, 'Continuer');
+  for (const a of ['Pour le vendre', 'Débutant', '3D', 'Plateforme', 'Oui']) await click(page, a);
+  for (const p of ['Navigateur', 'Android', 'Windows']) await page.getByRole('button', { name: p }).click();
+  await click(page, 'Continuer');
+  for (const a of ['En ligne, synchronisées', 'Le grand public', 'Oui', 'Seul', 'Gratuit uniquement', 'Un mois']) await click(page, a);
+  await page.getByPlaceholder('Mon projet').fill('Luciole');
+  await click(page, 'Créer le projet');
+  await expect(page.getByRole('heading', { name: /Luciole/ })).toBeVisible();
+}
+
+/**
+ * Gèle `Object.prototype` comme Tauri sur ordinateur (freezePrototype). Le script ne s'applique
+ * qu'au chargement d'une page : on recharge, puis on vérifie que le gel est bien actif.
+ */
+async function freezeLikeDesktop(page: Page) {
+  await page.addInitScript(() => Object.freeze(Object.prototype));
+  await page.reload();
+  expect(await page.evaluate(() => Object.isFrozen(Object.prototype))).toBe(true);
+}
+
+test.beforeEach(async ({ page }) => {
+  // Chaque test part d'un stockage vide.
+  await page.goto('/');
+  await page.evaluate(() => localStorage.clear());
+});
+
+test('l’Atelier démarre avec les 17 modules actifs', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Atelier' })).toBeVisible();
+  await expect(page.locator('.stat').first()).toContainText('17/17');
+  expect(errors).toEqual([]);
+});
+
+test('questionnaire → projet → versions → retour arrière → export', async ({ page }) => {
+  const errors = watchErrors(page);
+  await createProject(page);
+
+  // Chaque onglet s'affiche sans texte cassé.
+  const tabs = ['Vision', 'Analyse', 'Architecture', 'Prototype', 'Versions', 'Tests', 'Données', 'Rendu', 'Publication', 'Sécurité', 'Documentation', 'Références'];
+  for (const t of tabs) {
+    await page.locator('.tabs a', { hasText: t }).click();
+    await expect(page.locator('.content')).not.toContainText(/introuvable|undefined|NaN/);
+  }
+
+  // Blueprint v1 : valide, téléchargeable, conserve les réponses au questionnaire.
+  await page.locator('.tabs a', { hasText: 'Blueprint' }).click();
+  await expect(page.getByText('Valide', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Contenu du Blueprint')).toContainText('"$blueprint": "1.0.0"');
+  await expect(page.getByLabel('Contenu du Blueprint')).toContainText('Un jeu de plateforme où une luciole éclaire la forêt');
+  const bpFile = page.waitForEvent('download');
+  await click(page, 'Télécharger forge.blueprint.json');
+  expect((await bpFile).suggestedFilename()).toBe('forge.blueprint.json');
+
+  // Nouvelle version puis retour arrière.
+  await page.locator('.tabs a', { hasText: 'Versions' }).click();
+  await page.getByRole('radio', { name: 'Nouvelle fonction' }).click();
+  await page.getByPlaceholder('Qu’est-ce qui change ?').fill('Ajout du niveau 2');
+  await click(page, 'Enregistrer la version');
+  await expect(page.locator('h1 .badge')).toHaveText('v0.2.0');
+  // Le retour arrière demande une approbation : refusée, rien ne change ; approuvée, il a lieu.
+  await click(page, 'Revenir à la version précédente');
+  await decide(page, 'Refuser', /Migrer ou restaurer/);
+  await expect(page.locator('h1 .badge')).toHaveText('v0.2.0');
+  await click(page, 'Revenir à la version précédente');
+  await decide(page, 'Approuver', /Revenir à la version 0\.1\.0/);
+  await expect(page.locator('h1 .badge')).toHaveText('v0.1.0');
+
+  // Export de l'archive.
+  await page.locator('.tabs a', { hasText: 'Rendu' }).click();
+  const download = page.waitForEvent('download');
+  await click(page, 'Exporter l’archive');
+  expect((await download).suggestedFilename()).toBe('luciole-v0.1.0.forge.json');
+  expect(errors).toEqual([]);
+});
+
+test('Evolution : préparer → vérifier → intégrer → revenir en arrière', async ({ page }) => {
+  const errors = watchErrors(page);
+  await createProject(page);
+  await page.locator('.tabs a', { hasText: 'Blueprint' }).click();
+  const content = page.getByLabel('Contenu du Blueprint');
+  await expect(content).toContainText('"version": "0.1.0"');
+
+  // 1. Préparer : la version stable ne bouge pas.
+  await click(page, 'Modifier le Blueprint');
+  const editor = page.getByLabel('Blueprint proposé');
+  await editor.fill((await editor.inputValue()).replace('"version": "0.1.0"', '"version": "0.2.0"').replace('"name": "Luciole"', '"name": "Luciole HD"'));
+  await page.getByLabel('Titre de la modification').fill('Passage en HD');
+  await click(page, 'Préparer la modification');
+  await expect(content).toContainText('"version": "0.1.0"');
+
+  // 2. Vérifier : contrôles réussis, différences visibles.
+  const proposal = page.locator('.card', { hasText: 'Proposition : Passage en HD' });
+  await expect(proposal.getByText('Vérifiée')).toBeVisible();
+  await expect(proposal.getByLabel('Différences dans forge.blueprint.json')).toContainText('+   "name": "Luciole HD"');
+
+  // 3. Intégrer : modification ordinaire par vous → autorisée d'office et journalisée.
+  await proposal.getByRole('button', { name: 'Intégrer' }).click();
+  await expect(content).toContainText('"version": "0.2.0"');
+  await expect(proposal).toBeHidden();
+
+  // Une proposition qui échoue aux contrôles ne peut pas être intégrée.
+  await click(page, 'Modifier le Blueprint');
+  await editor.fill((await editor.inputValue()).replace('"name": "Luciole HD"', '"name": "Luciole 4K"'));
+  await page.getByLabel('Titre de la modification').fill('Oubli de version');
+  await click(page, 'Préparer la modification');
+  const blocked = page.locator('.card', { hasText: 'Proposition : Oubli de version' });
+  await expect(blocked.getByText('Bloquée')).toBeVisible();
+  await expect(blocked).toContainText('doit augmenter');
+  await expect(blocked.getByRole('button', { name: 'Intégrer' })).toBeDisabled();
+  await blocked.getByRole('button', { name: 'Abandonner' }).click();
+  await expect(blocked).toBeHidden();
+
+  // 4. Revenir en arrière : approbation obligatoire ; un refus ne change rien.
+  const history = page.getByLabel('Historique du Blueprint');
+  await history.getByRole('button', { name: 'Revenir à cette version' }).click();
+  await decide(page, 'Refuser', /Revenir à la version « Version initiale »/);
+  await expect(page.getByRole('alert')).toContainText('Refusé');
+  await expect(content).toContainText('"version": "0.2.0"');
+  await history.getByRole('button', { name: 'Revenir à cette version' }).first().click();
+  await decide(page, 'Approuver', /Migrer ou restaurer/);
+  await expect(content).toContainText('"version": "0.1.0"');
+
+  // L'historique est conservé, y compris après rechargement.
+  await page.reload();
+  await expect(history.locator('li')).toHaveCount(3);
+  await expect(history).toContainText('Retour à « Version initiale »');
+  expect(errors).toEqual([]);
+});
+
+test('mises à jour appliquées et conservées après rechargement', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/#/mises-a-jour');
+  await expect(page.getByRole('heading', { name: 'Mises à jour' })).toBeVisible();
+  await click(page, 'Tout mettre à jour');
+  // Une seule approbation pour l'ensemble, avec le détail de chaque élément.
+  await decide(page, 'Approuver', /Références : v1\.0\.0 → v1\.1\.0/);
+  await expect(page.locator('[role=status]')).toContainText('2 mise(s) à jour appliquée(s)');
+  await page.reload();
+  const row = page.locator('tr', { hasText: 'forge.ai.references' });
+  await expect(row.locator('.badge').first()).toHaveText('v1.1.0');
+  expect(errors).toEqual([]);
+});
+
+test('l’assistant répond sans erreur', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/#/assistant');
+  await page.getByRole('button', { name: 'Quels outils utiliser ?' }).click();
+  await page.getByRole('button', { name: 'WebGPU' }).click();
+  await page.getByLabel('Question').fill('Comment trouver un nom accrocheur ?');
+  await click(page, 'Demander');
+  await page.goto('/#/documentation');
+  await page.getByPlaceholder('Rechercher…').fill('mises à jour');
+  expect(errors).toEqual([]);
+});
+
+test('affichage mobile', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Atelier' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('Contrôle : un refus n’installe rien, et tout est journalisé', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/#/mises-a-jour');
+  await click(page, 'Tout mettre à jour');
+  await decide(page, 'Refuser', /Installer ou mettre à jour/);
+  await expect(page.locator('[role=status]')).toContainText('Refusé');
+  await page.reload();
+  const row = page.locator('tr', { hasText: 'forge.ai.references' });
+  await expect(row.locator('.badge').first()).toHaveText('v1.0.0');
+
+  await page.goto('/#/controle');
+  await expect(page.getByRole('heading', { name: 'Contrôle' })).toBeVisible();
+  await expect(page.getByText('Intégrité vérifiée')).toBeVisible();
+  const journal = page.locator('table.audit');
+  await expect(journal).toContainText('Demande d’approbation');
+  await expect(journal).toContainText('Refusé');
+
+  // Une règle peut assouplir une action ordinaire, mais jamais la publication.
+  await expect(page.getByLabel('Décision pour « Publier ou déployer »').locator('option[value=allow]')).toBeDisabled();
+  await page.getByLabel('Décision pour « Installer ou mettre à jour »').selectOption('allow');
+  await expect(journal).toContainText('Règle modifiée');
+  await page.goto('/#/mises-a-jour');
+  await click(page, 'Tout mettre à jour');
+  await expect(page.locator('[role=status]')).toContainText('2 mise(s) à jour appliquée(s)');
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+/** Ollama simulé sur la machine locale (aucun vrai modèle pendant les tests). */
+async function fakeOllama(page: Page, answer: (body: { format?: string; messages: { content: string }[] }) => string) {
+  const seen: { messages: { content: string }[] }[] = [];
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'GET, POST' };
+  await page.route('http://127.0.0.1:8080/**', (route) => route.abort('connectionrefused'));
+  await page.route('http://127.0.0.1:11434/**', async (route) => {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const path = new URL(req.url()).pathname;
+    const json = (body: unknown) => route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (path === '/api/version') return json({ version: '0.40.0' });
+    if (path === '/api/tags') return json({ models: [{ name: 'qwen2.5:7b', details: { parameter_size: '7.6B' } }] });
+    if (path === '/api/chat') {
+      const body = req.postDataJSON() as { format?: string; messages: { content: string }[] };
+      seen.push(body);
+      return json({ message: { role: 'assistant', content: answer(body) }, done: true, prompt_eval_count: 20, eval_count: 10 });
+    }
+    return route.fulfill({ status: 404, headers: cors, body: '{}' });
+  });
+  return seen;
+}
+
+test('Agents : l’Analyste lit, l’Architecte propose, vous décidez', async ({ page }) => {
+  const errors = watchErrors(page);
+  // Aucun moteur d'IA sur la machine.
+  await page.route(LOCAL_AI, (route) => route.abort('connectionrefused'));
+  await createProject(page);
+  await page.locator('.tabs a', { hasText: 'Agents' }).click();
+  await expect(page.getByText('ils n’intègrent jamais')).toBeVisible();
+  await click(page, 'Analyser le projet');
+  const report = page.getByLabel('Rapport de l’Analyste');
+  await expect(report).toContainText('objectif(s)');
+  // Sans moteur d'IA : le rapport reste complet, avec une explication.
+  await click(page, 'Analyser avec un résumé de l’IA');
+  await expect(report).toContainText('Pas de résumé');
+
+  await page.getByRole('button', { name: 'Préparer' }).first().click();
+  await expect(page.locator('.notice[role=status]')).toContainText('Proposition préparée');
+  await page.getByRole('link', { name: 'ouvrez l’onglet Blueprint' }).click();
+  await expect(page.getByText('Proposée par un agent')).toBeVisible();
+  // Rien n'est intégré tant que vous ne l'avez pas décidé.
+  await expect(page.getByText(/version stable/).first()).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('Intelligence Hub : un modèle local répond, et l’Architecte propose à partir d’un objectif', async ({ page }) => {
+  const errors = watchErrors(page);
+  const seen = await fakeOllama(page, (body) =>
+    body.format === 'json'
+      ? JSON.stringify({ title: 'Lucioles cachées', explanation: 'Donner envie d’explorer.', features: [{ name: 'Lucioles à collectionner', description: 'Des lucioles cachées dans chaque niveau' }] })
+      : 'Une luciole veille, la forêt s’éclaire doucement.',
+  );
+  await page.goto('/#/assistant');
+  await expect(page.getByRole('table', { name: 'Modèles disponibles' })).toContainText('qwen2.5:7b');
+  await page.getByLabel('Autoriser l’IA en dernier recours').check();
+  await page.getByLabel('Question').fill('Écris un court poème sur une luciole');
+  await click(page, 'Demander');
+  await expect(page.getByText('Une luciole veille')).toBeVisible();
+  await expect(page.locator('.route')).toContainText('💻 Local');
+  await expect(page.locator('.route')).toContainText('qwen2.5:7b');
+  await expect(page.getByRole('table', { name: 'Journal de l’IA' })).toContainText('Réponse');
+  // Le journal ne garde jamais le contenu.
+  await expect(page.getByRole('table', { name: 'Journal de l’IA' })).not.toContainText('poème');
+
+  // Mode « local uniquement » : quitter ce mode demanderait votre accord.
+  await page.getByLabel('Mode de l’IA').selectOption('local-only');
+  await page.getByLabel('Mode de l’IA').selectOption('auto');
+  await decide(page, 'Refuser', /IA distante/);
+  await expect(page.getByLabel('Mode de l’IA')).toHaveValue('local-only');
+
+  await createProject(page);
+  await page.locator('.tabs a', { hasText: 'Agents' }).click();
+  await page.getByLabel('Objectif pour l’Architecte').fill('Donner envie d’explorer chaque niveau');
+  await click(page, 'Demander à l’Architecte');
+  await expect(page.locator('.notice[role=status]')).toContainText('Lucioles cachées');
+  expect(seen.at(-1)!.messages.map((m) => m.content).join('\n')).toContain('Donner envie d’explorer');
+  await page.getByRole('link', { name: 'ouvrez l’onglet Blueprint' }).click();
+  await expect(page.getByText('Proposition : Architecte : Lucioles cachées')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+/** Ouvre l'onglet Code d'un projet et attend l'éditeur. */
+async function openCode(page: Page, engine: 'monaco' | 'codemirror' = 'monaco') {
+  await page.locator('.tabs a', { hasText: 'Code' }).first().click();
+  await expect(page.locator(engine === 'monaco' ? '.monaco-editor' : '.cm-editor')).toBeVisible({ timeout: 20_000 });
+}
+
+/** Saisit du texte dans l'éditeur (sans fermeture automatique des guillemets). */
+async function typeInEditor(page: Page, text: string, replace = false) {
+  await page.locator('.studio-editor').click();
+  if (replace) await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.insertText(text);
+}
+
+test('Code Studio : ouvrir, modifier, comparer, vérifier, proposer, intégrer', async ({ page }) => {
+  test.setTimeout(120_000);
+  // Comme dans l'application pour ordinateur (Tauri « freezePrototype ») : Monaco doit fonctionner.
+  await freezeLikeDesktop(page);
+  const errors = watchErrors(page);
+  await createProject(page);
+  await openCode(page);
+  await expect(page.locator('.studio-bar')).toContainText('forge.blueprint.json');
+
+  // Créer un fichier et l'écrire.
+  await page.getByLabel('Nouveau fichier').fill('src/jeu.ts');
+  await page.getByRole('button', { name: 'Créer' }).click();
+  await expect(page.locator('.studio-bar')).toContainText('src/jeu.ts');
+  await typeInEditor(page, 'export const vitesse = ;\n');
+  // L'éditeur signale l'erreur de syntaxe (analyse dans un « worker » local).
+  await page.getByRole('link', { name: 'Vérifier' }).click();
+  await expect(page.getByLabel('Erreurs de syntaxe')).toContainText('src/jeu.ts:1', { timeout: 20_000 });
+  await typeInEditor(page, 'export const vitesse = 2;\n', true);
+  await expect(page.getByLabel('Erreurs de syntaxe')).toHaveCount(0, { timeout: 20_000 });
+
+  // Le brouillon survit à un rechargement.
+  await page.reload();
+  await expect(page.locator('.monaco-editor')).toBeVisible({ timeout: 20_000 });
+  await page.locator('.file-list button', { hasText: 'jeu.ts' }).click();
+  await expect(page.locator('.monaco-editor .view-lines')).toContainText('vitesse = 2');
+
+  // Comparer.
+  await expect(page.getByRole('link', { name: 'Modifications (1)' })).toBeVisible();
+  await expect(page.getByLabel('Différences dans src/jeu.ts')).toContainText('+ export const vitesse = 2;');
+
+  // Rechercher.
+  await page.getByRole('link', { name: 'Rechercher' }).click();
+  await page.getByLabel('Rechercher dans le code').fill('vitesse');
+  await expect(page.getByLabel('Résultats de recherche')).toContainText('src/jeu.ts:1');
+
+  // Vérifier : un secret dans un fichier bloque la proposition.
+  await page.getByLabel('Nouveau fichier').fill('src/api.ts');
+  await page.getByRole('button', { name: 'Créer' }).click();
+  await typeInEditor(page, `const cle = "sk-proj-${'A'.repeat(30)}";\n`);
+  await page.getByRole('link', { name: 'Vérifier' }).click();
+  await click(page, 'Vérifier le brouillon');
+  await expect(page.getByLabel('Contrôles du brouillon')).toContainText('À corriger');
+  await expect(page.getByLabel('Contrôles du brouillon')).toContainText('ressemble à un secret');
+  await click(page, 'Supprimer');
+  await click(page, 'Vérifier le brouillon');
+  await expect(page.getByLabel('Contrôles du brouillon')).toContainText('Prêt à proposer');
+
+  // Proposer, puis intégrer depuis l'onglet Blueprint.
+  await page.getByLabel('Titre de la proposition').fill('Vitesse du jeu');
+  await page.getByRole('button', { name: 'Proposer' }).click();
+  await expect(page.locator('.notice[role=status]')).toContainText('Proposition préparée : Vitesse du jeu');
+  await expect(page.getByRole('link', { name: 'Modifications (0)' })).toBeVisible();
+  await page.getByRole('link', { name: 'Ouvrez l’onglet Blueprint' }).click();
+  const card = page.locator('.card', { hasText: 'Proposition : Vitesse du jeu' });
+  await expect(card).toContainText('src/jeu.ts');
+  await card.getByRole('button', { name: 'Intégrer' }).click();
+  await expect(page.getByText('Proposition : Vitesse du jeu')).toHaveCount(0);
+  await expect(page.getByLabel('Historique du Blueprint')).toContainText('Vitesse du jeu');
+
+  // La version stable contient maintenant le fichier.
+  await openCode(page);
+  await page.locator('.file-list button', { hasText: 'jeu.ts' }).click();
+  await expect(page.locator('.monaco-editor .view-lines')).toContainText('vitesse = 2');
+  await expect(page.locator('.file-list .file-status')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('Code Studio sur écran tactile : CodeMirror', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  const errors = watchErrors(page);
+  await createProject(page);
+  await openCode(page, 'codemirror');
+  await expect(page.getByLabel('Éditeur', { exact: true })).toHaveValue('codemirror');
+  await page.getByLabel('Nouveau fichier').fill('notes.md');
+  await page.getByRole('button', { name: 'Créer' }).click();
+  await page.locator('.cm-content').click();
+  await page.keyboard.insertText('# Idées\n');
+  await expect(page.getByRole('link', { name: 'Modifications (1)' })).toBeVisible();
+  await expect(page.getByLabel('Différences dans notes.md')).toContainText('+ # Idées');
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+/** Crée un fichier dans le Code Studio et y écrit du texte. */
+async function writeFile(page: Page, path: string, text: string) {
+  await page.getByLabel('Nouveau fichier').fill(path);
+  await page.getByRole('button', { name: 'Créer' }).click();
+  await expect(page.locator('.studio-bar')).toContainText(path);
+  await typeInEditor(page, text);
+}
+
+/**
+ * Sert le worker du Runtime avec la CSP exacte de l'application pour ordinateur (tauri.conf.json),
+ * comme le ferait un moteur Chromium (WebView2 sous Windows) : WebAssembly doit y rester permis.
+ */
+async function desktopCspForRuntimeWorker(page: Page) {
+  const conf = JSON.parse(readFileSync('apps/forge-desktop/src-tauri/tauri.conf.json', 'utf8')) as { app: { security: { csp: Record<string, string> } } };
+  const csp = Object.entries(conf.app.security.csp).map(([k, v]) => `${k} ${v}`).join('; ');
+  await page.route(/sandbox\.worker/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': csp } });
+  });
+}
+
+test('Runtime : tests exécutés hors de la page, avec approbation ; réseau absent, boucle infinie arrêtée', async ({ page }) => {
+  test.setTimeout(120_000);
+  await freezeLikeDesktop(page);
+  await desktopCspForRuntimeWorker(page);
+  const errors = watchErrors(page);
+  await createProject(page);
+  await openCode(page);
+  await writeFile(page, 'src/calcul.ts', 'export const double = (n: number): number => n * 2;\n');
+  await writeFile(page, 'src/calcul.test.ts', [
+    "import { describe, it, expect } from 'vitest';",
+    "import { double } from './calcul.ts';",
+    "describe('double', () => {",
+    "  it('double un nombre', () => { expect(double(2)).toBe(4); });",
+    "  it('se trompe exprès', () => { expect(double(2)).toBe(5); });",
+    '});',
+    '',
+  ].join('\n'));
+  await page.getByRole('link', { name: '▶ Exécuter' }).click();
+  const panel = page.getByLabel('Exécution isolée');
+
+  // Un refus n'exécute rien.
+  await click(page, 'Lancer les tests (1)');
+  await decide(page, 'Refuser', /Runtime isolé/);
+  await expect(panel.getByRole('alert')).toContainText('Rien n’a été exécuté');
+  await expect(page.getByLabel('Journal d’exécution')).toHaveCount(0);
+
+  // Approuvé : les tests tournent dans le worker isolé, avec la syntaxe de Vitest.
+  await click(page, 'Lancer les tests (1)');
+  await decide(page, 'Approuver', /Runtime isolé/);
+  const results = page.getByLabel('Résultats des tests');
+  await expect(results).toContainText('double › double un nombre', { timeout: 20_000 });
+  await expect(results).toContainText('attendu 5, obtenu 4');
+  await expect(panel).toContainText('Tests en échec');
+
+  // Évasion : aucune API du navigateur dans le moteur ; une boucle infinie est arrêtée par la limite de temps.
+  await page.locator('.file-list button', { hasText: 'calcul.ts' }).first().click();
+  await writeFile(page, 'src/evasion.ts', [
+    "console.log([typeof fetch, typeof XMLHttpRequest, typeof WebSocket, typeof localStorage, typeof indexedDB, typeof document, typeof process, typeof setTimeout, typeof Worker].join(' '));",
+    'while (true) {}',
+    '',
+  ].join('\n'));
+  await click(page, 'Exécuter ce fichier');
+  await decide(page, 'Approuver', /src\/evasion\.ts/);
+  const log = page.getByLabel('Journal d’exécution');
+  await expect(log).toContainText(Array(9).fill('undefined').join(' '), { timeout: 20_000 });
+  await expect(panel).toContainText('Temps dépassé', { timeout: 20_000 });
+  // La page reste réactive pendant et après l'exécution.
+  await expect(page.locator('.studio-bar')).toContainText('src/evasion.ts');
+
+  // Arrêt forcé à la demande.
+  await click(page, 'Exécuter ce fichier');
+  await decide(page, 'Approuver', /src\/evasion\.ts/);
+  await expect(panel.getByRole('button', { name: 'Arrêter' })).toBeVisible();
+  await panel.getByRole('button', { name: 'Arrêter' }).click();
+  await expect(panel).toContainText('Arrêt forcé à votre demande');
+
+  // Le journal garde trace des exécutions (sans le code ni la sortie).
+  await panel.getByText(/Historique des exécutions/).click();
+  const history = page.getByLabel('Historique des exécutions');
+  await expect(history.locator('li')).toHaveCount(3);
+  await expect(history).not.toContainText('undefined undefined');
+  expect(errors).toEqual([]);
+});
+
+/** Crée le paquet de synchronisation et renvoie son texte (téléchargement). */
+async function exportPackage(page: Page, password?: string): Promise<string> {
+  await page.goto('/#/synchronisation');
+  await expect(page.getByLabel('Contenu du paquet')).toBeVisible();
+  const protect = page.getByLabel(/Protéger le paquet/);
+  if (password) {
+    await protect.check();
+    await page.getByLabel('Mot de passe du paquet', { exact: true }).fill(password);
+    await page.getByLabel('Confirmer le mot de passe').fill(password);
+  } else await protect.uncheck();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Créer le paquet' }).click();
+  const file = await download;
+  await expect(page.getByRole('status').first()).toContainText('Paquet créé');
+  return readFileSync(await file.path(), 'utf8');
+}
+
+/** Ouvre un paquet reçu sur la page Synchronisation (sans l'appliquer). */
+async function openPackage(page: Page, text: string, password?: string) {
+  await page.goto('/#/synchronisation');
+  await page.getByLabel('Paquet de synchronisation').setInputFiles({ name: 'forge-sync.json', mimeType: 'application/json', buffer: Buffer.from(text) });
+  if (password) {
+    await page.getByLabel('Mot de passe du paquet reçu').fill(password);
+    await page.getByRole('button', { name: 'Ouvrir' }).click();
+  }
+  await expect(page.getByLabel('Plan de synchronisation')).toBeVisible({ timeout: 20_000 });
+}
+
+test('Synchronisation entre deux appareils : paquet chiffré, conflit tranché par l’humain, annulation, secrets jamais transmis', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const ctxA = await browser.newContext();
+  const ctxB = await browser.newContext();
+  const a = await ctxA.newPage();
+  const b = await ctxB.newPage();
+  const errorsA = watchErrors(a);
+  const errorsB = watchErrors(b);
+
+  // Appareil A : un projet, et un fichier dans le brouillon du Code Studio.
+  await createProject(a);
+  await openCode(a);
+  await writeFile(a, 'src/a.ts', 'export const a = 1;\n');
+  const PASSWORD = 'luciole des bois 2026';
+  const encrypted = await exportPackage(a, PASSWORD);
+  await expect(a.getByLabel('Contenu du paquet')).toContainText('Projet « Luciole »');
+  await expect(a.getByLabel('Contenu du paquet')).toContainText('Historique de « Luciole »');
+  await expect(a.getByLabel('Contenu du paquet')).toContainText('Brouillon du Code Studio de « Luciole »');
+  expect(encrypted).not.toContain('Luciole');
+  expect(encrypted).toContain('"encrypted":true');
+
+  // Appareil B : il reçoit tout, après le mot de passe et une approbation.
+  await b.goto('/#/synchronisation');
+  await b.getByLabel('Nom de cet appareil').fill('Portable');
+  await b.getByRole('button', { name: 'Renommer' }).click();
+  await openPackage(b, encrypted, PASSWORD);
+  const plan = b.getByLabel('Plan de synchronisation');
+  await expect(plan).toContainText('3 À recevoir');
+  await b.getByRole('button', { name: 'Appliquer la synchronisation' }).click();
+  await decide(b, 'Approuver', /Recevoir des données de « Navigateur »/);
+  await expect(b.getByRole('status').filter({ hasText: 'Synchronisation appliquée' })).toContainText('3 reçu(s)');
+  await b.goto('/#/projets');
+  await b.getByText('Luciole').first().click();
+  await openCode(b);
+  await b.locator('.file-list button', { hasText: 'a.ts' }).click();
+  await expect(b.locator('.monaco-editor .view-lines')).toContainText('export const a = 1;');
+
+  // Les deux appareils modifient le même brouillon : conflit, rien n'est écrasé sans choix.
+  await writeFile(b, 'src/b.ts', 'export const b = 2;\n');
+  await a.goto('/#/projets');
+  await a.getByText('Luciole').first().click();
+  await openCode(a);
+  await writeFile(a, 'src/c.ts', 'export const c = 3;\n');
+  const fromB = await exportPackage(b);
+  await openPackage(a, fromB);
+  const planA = a.getByLabel('Plan de synchronisation');
+  await expect(planA).toContainText('Conflits : choisissez');
+  await expect(planA).toContainText('Brouillon du Code Studio de « Luciole »');
+  await expect(a.getByRole('button', { name: 'Appliquer la synchronisation' })).toBeDisabled();
+  await planA.getByLabel('Prendre celle de « Portable »').check();
+  await a.getByRole('button', { name: 'Appliquer la synchronisation' }).click();
+  await decide(a, 'Approuver', /Recevoir des données de « Portable »/);
+  await expect(a.getByRole('status').filter({ hasText: 'Synchronisation appliquée' })).toContainText('1 conflit(s) résolu(s)');
+  await a.goto('/#/projets');
+  await a.getByText('Luciole').first().click();
+  await openCode(a);
+  await expect(a.locator('.file-list')).toContainText('b.ts');
+  await expect(a.locator('.file-list')).not.toContainText('c.ts');
+
+  // Annuler : la version d'avant (c.ts) revient.
+  await a.goto('/#/synchronisation');
+  await a.getByRole('button', { name: 'Annuler la dernière synchronisation' }).click();
+  await decide(a, 'Approuver', /Annuler la synchronisation reçue de « Portable »/);
+  await expect(a.getByRole('status').filter({ hasText: 'Synchronisation annulée' })).toContainText('1 élément(s) remis');
+  await expect(a.getByLabel('Journal de synchronisation')).toContainText('Synchronisation annulée');
+  await a.goto('/#/projets');
+  await a.getByText('Luciole').first().click();
+  await openCode(a);
+  await expect(a.locator('.file-list')).toContainText('c.ts');
+  await expect(a.locator('.file-list')).not.toContainText('b.ts');
+
+  // Un secret dans le brouillon : le brouillon reste sur l'appareil, le paquet ne contient pas la clé.
+  const KEY = `sk-proj-${'Z'.repeat(32)}`;
+  await writeFile(a, 'src/api.ts', `const cle = "${KEY}";\n`);
+  const withSecret = await exportPackage(a);
+  await expect(a.getByLabel('Exclus du paquet')).toContainText('ressemble à un secret');
+  expect(withSecret).not.toContain(KEY);
+  expect(withSecret).not.toContain('src/api.ts');
+
+  // Un mauvais mot de passe n'ouvre rien.
+  await b.goto('/#/synchronisation');
+  await b.getByLabel('Paquet de synchronisation').setInputFiles({ name: 'p.json', mimeType: 'application/json', buffer: Buffer.from(encrypted) });
+  await b.getByLabel('Mot de passe du paquet reçu').fill('pas le bon');
+  await b.getByRole('button', { name: 'Ouvrir' }).click();
+  await expect(b.getByRole('status').filter({ hasText: 'Mot de passe incorrect' })).toBeVisible();
+  await expect(b.getByLabel('Plan de synchronisation')).toHaveCount(0);
+
+  expect(errorsA).toEqual([]);
+  expect(errorsB).toEqual([]);
+  await ctxA.close();
+  await ctxB.close();
+});
+
+/** Ouvre l'onglet Visuel d'un projet et attend le graphe. */
+async function openVisual(page: Page) {
+  await page.locator('.tabs a', { hasText: 'Visuel' }).first().click();
+  await expect(page.locator('.vs-canvas .react-flow')).toBeVisible({ timeout: 20_000 });
+}
+
+/** Glisse un nœud du graphe jusqu'au titre d'une bande (couche). */
+async function dragTo(page: Page, node: string, lane: string) {
+  await page.locator('.vs-canvas').scrollIntoViewIfNeeded();
+  const from = (await page.locator('.vs-node', { hasText: node }).boundingBox())!;
+  const to = (await page.locator('.vs-lane-title', { hasText: lane }).boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + from.width / 2 + 10, from.y + from.height / 2 + 10, { steps: 4 });
+  await page.mouse.move(to.x + 60, to.y + to.height + 30, { steps: 12 });
+  await page.mouse.up();
+}
+
+test('Visual Studio : graphe ↔ Blueprint ↔ code, vérifié par le validateur, puis intégré', async ({ page }) => {
+  test.setTimeout(120_000);
+  // Comme dans l'application pour ordinateur (Tauri « freezePrototype ») : le graphe doit fonctionner.
+  await freezeLikeDesktop(page);
+  const errors = watchErrors(page);
+  await createProject(page);
+  await openVisual(page);
+  const status = page.locator('.vs-side [role=status]');
+  const validator = page.getByLabel('Validateur du Blueprint');
+
+  // Le graphe vient du Blueprint : les modules choisis par le questionnaire y sont (masqués par défaut).
+  await expect(page.locator('.vs-lane-title', { hasText: 'Modules Forge' })).toHaveCount(0);
+  await page.getByLabel(/Tous les modules/).check();
+  await expect(page.locator('.vs-lane-title', { hasText: 'Modules Forge' })).toBeVisible();
+  expect(await page.locator('.vs-module').count()).toBeGreaterThan(5);
+  await page.getByLabel(/Tous les modules/).uncheck();
+
+  // Couches et composants (avec un fichier de départ, pour que le code suive le plan).
+  for (const layer of ['Jeu', 'Moteur']) {
+    await page.getByLabel('Nom de la nouvelle couche').fill(layer);
+    await click(page, 'Ajouter la couche');
+    await expect(page.locator('.vs-lane-title', { hasText: layer })).toBeVisible();
+  }
+  await page.getByLabel('Nom du composant').fill('Moteur physique');
+  await page.getByLabel('Couche du composant').selectOption({ label: 'Moteur' });
+  await page.getByRole('button', { name: 'Ajouter', exact: true }).click();
+  await expect(status).toContainText('fichier de départ src/moteur-physique/index.ts');
+  await expect(page.locator('.vs-node', { hasText: 'Moteur physique' })).toBeVisible();
+  await page.getByLabel('Élément sélectionné').selectOption('');
+  await page.getByLabel('Nom du composant').fill('Joueur');
+  await page.getByLabel('Couche du composant').selectOption({ label: 'Jeu' });
+  await page.getByRole('button', { name: 'Ajouter', exact: true }).click();
+  await expect(page.locator('.vs-node', { hasText: 'Joueur' })).toBeVisible();
+
+  // Relier depuis l'inspecteur : « Joueur dépend de Moteur physique ».
+  await page.getByLabel('Type de relation').selectOption('depends-on');
+  await page.getByLabel('Relier à').selectOption('c.moteur-physique');
+  await click(page, 'Relier');
+  await expect(page.locator('.react-flow__edge[aria-label="c.joueur dépend de c.moteur-physique"]')).toHaveCount(1);
+  await expect(page.getByLabel('Relations de l’élément')).toContainText('dépend de Moteur physique');
+  // La relation inverse ferait un cycle : refusée, avec une explication.
+  await page.getByLabel('Élément sélectionné').selectOption('c.moteur-physique');
+  await page.getByLabel('Type de relation').selectOption('depends-on');
+  await page.getByLabel('Relier à').selectOption('c.joueur');
+  await click(page, 'Relier');
+  await expect(status).toContainText('Dépendance circulaire');
+  await expect(validator).toContainText('Blueprint valide et cohérent avec les fichiers du brouillon');
+
+  // Glisser « Joueur » dans la bande « Moteur » change sa couche dans le Blueprint.
+  await page.getByLabel('Élément sélectionné').selectOption('');
+  await dragTo(page, 'Joueur', 'Moteur');
+  await expect(status).toContainText('« Joueur » déplacé dans « Moteur »');
+  await page.getByLabel('Élément sélectionné').selectOption('c.joueur');
+  await expect(page.getByLabel('Couche', { exact: true })).toHaveValue('l.moteur');
+
+  // Tracer une relation à la souris, d'un point de connexion à l'autre (type choisi : « émet vers »).
+  await page.getByLabel('Élément sélectionné').selectOption('');
+  await page.getByLabel('Type des nouvelles relations').selectOption('emits');
+  await page.locator('.vs-canvas').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400); // fin du recadrage animé
+  const source = (await page.locator('.react-flow__node', { hasText: 'Moteur physique' }).locator('.react-flow__handle.source').boundingBox())!;
+  const target = (await page.locator('.react-flow__node', { hasText: 'Joueur' }).locator('.react-flow__handle.target').boundingBox())!;
+  await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 15 });
+  await page.mouse.up();
+  await expect(page.locator('.react-flow__edge[aria-label="c.moteur-physique émet vers c.joueur"]')).toHaveCount(1);
+
+  // Un chemin de code vide est signalé par le validateur, sur le bon composant ; « Annuler » le retire.
+  await page.getByLabel('Élément sélectionné').selectOption('');
+  await page.getByLabel('Nom du composant').fill('Audio');
+  await page.getByLabel('Chemins du code').fill('src/audio/**');
+  await page.getByLabel('Créer un fichier de départ si le chemin est vide').uncheck();
+  await page.getByRole('button', { name: 'Ajouter', exact: true }).click();
+  await expect(validator).toContainText('aucun fichier ne correspond à « src/audio/** »');
+  await expect(page.locator('.vs-node.vs-error', { hasText: 'Audio' })).toBeVisible();
+  await click(page, 'Annuler');
+  await expect(page.locator('.vs-node', { hasText: 'Audio' })).toHaveCount(0);
+  await expect(validator).toContainText('Blueprint valide et cohérent');
+
+  // Le même brouillon dans l'onglet Code : Blueprint modifié et fichiers de départ ajoutés.
+  await openCode(page);
+  await expect(page.getByRole('link', { name: 'Modifications (3)' })).toBeVisible(); // Blueprint + 2 fichiers de départ
+  await expect(page.getByLabel('Différences dans forge.blueprint.json')).toContainText('"name": "Moteur physique"');
+  await expect(page.locator('.file-list button', { hasText: 'src/moteur-physique' })).toContainText('index.ts');
+  await expect(page.locator('.file-list button', { hasText: 'src/joueur' })).toContainText('index.ts');
+
+  // Proposer depuis le Visual Studio, intégrer dans l'onglet Blueprint : la version stable a le graphe.
+  await openVisual(page);
+  await page.getByLabel('Titre de la proposition').fill('Architecture du jeu');
+  await page.getByRole('button', { name: 'Proposer' }).click();
+  await expect(page.locator('.notice[role=status]')).toContainText('Proposition préparée : Architecture du jeu');
+  await page.getByRole('link', { name: 'Ouvrez l’onglet Blueprint' }).click();
+  const card = page.locator('.card', { hasText: 'Proposition : Architecture du jeu' });
+  await expect(card).toContainText('src/moteur-physique/index.ts');
+  await card.getByRole('button', { name: 'Intégrer' }).click();
+  await expect(page.getByLabel('Historique du Blueprint')).toContainText('Architecture du jeu');
+  await openVisual(page);
+  await expect(page.locator('.vs-node', { hasText: 'Moteur physique' })).toBeVisible();
+  await expect(page.getByText('Le brouillon est identique à la version stable.')).toBeVisible();
+  await expect(validator).toContainText('Blueprint valide et cohérent');
+  expect(errors).toEqual([]);
+});

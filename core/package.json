@@ -1,0 +1,11 @@
+{
+  "name": "@eco/core",
+  "version": "0.1.0",
+  "description": "Le cerveau commun de l'écosystème (Forge · Hope · Boreal) : modules, versions, mises à jour, événements, stockage, questionnaires, règles et IA de dernier recours.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "license": "UNLICENSED"
+}

@@ -1,29 +1,7 @@
 {
+  "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "target": "ES2022",
-    "experimentalDecorators": true,
-    "useDefineForClassFields": false,
-    "module": "ESNext",
-    "lib": [
-      "ES2022",
-      "DOM",
-      "DOM.Iterable"
-    ],
-    "skipLibCheck": true,
-    "types": [
-      "node"
-    ],
-    "moduleResolution": "bundler",
-    "isolatedModules": true,
-    "moduleDetection": "force",
-    "allowJs": true,
-    "jsx": "react-jsx",
-    "paths": {
-      "@/*": [
-        "./*"
-      ]
-    },
-    "allowImportingTsExtensions": true,
-    "noEmit": true
-  }
+    "types": ["node"]
+  },
+  "include": ["core/src", "core/test", "packages/*/src", "packages/*/test", "intelligence/*/src", "intelligence/*/test", "studio/*/src", "studio/*/test", "runtime/host/src", "runtime/host/test", "sync/src", "sync/test", "tests/brands", "tests/integration", "apps/forge-web/src", "tests/e2e", "playwright.config.ts"]
 }

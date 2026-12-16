@@ -1,0 +1,19 @@
+{
+  "name": "@eco/runtime",
+  "version": "0.1.0",
+  "description": "Forge Runtime : exécution isolée du code d'un projet (QuickJS en WebAssembly, dans un worker dédié), avec limites de temps, de mémoire et de sortie, sans réseau ni écriture, arrêt forcé, approbation et journal.",
+  "type": "module",
+  "sideEffects": ["./src/worker.ts"],
+  "exports": {
+    ".": "./src/index.ts",
+    "./sandbox": "./src/sandbox.ts",
+    "./worker": "./src/worker.ts"
+  },
+  "dependencies": {
+    "@eco/core": "workspace:^",
+    "@jitl/quickjs-singlefile-mjs-release-sync": "0.32.0",
+    "quickjs-emscripten-core": "0.32.0",
+    "sucrase": "3.35.1"
+  },
+  "license": "UNLICENSED"
+}

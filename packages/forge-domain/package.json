@@ -1,0 +1,15 @@
+{
+  "name": "@eco/forge",
+  "version": "0.1.0",
+  "description": "Forge : création sans code (musique, vidéo, 3D, jeux, moteurs, applications) — modules et logique, indépendants de l'interface.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@eco/contracts": "workspace:^",
+    "@eco/core": "workspace:^"
+  },
+  "license": "UNLICENSED"
+}

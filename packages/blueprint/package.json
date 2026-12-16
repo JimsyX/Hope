@@ -1,0 +1,19 @@
+{
+  "name": "@eco/blueprint",
+  "version": "0.1.0",
+  "description": "Forge Blueprint : validation en trois niveaux (structure, cohérence interne, cohérence avec le code), migrations de format et JSON Schema.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./node": "./src/node.ts"
+  },
+  "dependencies": {
+    "@eco/contracts": "workspace:^",
+    "@eco/core": "workspace:^"
+  },
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "@eco/forge": "workspace:^"
+  }
+}

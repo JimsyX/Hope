@@ -1,0 +1,47 @@
+# Technologies recommandées
+
+_Statut : **approuvée** · Rien n'est installé tant que la phase concernée n'est pas approuvée_
+
+> **En clair** : pour chaque outil, on indique s'il faut l'**adopter maintenant**, plus tard (et à quelle phase), seulement l'**évaluer**, ou le **reporter**. On garde ce qui fonctionne déjà, et on n'ajoute un outil que lorsqu'on en a besoin.
+
+| Technologie | Rôle | Verdict | Phase | Notes |
+|---|---|---|---|---|
+| **TypeScript** (strict) | Langage principal | ✅ Déjà adopté | — | Options strictes déjà actives (`noUncheckedIndexedAccess`, `verbatimModuleSyntax`). |
+| **React 19** | Interface | ✅ Déjà adopté | — | Utilisé par Forge et Hope. |
+| **Vite 6** | Développement et build web | ✅ Déjà adopté | — | Une seule version installée depuis la migration vers pnpm. |
+| **Vitest** | Tests unitaires | ✅ Adopté (5.1.2) | 1 | Corrige 3 failles signalées par `npm audit` (outils de développement uniquement). Changement majeur : à faire avec les tests existants comme filet. |
+| **Playwright** | Tests de bout en bout | ✅ Adopté (1.63.0) | 1 | Suite versionnée dans `tests/e2e` (`pnpm test:e2e`). |
+| **GitHub Actions** | Vérifications automatiques et construction de l'APK Android | ✅ Adopté | 1, 11 | `ci.yml` (tests, construction ordinateur Linux/Windows/macOS) ; `android.yml` (APK signé, vérifié, déposé en « Artifact »). Actions officielles ou très répandues : `checkout`, `setup-node`, `setup-java`, `pnpm/action-setup`, `dtolnay/rust-toolchain`, `Swatinem/rust-cache`, `upload-artifact`. |
+| **Zod** | Contrats et validation | ✅ Adopté (4.x) | 1 | Uniquement dans `packages/contracts` : le cœur reste sans dépendance. Export JSON Schema pour le Blueprint. Évaluer `zod/mini` pour la taille. |
+| **pnpm workspaces** | Gestion du monorepo | ✅ Adopté (10.28) | 1 | Déjà installé (10.x). Plus strict que npm (pas de dépendances « fantômes »), plus économe en disque. Migration simple, mais elle change les habitudes : à approuver. |
+| **Turborepo** | Orchestration des builds | ⏸️ Reporter | — | Utile quand les builds deviennent lents. Aujourd'hui ils prennent quelques secondes : on mesure d'abord. |
+| **Rust** | Backend natif (Control, stockage, Runtime) | ✅ Adopter | 5 | Déjà installé (1.97). Les vérifications de sécurité vivent ici sur desktop. |
+| **Tauri 2** | Application desktop et mobile | ✅ Adopter (décision P-04) | 5 | Windows, macOS, Linux, Android et iOS via la WebView du système : applications légères. Attention : les capacités de la WebView (dont WebGPU) varient selon le système, d'où les adaptateurs de plateforme. |
+| **SQLite** | Base de données locale | ✅ Adopter | 5 | Desktop : `rusqlite` embarqué (phase 5, ADR-030). Web : SQLite en WebAssembly avec stockage OPFS, à évaluer. Remplace localStorage pour les projets. |
+| **Monaco** | Éditeur de code | ✅ Adopté (0.58.0, épinglé) | 7 | Le moteur de VS Code. Lourd (≈ 1,07 Mo gzip, plus ses « workers ») : chargé seulement à l'ouverture de l'onglet Code. Analyse de syntaxe seulement. Sur desktop, un plugin Vite l'adapte au prototype gelé (ADR-040). |
+| **CodeMirror 6** | Éditeur de code tactile | ✅ Adopté (`@codemirror/*`, versions épinglées) | 7 | Léger (≈ 215 Ko gzip) et tactile : choisi automatiquement sur écran tactile, et en repli si Monaco ne se charge pas. Même interface `EditorEngine` que Monaco. |
+| **React Flow (XYFlow)** | Éditeur visuel en graphe | ✅ Adopté (`@xyflow/react` 13.1.0, épinglé) | 8 | Le graphe est calculé à partir du Blueprint (aucune position enregistrée). Chargé à l'ouverture de l'onglet Visuel. Utilise `d3-color`, adapté au prototype gelé du desktop (ADR-040). |
+| **QuickJS (WebAssembly)** | Exécution isolée du code des projets | ✅ Adopté (`quickjs-emscripten-core` et `@jitl/quickjs-singlefile-mjs-release-sync` 0.32.0, épinglés) | 9 | Moteur JavaScript complet compilé en WebAssembly, dans un worker dédié : aucune API réseau, fichier ou système. Limites de mémoire, de pile et interruption intégrées. ≈ 690 Ko (moteur embarqué, rien à télécharger), chargé à la première exécution seulement. |
+| **WebCrypto** (API du navigateur et de la fenêtre desktop) | Chiffrement des paquets de synchronisation | ✅ Adopté (aucune dépendance) | 10 | AES-256-GCM, clé dérivée du mot de passe par PBKDF2-SHA-256 (600 000 itérations). Disponible sur le web (HTTPS ou localhost) et dans la fenêtre Tauri (contexte sécurisé vérifié). Pas de bibliothèque de chiffrement à maintenir. |
+| **Android SDK / NDK** | Construire Forge pour Android | ✅ Adopté (SDK 36/37, build-tools 36, NDK r28c) | 11 | Outils officiels de Google, téléchargés depuis dl.google.com. Rust compilé pour arm64 (téléphones) et x86_64 (émulateurs). |
+| **tauri-plugin-fs** 2 | Écrire le fichier choisi sur mobile | ✅ Adopté (mobile seulement) | 11 | Déjà dépendance du greffon de dialogue ; ouvre les adresses `content://` d'Android. Aucune commande ouverte à la page. |
+| **Tailwind CSS 3.4.17** | Styles de Hope | ✅ Adopté (remplace le CDN) | 11 | Construit localement (PostCSS) : même génération de classes que l'ancien CDN, aucune requête externe. |
+| **@fontsource/plus-jakarta-sans**, **Font Awesome Free 6.7.2** | Police et icônes de Hope | ✅ Adoptés | 11 | Fichiers livrés avec l'application (hors ligne, CSP `font-src 'self'`). |
+| **DiceBear 9.4.3** (avataaars, bottts) | Avatars de Hope | ✅ Adopté | 11 | Dessinés sur l’appareil (avant : service en ligne), chargés au premier affichage. 9.4.3 corrige une injection SVG (GHSA-gcr2-9v8m-gq45) et ne tire plus `sharp` (failles libvips). |
+| **Sucrase** | Retirer les types TypeScript avant exécution | ✅ Adopté (3.35.1, épinglé) | 9 | Transformation seulement (aucune vérification de types), rapide et légère, dans le worker du Runtime. |
+| **Ollama** | IA locale (facile) | ✅ Adopter (adaptateur) | 6 | Serveur local (port 11434 par défaut). Forge le **détecte**, il ne l'installe pas sans approbation. **En place** (phase 6), vérifié avec de vrais modèles. Côté desktop, requêtes HTTP par `ureq` 3 (Rust, synchrone, sans dépendance lourde). |
+| **llama.cpp** | IA locale (légère, contrôle fin) | ✅ Adopter (adaptateur) | 6 | Via `llama-server`, qui expose une API compatible OpenAI : un seul adaptateur générique couvre les deux, avec des réglages propres à chacun. |
+| **Fournisseurs cloud** | IA distante | 🟡 Adaptateurs génériques | 6 | Interface commune + adaptateurs. Aucun fournisseur imposé. Hope utilise aujourd'hui Gemini : il deviendra un adaptateur parmi d'autres. |
+| **Git** | Historique et évolution | ✅ Adopter (décision P-08) | 4 | Desktop : Git du système, piloté par ses commandes de plomberie (phase 4, ADR-022). Web : historique dans la base, export Git. |
+
+## Outils déjà présents, conservés
+
+- Le cœur maison `@eco/core` (événements, versions, modules, mises à jour, questionnaire) : il fonctionne, il est testé et il ne dépend de rien. Il sera **étendu**, pas remplacé.
+- Le rendu Markdown sûr et le CSS sans framework de l'interface Forge.
+
+## Comment on évalue une technologie
+
+1. Besoin réel identifié dans une phase approuvée.
+2. Prototype isolé (branche ou dossier dédié).
+3. Mesures : taille ajoutée, performance, compatibilité avec les plateformes visées, licence, maintenance du projet.
+4. Décision écrite dans [DECISIONS](DECISIONS.md).

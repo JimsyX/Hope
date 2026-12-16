@@ -1,0 +1,22 @@
+{
+  "name": "@eco/integration-tests",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Tests d'intégration : les modules des différentes phases branchés ensemble, comme dans l'application.",
+  "devDependencies": {
+    "@eco/ai-agents": "workspace:^",
+    "@eco/ai-hub": "workspace:^",
+    "@eco/blueprint": "workspace:^",
+    "@eco/code-studio": "workspace:^",
+    "@eco/contracts": "workspace:^",
+    "@eco/control": "workspace:^",
+    "@eco/core": "workspace:^",
+    "@eco/evolution": "workspace:^",
+    "@eco/forge": "workspace:^",
+    "@eco/forge-app": "workspace:^",
+    "@eco/runtime": "workspace:^",
+    "@eco/sync": "workspace:^",
+    "@eco/visual-studio": "workspace:^"
+  }
+}

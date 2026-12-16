@@ -1,0 +1,18 @@
+{
+  "name": "@eco/control",
+  "version": "0.1.0",
+  "description": "Forge Control : permissions, approbations à usage unique et journal d'audit chaîné. Aucune action sensible sans autorisation, quel que soit l'appelant.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@eco/contracts": "workspace:^",
+    "@eco/core": "workspace:^"
+  },
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "@eco/forge": "workspace:^"
+  }
+}

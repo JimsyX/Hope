@@ -1,0 +1,23 @@
+{
+  "name": "@eco/ai-agents",
+  "version": "0.1.0",
+  "description": "Agents spécialisés de l'Intelligence Hub : rôles, instructions, outils permis et permissions maximales. Analyste (lecture seule) et Architecte (propose des évolutions du Blueprint, n'intègre jamais).",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@eco/ai-hub": "workspace:^",
+    "@eco/blueprint": "workspace:^",
+    "@eco/contracts": "workspace:^",
+    "@eco/core": "workspace:^",
+    "@eco/evolution": "workspace:^",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eco/ai-providers": "workspace:^",
+    "@eco/control": "workspace:^"
+  },
+  "license": "UNLICENSED"
+}

@@ -1,0 +1,103 @@
+# Forge pour ordinateur et Android (Tauri 2)
+
+La même interface que Forge web (`apps/forge-web`), dans une application pour Windows, macOS, Linux et
+**Android**, avec un **backend Rust** qui garde ce qui doit être protégé.
+
+> **En clair** : sur ordinateur, vos données sont dans une base locale, vos clés API dans le coffre-fort
+> du système, et chaque action sensible vous est demandée dans une **fenêtre du système** : ni la page,
+> ni une IA qui la piloterait ne peuvent répondre à votre place.
+
+## Ce que fait le backend Rust
+
+| Domaine | Fichier | Garanties |
+|---|---|---|
+| Stockage | `src-tauri/src/storage.rs` | SQLite local (`forge.sqlite` dans le dossier de données de l'application). Les données de l'ancienne version navigateur sont reprises une fois, sans rien écraser. Le journal et les règles sont dans des tables que l'interface ne peut pas écrire. |
+| Forge Control | `src-tauri/src/control.rs` | Même politique que le web. Action inconnue refusée. Demandes affichées dans une fenêtre du système. Autorisations à usage unique, liées à une action et une cible, qui expirent (2 min). Journal chaîné SHA-256, secrets masqués. Changer une règle se confirme aussi dans une fenêtre du système. |
+| Coffre-fort | `src-tauri/src/secrets.rs` | Trousseau du système (macOS, Windows, Secret Service sous Linux). Une valeur n'est jamais renvoyée à l'interface. Les secrets de Hope et de Boreal sont refusés. Pas de repli « en clair » si le trousseau est indisponible. Remplacer ou supprimer un secret est demandé. |
+| IA | `src-tauri/src/ai.rs` | Moteurs locaux (Ollama `127.0.0.1:11434`, llama.cpp `127.0.0.1:8080`, réglables par `FORGE_OLLAMA_URL` / `FORGE_LLAMACPP_URL`, adresses locales uniquement) : seulement la liste des modèles et la conversation. IA distantes : HTTPS obligatoire, clé lue dans le trousseau et ajoutée par le backend, seuls les champs utiles transmis. Le contenu est reclassé en Rust : secret → refusé ; données personnelles → accord nécessaire (jeton à usage unique de Control, sinon fenêtre du système). Journal sans contenu. |
+| Fichiers | `export_file` (`src-tauri/src/lib.rs`) | Écriture uniquement à l'endroit choisi dans « Enregistrer sous » ; nom de fichier contrôlé ; journalisé. |
+
+Sécurité de la fenêtre :
+- CSP stricte : aucune ressource externe, aucun script en ligne, `eval()` refusé. Seule exception : `'wasm-unsafe-eval'`, qui permet de compiler le moteur WebAssembly du Runtime (phase 9, ADR-050).
+- `freezePrototype` est activé.
+- Seules les 19 commandes de Forge sont permises (`capabilities/main.json`, liste fermée dans `build.rs`). Aucun accès direct au système, aux fichiers ou aux fenêtres de dialogue depuis la page.
+
+Côté interface, `apps/forge-web/src/platform.ts` détecte le desktop. Il charge alors `desktop.ts`, un fichier séparé jamais chargé dans un navigateur, qui branche quatre choses sur le backend : le stockage, la porte d'autorisation, l'export et l'IA (moteurs locaux et distants).
+
+## Commandes
+
+```bash
+pnpm dev:desktop          # développement (interface rechargée à chaud)
+pnpm build:desktop        # installateurs (.deb/.AppImage, .msi/.exe, .dmg selon le système)
+pnpm test:desktop         # tests Rust : stockage, Control, coffre-fort, IA (cargo test)
+FORGE_OLLAMA_TEST=1 pnpm test:desktop   # en plus : une vraie réponse d'Ollama, s'il est lancé
+pnpm --filter @eco/forge-desktop build:check   # construction rapide, sans installateur
+xvfb-run -a pnpm --filter @eco/forge-desktop smoke   # test de fumée (Linux sans écran)
+```
+
+**Vérifier le Code Studio dans la vraie fenêtre** (Linux) : installer `webkit2gtk-driver` et `cargo install tauri-driver --locked`, lancer `tauri-driver`, puis piloter `src-tauri/target/debug/forge-desktop` en WebDriver (capacité `tauri:options.application`). Monaco, sa coloration, son analyse de syntaxe et les contrôles y ont été vérifiés (phase 7), ainsi que le graphe du Visual Studio et le glisser-déposer entre couches (phase 8), puis le Runtime (phase 9) : approbation dans la fenêtre native, moteur WebAssembly fonctionnel, aucune API réseau dans le moteur, boucle infinie arrêtée à 5 s, fenêtre toujours réactive. Phase 10 : un paquet chiffré créé dans le navigateur a été reçu dans la fenêtre (mot de passe, plan, approbation native, projet ajouté) ; un paquet chiffré a été créé et enregistré par la fenêtre « Enregistrer » du système, puis relu avec son mot de passe.
+
+## Android
+
+Le même projet produit l'application Android (`src-tauri/gen/android`, versionné). Différences avec
+l'ordinateur, voulues et expliquées dans l'interface :
+
+- **pas de coffre-fort** pour l'instant (Keystore Android non relié) : enregistrer une clé est refusé,
+  les IA distantes se configurent sur l'ordinateur ;
+- pas de moteur d'IA local ;
+- éditeur de code CodeMirror (écran tactile) ;
+- « Enregistrer » ouvre le sélecteur de documents d'Android (le fichier est écrit par le backend).
+
+```bash
+export ANDROID_HOME=/chemin/vers/android-sdk NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358
+rustup target add aarch64-linux-android x86_64-linux-android
+pnpm --filter @eco/forge-desktop tauri android build --debug --apk --target aarch64   # APK de test (téléphone)
+pnpm --filter @eco/forge-desktop tauri android dev                                    # appareil branché en USB
+```
+
+L'APK de test est signé avec la clé de débogage : on peut l'installer sur son téléphone (« sources
+inconnues » autorisées). Une version publiée sur le Play Store demandera une **clé de signature**, à
+garder hors du dépôt (`keystore.properties` est ignoré par Git).
+
+### APK construit par GitHub (sans rien installer)
+
+Le workflow `.github/workflows/android.yml` construit l'APK à chaque envoi sur `main` ou sur une
+branche `claude/…` (sauf si seule la documentation change), et à la main depuis l'onglet **Actions**
+une fois le fichier présent sur `main`. Il produit un APK pour téléphones ARM 64 et 32 bits
+(Android 7 ou plus), le signe (`scripts/sign-android.sh`), vérifie son contenu (identifiant,
+processeurs, permissions) et le dépose dans **Actions → la construction → Artifacts → forge-android**
+(gardé 30 jours, avec son empreinte SHA-256).
+
+**Signature.** Sans réglage, une clé **temporaire** est créée à chaque construction : l'APK
+s'installe, mais il faut désinstaller l'ancienne version avant d'installer la suivante. Pour que
+chaque version remplace la précédente, crée une fois ta clé permanente sur ton ordinateur :
+
+```bash
+keytool -genkeypair -keystore forge-release.jks -storetype PKCS12 -alias forge \
+  -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Forge"
+base64 -w0 forge-release.jks > forge-release.jks.base64      # sous macOS : base64 -i forge-release.jks
+```
+
+puis, dans GitHub : **Settings → Secrets and variables → Actions → New repository secret** :
+
+| Secret | Valeur |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | le contenu de `forge-release.jks.base64` |
+| `ANDROID_KEYSTORE_PASSWORD` | le mot de passe choisi pour le fichier |
+| `ANDROID_KEY_ALIAS` | `forge` |
+| `ANDROID_KEY_PASSWORD` | (facultatif) seulement s'il diffère du précédent |
+
+Garde `forge-release.jks` et son mot de passe en lieu sûr, **hors du dépôt** : sans eux, aucune mise
+à jour de l'application ne pourra plus remplacer celle installée (ni sur le Play Store). Les secrets
+ne sont jamais affichés dans les journaux de GitHub, et ne sont pas transmis aux constructions
+lancées depuis une copie (« fork ») du dépôt.
+
+**iOS** : `tauri ios init` puis `tauri ios build` sur un **Mac avec Xcode** (impossible sous Linux).
+
+**Prérequis** : Rust stable, et sous Linux `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev libdbus-1-dev`.
+
+## Limites connues (prochaines phases)
+
+- **Actions exécutées dans la page.** Les projets et les modules sont encore modifiés par le code de la page : le backend décide et journalise, mais il ne peut pas encore empêcher une page compromise de modifier ses propres données. Les actions exécutées par Rust (secrets, fichiers, puis exécution et IA locale) sont, elles, entièrement contrôlées. Ces opérations passeront côté Rust avec Forge Runtime.
+- **Identité de l'acteur.** L'acteur (« vous » ou un agent IA) est déclaré par la page. Une page compromise ne peut pas valider une demande, mais elle pourrait se présenter comme « vous » pour une action autorisée d'office (modifier un projet). Les agents IA tourneront côté Rust (phase 6), qui les identifiera lui-même.
+- **Plateformes.** Construction et test de fumée vérifiés sous Linux. Windows et macOS sont construits par la CI (`.github/workflows/ci.yml`), Android par `.github/workflows/android.yml`. Les installateurs ne sont pas signés ; l'APK l'est (clé permanente si configurée, sinon temporaire).

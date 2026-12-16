@@ -1,0 +1,20 @@
+{
+  "name": "@eco/visual-studio",
+  "version": "0.1.0",
+  "description": "Visual Studio, sans interface : graphe construit à partir du Blueprint, modifications visuelles traduites en Blueprint, disposition automatique, vérification de la cohérence avec le code.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@eco/blueprint": "workspace:^",
+    "@eco/code-studio": "workspace:^",
+    "@eco/contracts": "workspace:^",
+    "@eco/evolution": "workspace:^"
+  },
+  "devDependencies": {
+    "@eco/core": "workspace:^"
+  },
+  "license": "UNLICENSED"
+}

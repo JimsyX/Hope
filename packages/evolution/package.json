@@ -1,0 +1,20 @@
+{
+  "name": "@eco/evolution",
+  "version": "0.1.0",
+  "description": "Forge Evolution : préparer une modification à part, la vérifier, l'intégrer après autorisation, revenir en arrière. Dépôt en base (web) ou Git (desktop, outils).",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./git": "./src/git-repo.ts"
+  },
+  "dependencies": {
+    "@eco/blueprint": "workspace:^",
+    "@eco/contracts": "workspace:^",
+    "@eco/core": "workspace:^"
+  },
+  "devDependencies": {
+    "@eco/control": "workspace:^"
+  },
+  "license": "UNLICENSED"
+}

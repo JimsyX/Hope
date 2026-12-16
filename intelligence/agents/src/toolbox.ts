@@ -1,0 +1,74 @@
+import type { HubRequest, HubResult } from '@eco/ai-hub';
+import type { AgentRole } from '@eco/contracts';
+import { BLUEPRINT_FILE, type StagedChange, type VerificationReport } from '@eco/evolution';
+import { AGENTS, type AgentTool } from './roles.ts';
+
+/** Un agent a tenté un outil qui ne fait pas partie de son rôle : rien n'a été fait. */
+export class AgentToolDenied extends Error {
+  override name = 'AgentToolDenied';
+  constructor(
+    readonly role: AgentRole,
+    readonly tool: AgentTool | string,
+  ) {
+    super(`L’agent « ${AGENTS[role].label} » n’a pas accès à l’outil « ${tool} ».`);
+  }
+}
+
+/** Ce que l'application met à disposition. Chaque agent n'en reçoit qu'une partie. */
+export interface AgentDeps {
+  projectId: string;
+  /** Le Blueprint stable du projet (texte JSON). */
+  readBlueprint(): Promise<string>;
+  /** L'Intelligence Hub (facultatif : sans lui, les agents restent déterministes). */
+  hub?: { run(request: HubRequest, signal?: AbortSignal): Promise<HubResult> };
+  /** Evolution du projet : seule la préparation est exposée, jamais l'intégration. */
+  evolution?: {
+    prepare(input: { title: string; author: string; changes: Record<string, string | null> }): Promise<StagedChange>;
+    verify(change: StagedChange): Promise<VerificationReport>;
+  };
+}
+
+export interface AgentToolbox {
+  readonly role: AgentRole;
+  /** Auteur inscrit dans les propositions et le journal. */
+  readonly author: string;
+  readonly projectId: string;
+  readonly hasAI: boolean;
+  readBlueprint(): Promise<string>;
+  ask(request: Omit<HubRequest, 'agent' | 'projectId'>, signal?: AbortSignal): Promise<HubResult>;
+  /** Prépare une proposition qui ne touche que le Blueprint ; renvoie aussi sa vérification. */
+  proposeBlueprint(title: string, content: string): Promise<{ change: StagedChange; report: VerificationReport }>;
+}
+
+/**
+ * La boîte à outils d'un agent : uniquement les outils de son rôle, avec son identité imposée
+ * (il ne peut ni parler au nom d'un autre agent, ni viser un autre projet, ni intégrer).
+ */
+export function toolbox(role: AgentRole, deps: AgentDeps): AgentToolbox {
+  const def = AGENTS[role];
+  const need = (tool: AgentTool) => {
+    if (def.status !== 'active' || !def.tools.includes(tool)) throw new AgentToolDenied(role, tool);
+  };
+  const author = `agent:${role}`;
+  return {
+    role,
+    author,
+    projectId: deps.projectId,
+    hasAI: def.tools.includes('ai.ask') && !!deps.hub,
+    async readBlueprint() {
+      need('blueprint.read');
+      return deps.readBlueprint();
+    },
+    async ask(request, signal) {
+      need('ai.ask');
+      if (!deps.hub) throw new Error('Aucune IA n’est branchée.');
+      return deps.hub.run({ ...request, system: request.system ?? def.instructions, agent: role, projectId: deps.projectId }, signal);
+    },
+    async proposeBlueprint(title, content) {
+      need('evolution.prepare');
+      if (!deps.evolution) throw new Error('Le versionnage du projet n’est pas disponible.');
+      const change = await deps.evolution.prepare({ title, author, changes: { [BLUEPRINT_FILE]: content } });
+      return { change, report: await deps.evolution.verify(change) };
+    },
+  };
+}

@@ -1,0 +1,69 @@
+import react from '@vitejs/plugin-react';
+import { readFile } from 'node:fs/promises';
+import { defineConfig, type Plugin } from 'vite';
+
+/**
+ * Sur ordinateur, Tauri gèle `Object.prototype` (freezePrototype, ADR-028). Quelques bibliothèques
+ * affectent alors une propriété que le prototype gelé interdit (`x.toString = …`,
+ * `prototype.constructor = …`, `table["constructor"] = …`). On réécrit ces affectations en
+ * `Object.defineProperty(…)`, strictement équivalent, plutôt que de retirer la protection (ADR-040).
+ * Seuls les fichiers listés sont touchés, et chaque correctif doit s'appliquer : si une bibliothèque
+ * change, la construction échoue et on revérifie (« pnpm test:e2e » gèle aussi le prototype).
+ */
+const TARGETS = /(monaco-editor[\\/]esm|d3-color[\\/]dist)[\\/]/;
+const MONACO = /monaco-editor[\\/]esm[\\/]/;
+const ASSIGN = /^(\s*)([A-Za-z_$][\w$]*)\.(toString|valueOf|toLocaleString)\s*=\s*([^;\n]+);[ \t]*$/gm;
+const define = (target: string, key: string, value: string) => `Object.defineProperty(${target}, ${key}, { value: ${value}, writable: true, configurable: true, enumerable: true });`;
+const PATCHES: { file: RegExp; from: string; to: string }[] = [
+  // Monaco : mots-clés des langages (dont « constructor ») rangés dans un objet simple.
+  { file: /monarch[\\/]monarchCompile\.js$/, from: '        result[e] = true;', to: `        ${define('result', 'e', 'true')}` },
+  // d3-color (utilisé par le graphe du Visual Studio) : `prototype.constructor = constructor`.
+  { file: /d3-color[\\/]dist[\\/]d3-color\.mjs$/, from: '  prototype.constructor = constructor;', to: `  ${define('prototype', "'constructor'", 'constructor')}` },
+];
+
+export function rewriteFrozenAssignments(code: string, id = ''): string {
+  let out = MONACO.test(id) || id === '' ? code.replace(ASSIGN, (_m, indent: string, target: string, prop: string, value: string) => `${indent}${define(target, `'${prop}'`, value)}`) : code;
+  for (const p of PATCHES) {
+    if (!p.file.test(id)) continue;
+    if (!out.includes(p.from)) throw new Error(`Correctif non applicable à ${id} : vérifier la compatibilité avec « freezePrototype ».`);
+    out = out.replace(p.from, p.to);
+  }
+  return out;
+}
+
+function frozenPrototype(): Plugin {
+  return {
+    name: 'forge:frozen-prototype',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!TARGETS.test(id)) return null;
+      const out = rewriteFrozenAssignments(code, id);
+      return out === code ? null : { code: out, map: null };
+    },
+  };
+}
+
+export default defineConfig({
+  plugins: [react(), frozenPrototype()],
+  server: { port: 3001, host: '0.0.0.0' },
+  optimizeDeps: {
+    esbuildOptions: {
+      // Même réécriture en développement (dépendances pré-empaquetées par esbuild).
+      plugins: [
+        {
+          name: 'forge:frozen-prototype',
+          setup(build) {
+            build.onLoad({ filter: /(monaco-editor[\\/]esm[\\/].*\.js|d3-color[\\/]dist[\\/]d3-color\.mjs)$/ }, async (args) => ({ contents: rewriteFrozenAssignments(await readFile(args.path, 'utf8'), args.path), loader: 'js' }));
+          },
+        },
+      ],
+    },
+  },
+  worker: { format: 'es' },
+  build: {
+    target: 'es2022',
+    // Chaque module Forge est un fichier séparé, chargé à son activation.
+    // Monaco (éditeur de code) est volontairement lourd : chargé seulement à l'ouverture du Code Studio.
+    chunkSizeWarningLimit: 300,
+  },
+});

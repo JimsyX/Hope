@@ -1,0 +1,21 @@
+import { defineConfig, type Plugin } from 'vite';
+import react from '@vitejs/plugin-react';
+
+/**
+ * Politique de sécurité du contenu de la version construite : aucune ressource externe, aucun
+ * script en ligne. (Le mode développement en a besoin pour le rechargement à chaud.)
+ */
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'";
+function contentSecurityPolicy(): Plugin {
+  return {
+    name: 'boreal-csp',
+    apply: 'build',
+    transformIndexHtml: (html) => html.replace('<head>', `<head>\n    <meta http-equiv="Content-Security-Policy" content="${CSP}" />`),
+  };
+}
+
+export default defineConfig({
+  plugins: [react(), contentSecurityPolicy()],
+  server: { port: 3100 },
+  preview: { port: 4175 },
+});

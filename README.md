@@ -1,20 +1,70 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+# Écosystème Forge · Hope · Boreal
 
-# Run and deploy your AI Studio app
+Trois applications, **un seul cerveau** :
 
-This contains everything you need to run your app locally.
+| Application | Rôle | État |
+|---|---|---|
+| **Forge** (`apps/forge-web`, `apps/forge-desktop`) | Outils de création : musique, vidéo, 3D, jeux, moteurs graphiques, applications, sites, publication | En construction : socle complet, 17 modules, Control, Blueprint, Evolution ; web et ordinateur (Tauri 2) |
+| **Hope** (`brands/hope`) | Bien-être et maison (inventaire, recettes, ménage gamifié) | Application existante, à brancher sur le cerveau |
+| **Boreal** (`brands/boreal`) | Divertissement et jeux | À venir |
 
-View your app in AI Studio: https://ai.studio/apps/drive/14R_c8_dn-4gZG-dsgd72-Qm471D8uiwg
+Le cerveau, `@eco/core` (`core/`), contient tout ce qui sert aux trois : modules versionnés, mises à jour avec retour arrière, événements, stockage, questionnaires, règles et IA de dernier recours.
 
-## Run Locally
+## Démarrer
 
-**Prerequisites:**  Node.js
+Prérequis : Node.js 22.12 ou plus et pnpm 10 (`corepack enable` l'active automatiquement).
 
+```bash
+pnpm install
+pnpm dev:forge     # Forge sur http://localhost:3001
+pnpm test          # tous les tests : chaque paquet, l'intégration entre phases, les marques
+pnpm test:e2e      # parcours complet de Forge dans un navigateur (Playwright)
+pnpm typecheck
+pnpm build:forge   # version de production (apps/forge-web/dist)
+pnpm dev:desktop   # Forge pour ordinateur (Tauri 2 ; prérequis : apps/forge-desktop/README.md)
+pnpm test:desktop  # tests du backend Rust
+```
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+IA locale (facultative, hors ligne) : installez [Ollama](https://ollama.com), puis par exemple
+`ollama pull qwen2.5:3b`. Forge le détecte tout seul (page Forge AI → Intelligence Hub). Sans moteur,
+tout fonctionne quand même : règles et connaissances d'abord, l'IA n'est qu'un dernier recours.
+
+Hope : `pnpm dev:hope`. La clé `GEMINI_API_KEY` se place dans `brands/hope/apps/hope-home/.env.local` ; elle reste côté serveur (relais) et n'est jamais envoyée au navigateur.
+
+## Organisation
+
+```
+core/                        @eco/core  — le cerveau commun (aucune dépendance)
+packages/
+  forge-domain/              @eco/forge — modules et logique de Forge (sans interface)
+  contracts/                 @eco/contracts — contrats validés (Zod) : manifestes, permissions, Blueprint
+  control/                   @eco/control — Forge Control : permissions, approbations, journal
+  blueprint/                 @eco/blueprint — validation des Blueprints (structure, cohérence, code)
+  evolution/                 @eco/evolution — préparer, vérifier, intégrer, revenir en arrière
+studio/
+  code/                      @eco/code-studio — Code Studio : brouillon, recherche, propositions vers Evolution
+  visual/                    @eco/visual-studio — Visual Studio : le Blueprint en graphe, modifiable, vérifié contre le code
+runtime/
+  host/                      @eco/runtime — Runtime : exécution isolée (QuickJS/WebAssembly dans un worker), limites, journal
+sync/                        @eco/sync — Sync : paquets chiffrés entre appareils, conflits tranchés par l'humain, annulation
+intelligence/
+  hub/                       @eco/ai-hub — Intelligence Hub : confidentialité, politique, routage (local d'abord)
+  providers/                 @eco/ai-providers — moteurs : Ollama, llama.cpp, compatibles OpenAI
+  agents/                    @eco/ai-agents — agents Analyste et Architecte (les 4 autres sont déclarés)
+apps/
+  forge-web/                 interface web de Forge (React + Vite)
+  forge-desktop/             Forge pour ordinateur et Android (Tauri 2 + Rust : SQLite, coffre-fort, Control)
+brands/
+  hope/apps/hope-home/       application Hope (maison et bien-être), données dans l'espace HOPE
+  boreal/apps/boreal-home/   application Boreal (ludothèque des jeux créés avec Forge)
+tests/e2e/                   tests de bout en bout (Playwright : Forge, Hope, Boreal)
+tests/brands/                tests d'isolation des marques
+tests/integration/           tests entre phases (un « appareil » Forge complet, branché comme l'application)
+.github/workflows/           vérifications automatiques (ci.yml) et APK Android (android.yml)
+docs/                        audit, architecture, feuille de route, décisions…
+```
+
+Les noms des paquets (`@eco/*`) n'ont pas changé : seuls les dossiers ont été déplacés.
+La structure cible complète est décrite dans [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) ;
+les dossiers des systèmes à venir (`sync/`…)
+seront créés à leur phase de la [feuille de route](docs/ROADMAP.md).
