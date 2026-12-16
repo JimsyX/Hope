@@ -6,6 +6,7 @@ export default defineConfig({
       'core/test/**/*.test.ts',
       'packages/*/test/**/*.test.ts',
       'intelligence/*/test/**/*.test.ts',
+      'studio/*/test/**/*.test.ts',
       'apps/*/test/**/*.test.ts',
       'brands/*/apps/*/test/**/*.test.ts',
     ],

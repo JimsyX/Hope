@@ -88,7 +88,7 @@ forge/                         (racine du monorepo)
 │  ├─ providers/               ollama/, llamacpp/, openai-compatible/, anthropic/, gemini/
 │  └─ agents/                  Architect, Developer, Analyst, Tester, Optimizer, Maintainer
 ├─ studio/
-│  ├─ code/                    Code Studio (éditeur, arborescence, recherche)
+│  ├─ code/                    ✅ Code Studio (@eco/code-studio : brouillon, arborescence, recherche, propositions)
 │  └─ visual/                  Visual Studio (graphe nodal)
 ├─ runtime/
 │  ├─ host/                    API TypeScript du runtime
@@ -300,10 +300,18 @@ Rôle : IA hybride locale/cloud, routage, agents. Spécification : [AI_ARCHITECT
 
 | Studio | Rôle | Technologie évaluée | Contrat partagé |
 |---|---|---|---|
-| Code Studio | édition, fichiers, recherche, débogage, analyse, dépendances | Monaco (desktop/web), CodeMirror 6 en repli mobile | lit et écrit via `ProjectFS` + `Control` |
+| Code Studio | édition, fichiers, recherche, débogage, analyse, dépendances | ✅ Monaco (desktop/web), CodeMirror 6 sur écran tactile | lit la version stable d'Evolution, écrit un **brouillon**, propose via Evolution ; l'intégration passe par Control |
 | Visual Studio | composants, connexions de modules, graphe nodal, architecture, interfaces | React Flow (`@xyflow/react`) | lit et écrit le **Blueprint** |
 
 Les deux studios manipulent le **même projet** : le Visual Studio modifie le Blueprint, qui reste synchronisé avec les fichiers grâce aux règles de cohérence de `BLUEPRINT_SPEC`.
+
+**Code Studio en place (phase 7).**
+- `studio/code` (`@eco/code-studio`) ne dépend d'aucune interface : `CodeWorkspace` garde un brouillon (fichiers modifiés, ajoutés, supprimés) dans un stockage versionné, au-dessus de la version stable d'Evolution. Fermer Forge ne perd rien.
+- Le brouillon ne touche **jamais** la version stable : « Proposer » prépare une proposition dans Evolution (mêmes contrôles qu'une proposition d'agent), puis l'intégration se fait dans l'onglet Blueprint, avec Control (supprimer un fichier demande une approbation).
+- Si la version stable a changé entre-temps, les fichiers concernés sont signalés en **conflit** : rien n'est écrasé, l'humain choisit « garder ma version » ou « prendre la version stable ».
+- Chemins sûrs uniquement (relatifs, sans `..`, ni `.git`, `node_modules`, `.forge`), 1 Mo par fichier, 2 000 fichiers.
+- L'interface (`apps/forge-web/src/editor`) choisit le moteur : Monaco sur ordinateur, CodeMirror 6 sur écran tactile (`EditorEngine`, même contrat). Les deux sont chargés seulement à l'ouverture de l'onglet Code.
+- « Tester » signifie aujourd'hui : contrôles d'Evolution + erreurs de syntaxe de l'éditeur. L'exécution des tests attend le Runtime isolé (phase 9).
 
 ## 5. Isolation des marques
 
@@ -357,7 +365,7 @@ L'interface masque ou désactive ce qui n'est pas disponible, avec une explicati
 | Contrats | Vitest + schémas Zod | toute implémentation d'un contrat passe la même suite (ex. tous les adaptateurs `Database`) | à chaque modification |
 | Rust | `cargo test` | runtime, secrets, permissions côté backend | à chaque modification Rust |
 | Compatibilité | Vitest (`tests/compat`) | module en version N+1 face aux dépendants et aux données en version N (migrations) | avant toute intégration (Evolution) |
-| De bout en bout | Playwright (`tests/e2e`) | parcours principaux de Forge Web ; Desktop via WebDriver Tauri plus tard | avant chaque fusion |
+| De bout en bout | Playwright (`tests/e2e`) | parcours principaux de Forge Web ; Desktop vérifié via WebDriver Tauri (`tauri-driver`, à la main pour l'instant) | avant chaque fusion |
 | Sécurité | tests dédiés | refus de permission, contournement par un agent, fuite de secret dans les journaux | à chaque modification de Control, Hub ou Runtime |
 | Performance | mesures scriptées | temps de démarrage, poids des bundles, mémoire | à chaque jalon ; budgets dans [CONVENTIONS](CONVENTIONS.md) |
 

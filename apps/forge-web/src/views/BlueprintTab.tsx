@@ -3,7 +3,6 @@ import { validateBlueprint, type Issue } from '@eco/blueprint';
 import { bumpVersion, GateRefusedError, gt } from '@eco/core';
 import {
   BLUEPRINT_FILE,
-  compact,
   ConflictError,
   type Evolution,
   type CommitInfo,
@@ -11,6 +10,7 @@ import {
   type VerificationReport,
 } from '@eco/evolution';
 import { useEffect, useMemo, useState } from 'react';
+import { DiffView } from '../components/Diff.tsx';
 import { Badge, Card } from '../components/ui.tsx';
 import { KIND_LABELS } from '../control.ts';
 import { blueprintJson, evolutionFor, HUMAN_AUTHOR } from '../evolution.ts';
@@ -193,22 +193,7 @@ export default function BlueprintTab({ project }: { project: Project }) {
           <p className="muted small">
             Permissions nécessaires : {r.kinds.map((k) => `${KIND_LABELS[k]?.icon ?? ''} ${KIND_LABELS[k]?.label ?? k}`).join(' · ')}
           </p>
-          {r.diff.files.map((f) => (
-            <details key={f.path} open>
-              <summary>
-                <code>{f.path}</code> <span className="diff-add">+{f.added}</span> <span className="diff-del">−{f.removed}</span>
-              </summary>
-              <pre className="code diff" aria-label={`Différences dans ${f.path}`}>
-                {compact(f.lines).map((l, i) =>
-                  l === null ? (
-                    <span key={i} className="diff-gap">⋯{'\n'}</span>
-                  ) : (
-                    <span key={i} className={l.op === '+' ? 'diff-add' : l.op === '-' ? 'diff-del' : undefined}>{`${l.op} ${l.text}\n`}</span>
-                  ),
-                )}
-              </pre>
-            </details>
-          ))}
+          <DiffView files={r.diff.files} />
           <div className="row">
             <button className="btn btn-primary" disabled={busy || !r.ok} onClick={() => void act((evo) => evo.integrate(change))}>Intégrer</button>
             <button className="btn" disabled={busy} onClick={() => void act((evo) => evo.discard(change))}>Abandonner</button>

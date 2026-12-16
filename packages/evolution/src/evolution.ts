@@ -136,6 +136,18 @@ export class Evolution {
   /** Vérifie une modification : comparaison, contrôles, permissions nécessaires. */
   async verify(change: StagedChange): Promise<VerificationReport> {
     const [base, proposed] = await Promise.all([this.repo.readTree(change.base), this.repo.readTree(change.commit)]);
+    return this.runChecks(base, proposed);
+  }
+
+  /**
+   * Vérifie un contenu qui n'a pas encore été préparé (brouillon du Code Studio) par rapport
+   * à la version stable actuelle. Rien n'est enregistré.
+   */
+  async check(tree: FileTree): Promise<VerificationReport> {
+    return this.runChecks((await this.current()).tree, tree);
+  }
+
+  private async runChecks(base: FileTree, proposed: FileTree): Promise<VerificationReport> {
     const diff = diffTrees(base, proposed);
     const checks: CheckResult[] = [];
     for (const check of this.checks) {

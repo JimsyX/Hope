@@ -295,3 +295,100 @@ test('Intelligence Hub : un modèle local répond, et l’Architecte propose à 
   await expect(page.getByText('Proposition : Architecte : Lucioles cachées')).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+/** Ouvre l'onglet Code d'un projet et attend l'éditeur. */
+async function openCode(page: Page, engine: 'monaco' | 'codemirror' = 'monaco') {
+  await page.locator('.tabs a', { hasText: 'Code' }).first().click();
+  await expect(page.locator(engine === 'monaco' ? '.monaco-editor' : '.cm-editor')).toBeVisible({ timeout: 20_000 });
+}
+
+/** Saisit du texte dans l'éditeur (sans fermeture automatique des guillemets). */
+async function typeInEditor(page: Page, text: string, replace = false) {
+  await page.locator('.studio-editor').click();
+  if (replace) await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.insertText(text);
+}
+
+test('Code Studio : ouvrir, modifier, comparer, vérifier, proposer, intégrer', async ({ page }) => {
+  test.setTimeout(120_000);
+  // Comme dans l'application pour ordinateur (Tauri « freezePrototype ») : Monaco doit fonctionner.
+  await page.addInitScript(() => Object.freeze(Object.prototype));
+  const errors = watchErrors(page);
+  await createProject(page);
+  await openCode(page);
+  await expect(page.locator('.studio-bar')).toContainText('forge.blueprint.json');
+
+  // Créer un fichier et l'écrire.
+  await page.getByLabel('Nouveau fichier').fill('src/jeu.ts');
+  await page.getByRole('button', { name: 'Créer' }).click();
+  await expect(page.locator('.studio-bar')).toContainText('src/jeu.ts');
+  await typeInEditor(page, 'export const vitesse = ;\n');
+  // L'éditeur signale l'erreur de syntaxe (analyse dans un « worker » local).
+  await page.getByRole('link', { name: 'Vérifier' }).click();
+  await expect(page.getByLabel('Erreurs de syntaxe')).toContainText('src/jeu.ts:1', { timeout: 20_000 });
+  await typeInEditor(page, 'export const vitesse = 2;\n', true);
+  await expect(page.getByLabel('Erreurs de syntaxe')).toHaveCount(0, { timeout: 20_000 });
+
+  // Le brouillon survit à un rechargement.
+  await page.reload();
+  await expect(page.locator('.monaco-editor')).toBeVisible({ timeout: 20_000 });
+  await page.locator('.file-list button', { hasText: 'jeu.ts' }).click();
+  await expect(page.locator('.monaco-editor .view-lines')).toContainText('vitesse = 2');
+
+  // Comparer.
+  await expect(page.getByRole('link', { name: 'Modifications (1)' })).toBeVisible();
+  await expect(page.getByLabel('Différences dans src/jeu.ts')).toContainText('+ export const vitesse = 2;');
+
+  // Rechercher.
+  await page.getByRole('link', { name: 'Rechercher' }).click();
+  await page.getByLabel('Rechercher dans le code').fill('vitesse');
+  await expect(page.getByLabel('Résultats de recherche')).toContainText('src/jeu.ts:1');
+
+  // Vérifier : un secret dans un fichier bloque la proposition.
+  await page.getByLabel('Nouveau fichier').fill('src/api.ts');
+  await page.getByRole('button', { name: 'Créer' }).click();
+  await typeInEditor(page, `const cle = "sk-proj-${'A'.repeat(30)}";\n`);
+  await page.getByRole('link', { name: 'Vérifier' }).click();
+  await click(page, 'Vérifier le brouillon');
+  await expect(page.getByLabel('Contrôles du brouillon')).toContainText('À corriger');
+  await expect(page.getByLabel('Contrôles du brouillon')).toContainText('ressemble à un secret');
+  await click(page, 'Supprimer');
+  await click(page, 'Vérifier le brouillon');
+  await expect(page.getByLabel('Contrôles du brouillon')).toContainText('Prêt à proposer');
+
+  // Proposer, puis intégrer depuis l'onglet Blueprint.
+  await page.getByLabel('Titre de la proposition').fill('Vitesse du jeu');
+  await page.getByRole('button', { name: 'Proposer' }).click();
+  await expect(page.locator('.notice[role=status]')).toContainText('Proposition préparée : Vitesse du jeu');
+  await expect(page.getByRole('link', { name: 'Modifications (0)' })).toBeVisible();
+  await page.getByRole('link', { name: 'Ouvrez l’onglet Blueprint' }).click();
+  const card = page.locator('.card', { hasText: 'Proposition : Vitesse du jeu' });
+  await expect(card).toContainText('src/jeu.ts');
+  await card.getByRole('button', { name: 'Intégrer' }).click();
+  await expect(page.getByText('Proposition : Vitesse du jeu')).toHaveCount(0);
+  await expect(page.getByLabel('Historique du Blueprint')).toContainText('Vitesse du jeu');
+
+  // La version stable contient maintenant le fichier.
+  await openCode(page);
+  await page.locator('.file-list button', { hasText: 'jeu.ts' }).click();
+  await expect(page.locator('.monaco-editor .view-lines')).toContainText('vitesse = 2');
+  await expect(page.locator('.file-list .file-status')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('Code Studio sur écran tactile : CodeMirror', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  const errors = watchErrors(page);
+  await createProject(page);
+  await openCode(page, 'codemirror');
+  await expect(page.getByLabel('Éditeur', { exact: true })).toHaveValue('codemirror');
+  await page.getByLabel('Nouveau fichier').fill('notes.md');
+  await page.getByRole('button', { name: 'Créer' }).click();
+  await page.locator('.cm-content').click();
+  await page.keyboard.insertText('# Idées\n');
+  await expect(page.getByRole('link', { name: 'Modifications (1)' })).toBeVisible();
+  await expect(page.getByLabel('Différences dans notes.md')).toContainText('+ # Idées');
+  expect(errors).toEqual([]);
+  await context.close();
+});

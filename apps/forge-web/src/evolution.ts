@@ -1,5 +1,6 @@
 import { toBlueprintV1, type Project } from '@eco/forge';
 import { namespaced } from '@eco/core';
+import { CodeWorkspace } from '@eco/code-studio';
 import { BLUEPRINT_FILE, blueprintChecks, Evolution, MemoryRepository } from '@eco/evolution';
 import { localUserGate } from './control.ts';
 import { appStorage } from './platform.ts';
@@ -30,4 +31,16 @@ export function evolutionFor(project: Project): Promise<Evolution> {
     evo.catch(() => evolutions.delete(project.id));
   }
   return evo;
+}
+
+/** Brouillon du Code Studio d'un projet (chargé à la demande), au-dessus de son Evolution. */
+const workspaces = new Map<string, Promise<CodeWorkspace>>();
+export function workspaceFor(project: Project): Promise<CodeWorkspace> {
+  let ws = workspaces.get(project.id);
+  if (!ws) {
+    ws = evolutionFor(project).then((evolution) => CodeWorkspace.open({ evolution, storage: namespaced(appStorage(), `eco:forge:code:${project.id}`) }));
+    workspaces.set(project.id, ws);
+    ws.catch(() => workspaces.delete(project.id));
+  }
+  return ws;
 }

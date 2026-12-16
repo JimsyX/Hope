@@ -1,0 +1,20 @@
+{
+  "name": "@eco/code-studio",
+  "version": "0.1.0",
+  "description": "Code Studio, sans interface : brouillon des fichiers d'un projet au-dessus d'Evolution (jamais la version stable), recherche, lien avec le Blueprint, vérification et proposition.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@eco/blueprint": "workspace:^",
+    "@eco/contracts": "workspace:^",
+    "@eco/core": "workspace:^",
+    "@eco/evolution": "workspace:^"
+  },
+  "devDependencies": {
+    "@eco/control": "workspace:^"
+  },
+  "license": "UNLICENSED"
+}

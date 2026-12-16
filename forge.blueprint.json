@@ -10,7 +10,7 @@
     "description": "Plateforme modulaire de création (Forge), de bien-être (Hope) et de divertissement (Boreal), sur un cerveau commun.",
     "license": "UNLICENSED"
   },
-  "version": "0.2.0",
+  "version": "0.3.0",
   "goals": [
     { "id": "g.create", "text": "Créer tout type de projet sans avoir besoin de coder" },
     { "id": "g.safe", "text": "Aucune action sensible sans approbation humaine, tout est journalisé" },
@@ -26,6 +26,7 @@
     { "id": "f.desktop", "name": "Forge pour ordinateur : base locale, coffre-fort du système, approbations dans des fenêtres du système", "status": "done", "goals": ["g.create", "g.safe"] },
     { "id": "f.ai-hub", "name": "Intelligence Hub : IA locale d'abord, confidentialité garantie, aucune clé dans l'interface", "status": "done", "goals": ["g.create", "g.safe"] },
     { "id": "f.agents", "name": "Agents Analyste et Architecte : lisent et proposent, n'intègrent jamais", "status": "done", "goals": ["g.create", "g.evolve", "g.safe"] },
+    { "id": "f.code-studio", "name": "Code Studio : ouvrir, modifier, comparer, vérifier et proposer du code, sans toucher directement la version stable", "status": "done", "goals": ["g.create", "g.evolve", "g.safe"] },
     { "id": "f.hope-relay", "name": "Relais IA de Hope : la clé reste côté serveur", "status": "done", "goals": ["g.safe"] }
   ],
   "architecture": {
@@ -33,6 +34,7 @@
     "layers": [
       { "id": "l.apps", "name": "Applications", "components": ["c.forge-web", "c.forge-desktop", "c.hope-home"] },
       { "id": "l.services", "name": "Services", "components": ["c.forge-domain", "c.control", "c.blueprint", "c.evolution"] },
+      { "id": "l.studios", "name": "Studios", "components": ["c.code-studio"] },
       { "id": "l.intelligence", "name": "Intelligence", "components": ["c.ai-hub", "c.ai-providers", "c.ai-agents"] },
       { "id": "l.foundations", "name": "Fondations", "components": ["c.core", "c.contracts"] }
     ],
@@ -42,6 +44,7 @@
       { "id": "c.control", "name": "Forge Control (@eco/control)", "paths": ["packages/control/src/**"] },
       { "id": "c.blueprint", "name": "Forge Blueprint (@eco/blueprint)", "paths": ["packages/blueprint/src/**"] },
       { "id": "c.evolution", "name": "Forge Evolution (@eco/evolution)", "paths": ["packages/evolution/src/**"] },
+      { "id": "c.code-studio", "name": "Code Studio (@eco/code-studio)", "paths": ["studio/code/src/**"] },
       { "id": "c.ai-hub", "name": "Intelligence Hub (@eco/ai-hub)", "paths": ["intelligence/hub/src/**"] },
       { "id": "c.ai-providers", "name": "Moteurs d'IA : Ollama, llama.cpp, compatibles OpenAI (@eco/ai-providers)", "paths": ["intelligence/providers/src/**"] },
       { "id": "c.ai-agents", "name": "Agents spécialisés (@eco/ai-agents)", "paths": ["intelligence/agents/src/**"] },
@@ -64,6 +67,8 @@
     { "name": "vite", "kind": "npm", "version": "^6.2.0", "purpose": "développement et build web", "manifest": "apps/forge-web/package.json" },
     { "name": "@google/genai", "kind": "npm", "version": "^1.41.0", "purpose": "IA de Hope (via le relais serveur)", "manifest": "brands/hope/apps/hope-home/package.json" },
     { "name": "@tauri-apps/api", "kind": "npm", "version": "^2.13.0", "purpose": "pont entre l'interface et le backend desktop", "manifest": "apps/forge-web/package.json" },
+    { "name": "monaco-editor", "kind": "npm", "version": "0.58.0", "purpose": "éditeur de code (ordinateur et web), chargé à la demande", "manifest": "apps/forge-web/package.json" },
+    { "name": "@codemirror/view", "kind": "npm", "version": "6.44.3", "purpose": "éditeur de code léger (écrans tactiles), chargé à la demande", "manifest": "apps/forge-web/package.json" },
     { "name": "@tauri-apps/cli", "kind": "npm", "version": "^2.0.0", "purpose": "construction du desktop", "manifest": "apps/forge-desktop/package.json" },
     { "name": "tauri", "kind": "cargo", "version": "2", "purpose": "application desktop", "manifest": "apps/forge-desktop/src-tauri/Cargo.toml" },
     { "name": "rusqlite", "kind": "cargo", "version": "0.37", "purpose": "base locale SQLite", "manifest": "apps/forge-desktop/src-tauri/Cargo.toml" },
@@ -71,7 +76,7 @@
     { "name": "ureq", "kind": "cargo", "version": "3", "purpose": "requêtes vers les moteurs d'IA (backend desktop)", "manifest": "apps/forge-desktop/src-tauri/Cargo.toml" },
     { "name": "ollama", "kind": "model", "version": ">=0.5", "purpose": "moteur d'IA local facultatif (hors ligne)" }
   ],
-  "technologies": ["typescript", "react", "vite", "zod", "vitest", "playwright", "rust", "tauri", "sqlite", "ollama", "llama.cpp"],
+  "technologies": ["typescript", "react", "vite", "zod", "vitest", "playwright", "rust", "tauri", "sqlite", "monaco", "codemirror", "ollama", "llama.cpp"],
   "relations": [
     { "from": "c.contracts", "to": "c.core", "kind": "depends-on" },
     { "from": "c.control", "to": "c.contracts", "kind": "depends-on" },
@@ -91,7 +96,10 @@
     { "from": "c.ai-agents", "to": "c.blueprint", "kind": "depends-on" },
     { "from": "c.forge-web", "to": "c.ai-agents", "kind": "uses" },
     { "from": "c.forge-web", "to": "c.ai-providers", "kind": "uses" },
-    { "from": "c.forge-desktop", "to": "c.forge-web", "kind": "uses" }
+    { "from": "c.forge-desktop", "to": "c.forge-web", "kind": "uses" },
+    { "from": "c.code-studio", "to": "c.evolution", "kind": "depends-on" },
+    { "from": "c.code-studio", "to": "c.blueprint", "kind": "depends-on" },
+    { "from": "c.forge-web", "to": "c.code-studio", "kind": "uses" }
   ],
   "platforms": ["web", "linux", "windows", "macos"],
   "configurations": {
@@ -112,9 +120,10 @@
       { "id": "t.ai-providers", "kind": "unit", "paths": ["intelligence/providers/test/**/*.test.ts"], "covers": ["f.ai-hub"] },
       { "id": "t.ai-agents", "kind": "unit", "paths": ["intelligence/agents/test/**/*.test.ts"], "covers": ["f.agents"] },
       { "id": "t.hope", "kind": "unit", "paths": ["brands/hope/apps/hope-home/test/**/*.test.ts"], "covers": ["f.hope-relay"] },
-      { "id": "t.e2e", "kind": "e2e", "paths": ["tests/e2e/**/*.spec.ts"], "covers": ["f.questionnaire", "f.updates", "f.control", "f.blueprint", "f.evolution", "f.ai-hub", "f.agents"] }
+      { "id": "t.code-studio", "kind": "unit", "paths": ["studio/code/test/**/*.test.ts"], "covers": ["f.code-studio"] },
+      { "id": "t.e2e", "kind": "e2e", "paths": ["tests/e2e/**/*.spec.ts"], "covers": ["f.questionnaire", "f.updates", "f.control", "f.blueprint", "f.evolution", "f.ai-hub", "f.agents", "f.code-studio"] }
     ]
   },
   "history": { "vcs": "git" },
-  "provenance": { "createdBy": "human", "updatedBy": "human", "updatedAt": "2026-12-15T00:00:00Z" }
+  "provenance": { "createdBy": "human", "updatedBy": "human", "updatedAt": "2026-12-16T00:00:00Z" }
 }

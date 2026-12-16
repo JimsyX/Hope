@@ -251,3 +251,26 @@ textarea.code { max-height: none; white-space: pre; }
 .agent-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.6rem; }
 .agent-grid > div { border: 1px solid var(--border, #2a2f3a); border-radius: 10px; padding: 0.6rem 0.8rem; }
 .notice { margin-top: 1rem; padding: 0.75rem 1rem; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); }
+
+/* Code Studio */
+.studio { display: grid; grid-template-columns: minmax(180px, 240px) 1fr; gap: 1rem; margin-top: 1rem; }
+.studio-files { border: 1px solid var(--border); border-radius: 10px; padding: 0.5rem; max-height: 70vh; overflow: auto; }
+.studio-new { display: flex; gap: 0.35rem; margin-bottom: 0.5rem; }
+.studio-new input { min-width: 0; flex: 1; }
+.file-list { list-style: none; margin: 0; padding: 0; }
+.file-list button { width: 100%; text-align: left; background: none; border: 0; color: var(--text); padding: 0.3rem 0.5rem; border-radius: 6px; cursor: pointer; font-size: 0.88rem; display: flex; gap: 0.25rem; align-items: baseline; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.file-list button:hover { background: var(--surface-2); }
+.file-list button.active { background: var(--accent-soft); }
+.file-list button.removed { text-decoration: line-through; color: var(--muted); }
+.file-status { margin-left: auto; font-weight: 700; font-size: 0.75rem; }
+.status-ok { color: var(--ok); } .status-info { color: var(--info); } .status-danger { color: var(--danger); } .status-warn { color: var(--warn); }
+.studio-main { min-width: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.studio-bar { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; min-height: 2rem; }
+.studio-bar .spacer { flex: 1; }
+.studio-editor { height: 60vh; min-height: 320px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.inline-field { display: flex; gap: 0.5rem; align-items: center; }
+@media (max-width: 760px) {
+  .studio { grid-template-columns: 1fr; }
+  .studio-files { max-height: 30vh; }
+  .studio-editor { height: 55vh; }
+}

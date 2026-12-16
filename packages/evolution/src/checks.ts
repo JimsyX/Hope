@@ -1,5 +1,5 @@
 import { checkCode, memoryProbe, validateBlueprint } from '@eco/blueprint';
-import { compareVersions, diffVersions, parseVersion } from '@eco/core';
+import { compareVersions, containsSecret, diffVersions, parseVersion } from '@eco/core';
 import type { BlueprintV1 } from '@eco/contracts';
 import type { Check, CheckIssue } from './evolution.ts';
 
@@ -85,11 +85,61 @@ export function installedModulesCheck(installed: () => Record<string, string>, p
   };
 }
 
+/** Aucun fichier ajouté ou modifié ne contient de secret (clé, mot de passe, jeton). */
+export function noSecretsCheck(): Check {
+  return {
+    name: 'Aucun secret dans les fichiers',
+    run({ proposed, diff }) {
+      return diff.files
+        .filter((f) => f.status !== 'removed' && containsSecret(proposed[f.path] ?? ''))
+        .map((f): CheckIssue => ({ level: 'error', message: `${f.path} contient une valeur qui ressemble à un secret : rangez-la dans le coffre-fort et utilisez une référence secret://` }));
+    },
+  };
+}
+
+/** Les fichiers de données modifiés sont lisibles (JSON aujourd'hui). */
+export function syntaxCheck(): Check {
+  return {
+    name: 'Syntaxe des fichiers',
+    run({ proposed, diff }) {
+      const issues: CheckIssue[] = [];
+      for (const f of diff.files) {
+        if (f.status === 'removed' || !/\.json$/i.test(f.path)) continue;
+        try {
+          JSON.parse(proposed[f.path] ?? '');
+        } catch (e) {
+          issues.push({ level: 'error', message: `${f.path} : JSON invalide (${(e as Error).message})` });
+        }
+      }
+      return issues;
+    },
+  };
+}
+
+/**
+ * Le Blueprint correspond-il aux fichiers (composants, suites de tests, dépendances) ?
+ * Simples conseils : on peut décrire un composant avant d'écrire son code.
+ */
+export function codeConsistencyCheck(path = BLUEPRINT_FILE): Check {
+  return {
+    name: 'Cohérence Blueprint ↔ fichiers',
+    async run({ proposed }) {
+      const bp = validateBlueprint(parse(proposed[path]).doc).blueprint;
+      if (!bp) return [];
+      const r = await checkCode(bp, memoryProbe(proposed));
+      return [...r.errors, ...r.warnings].map((i): CheckIssue => ({ level: 'warning', message: `${i.path} : ${i.message}` }));
+    },
+  };
+}
+
 /** Contrôles standard d'un projet décrit par un Blueprint. */
 export function blueprintChecks(options: { installedModules?: () => Record<string, string>; path?: string } = {}): Check[] {
   return [
     blueprintValidCheck(options.path),
     compatibilityCheck(options.path),
+    noSecretsCheck(),
+    syntaxCheck(),
+    codeConsistencyCheck(options.path),
     ...(options.installedModules ? [installedModulesCheck(options.installedModules, options.path)] : []),
   ];
 }
