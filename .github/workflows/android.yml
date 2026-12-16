@@ -9,8 +9,8 @@
 #   https://github.com/JimsyX/Projet-FORGE/releases/download/android-latest/forge-android.apk
 # Le numéro de version Android augmente à chaque construction : le téléphone propose la mise à jour.
 #
-# Signature : avec les secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD et
-# ANDROID_KEY_ALIAS (Settings → Secrets and variables → Actions), l'APK est signé avec ta clé
+# Signature : avec les secrets ANDROID_KEYSTORE_BASE64 et ANDROID_KEYSTORE_PASSWORD
+# (Settings → Secrets and variables → Actions), l'APK est signé avec ta clé
 # permanente et chaque nouvelle version remplace la précédente. Sans eux, une clé temporaire
 # est créée : l'APK s'installe, mais il faut désinstaller l'ancienne version avant chaque mise à jour.
 # Voir apps/forge-desktop/README.md (« Android »).

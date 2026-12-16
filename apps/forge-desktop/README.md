@@ -90,7 +90,7 @@ puis, dans GitHub : **Settings → Secrets and variables → Actions → New rep
 |---|---|
 | `ANDROID_KEYSTORE_BASE64` | le contenu de `forge-release.jks.base64` |
 | `ANDROID_KEYSTORE_PASSWORD` | le mot de passe choisi pour le fichier |
-| `ANDROID_KEY_ALIAS` | `forge` |
+| `ANDROID_KEY_ALIAS` | (facultatif) le nom de la clé, seulement s'il n'est pas `forge` |
 | `ANDROID_KEY_PASSWORD` | (facultatif) seulement s'il diffère du précédent |
 
 Garde `forge-release.jks` et son mot de passe en lieu sûr, **hors du dépôt** : sans eux, aucune mise

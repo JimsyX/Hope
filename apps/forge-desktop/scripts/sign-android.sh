@@ -7,7 +7,7 @@
 #   ANDROID_BUILD_TOOLS        dossier des build-tools (zipalign, apksigner)
 #   ANDROID_KEYSTORE_BASE64    (facultatif) clé de signature permanente, encodée en base64
 #   ANDROID_KEYSTORE_PASSWORD  mot de passe du fichier de clés (obligatoire avec la clé permanente)
-#   ANDROID_KEY_ALIAS          nom de la clé dans le fichier (obligatoire avec la clé permanente)
+#   ANDROID_KEY_ALIAS          (facultatif) nom de la clé dans le fichier, « forge » par défaut
 #   ANDROID_KEY_PASSWORD       (facultatif) mot de passe de la clé, sinon celui du fichier
 #
 # Sans clé permanente, une clé temporaire est créée pour cette construction seulement :
@@ -27,7 +27,6 @@ trap 'rm -rf "$work"' EXIT
 
 if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
   : "${ANDROID_KEYSTORE_PASSWORD:?ANDROID_KEYSTORE_PASSWORD manquant}"
-  : "${ANDROID_KEY_ALIAS:?ANDROID_KEY_ALIAS manquant}"
   # Espaces, tabulations et retours à la ligne ajoutés par un copier-coller sont retirés.
   trim() { printf '%s' "$1" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'; }
   if ! printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d ' \t\r\n' | base64 -d > "$work/release.jks" 2>/dev/null; then
@@ -35,7 +34,7 @@ if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
     exit 2
   fi
   keystore="$work/release.jks"
-  alias="$(trim "$ANDROID_KEY_ALIAS")"
+  alias="$(trim "${ANDROID_KEY_ALIAS:-forge}")"
   export SIGN_STORE_PASS="$(trim "$ANDROID_KEYSTORE_PASSWORD")"
   export SIGN_KEY_PASS="$(trim "${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}")"
   mode="permanente"
@@ -46,7 +45,7 @@ if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
       *"password was incorrect"*)
         echo "::error::Le fichier de clés refuse le mot de passe. Vérifie le secret ANDROID_KEYSTORE_PASSWORD : il doit contenir uniquement le mot de passe (sans « Mot de passe : » ni guillemets). Si c'est bien le cas, c'est ANDROID_KEYSTORE_BASE64 qui ne correspond pas à ce mot de passe : recolle en entier la longue valeur en base64 du fichier de clés." ;;
       *"does not exist"*)
-        echo "::error::Le fichier de clés ne contient pas de clé nommée comme ANDROID_KEY_ALIAS (attendu : forge)." ;;
+        echo "::error::Le fichier de clés ne contient pas de clé portant ce nom : supprime le secret ANDROID_KEY_ALIAS (le nom « forge » est alors utilisé) ou corrige-le." ;;
       *)
         echo "::error::ANDROID_KEYSTORE_BASE64 ne contient pas un fichier de clés lisible : recolle en entier la longue valeur en base64 du fichier de clés." ;;
     esac
