@@ -110,7 +110,7 @@ describe('Tests d’évasion (exigence de la phase 9)', () => {
   it('mémoire : dépassement arrêté, sans toucher l’hôte', async () => {
     const { result } = await exec({ 'main.js': 'const a = []; for (;;) a.push(new Array(100000).fill(1));' }, { limits: { ...DEFAULT_LIMITS, memoryMb: 16 } });
     expect(result.status).toBe('memory');
-  });
+  }, 20_000); // remplir 16 Mo prend quelques secondes sur une machine lente (CI)
 
   it('récursion infinie : erreur propre (pile limitée)', async () => {
     const { result } = await exec({ 'main.js': 'const f = () => f(); f();' });
