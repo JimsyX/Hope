@@ -70,6 +70,17 @@ Les secrets sont référencés par `secret://marque/projet/nom` dans les configu
 
 Le code généré ou importé s'exécute **hors** du processus principal, avec des limites explicites : temps, mémoire, réseau (aucun ou liste autorisée) et fichiers (dossier du projet, en lecture seule par défaut). Arrêt forcé garanti. Voir [ARCHITECTURE](ARCHITECTURE.md) §4.5.
 
+**En place (phase 9).**
+- **Moteur** : QuickJS compilé en WebAssembly, dans un worker dédié à une seule exécution, détruit ensuite. Le moteur n'a pas d'API réseau, de stockage, de DOM, de minuterie, de processus ni de pont vers Tauri : ce n'est pas un blocage ajouté, ces objets **n'existent pas** dans le moteur. Le worker lui-même ne reçoit que le code et une copie des fichiers (ni clé, ni stockage, ni jeton).
+- **Imports** : seulement les fichiers fournis, résolus dans le projet ; adresses, modules du système, paquets externes, chemins absolus ou sortant du projet sont refusés avec une explication.
+- **Accès** : réseau aucun (`allowlist` refusé tant qu'il n'existe pas de liste vérifiée) ; fichiers `none` ou `project-readonly` (copie, jamais réécrite) ; `project-rw` refusé : le code exécuté ne modifie jamais le projet, les changements passent par le Code Studio et Evolution.
+- **Limites** : temps 5 s par défaut (60 s au plus), mémoire 64 Mo (256 Mo au plus), sortie 256 Ko (2 Mo au plus), pile 512 Ko ; valeurs demandées ramenées dans ces bornes. Au-delà, le moteur s'interrompt ; s'il ne le fait pas, l'hôte détruit le worker 1,5 s plus tard.
+- **Approbation** : chaque exécution demande `system.exec` (toujours « demander », humain compris, web et Rust), avec fichiers, isolation et limites dans la demande. Un refus n'exécute rien.
+- **Journal** : 100 dernières exécutions, métadonnées seulement (projet, fichiers, statut, durée, nombre de tests), jamais le code ni la sortie.
+- **Faux résultats** : la seule fonction de l'hôte (`__forge_emit`) est retirée de l'objet global avant le code du projet ; le module de tests la reçoit une seule fois, et hors mode « tests » elle n'est pas transmise. Les commandes internes du module (lancer les tests, rattacher un résultat à un fichier) sont remises une seule fois au démarrage, avant le chargement des fichiers de tests. Le code ne peut donc ni inventer de résultats en dehors des tests qu'il déclare, ni relancer les tests (vérifié par les tests d'évasion).
+- **CSP du desktop** : `script-src 'self' 'wasm-unsafe-eval'`. Ce mot-clé permet de compiler du WebAssembly, **pas** `eval()` (toujours refusé, vérifié dans la vraie fenêtre). Sans lui, un moteur Chromium (WebView2 sous Windows) bloquerait le moteur ; un test Playwright sert le worker avec cette CSP pour le garantir (ADR-050).
+- **Limites connues** : pas de limite de CPU distincte du temps ; un moteur WebAssembly reste un logiciel (une faille de QuickJS serait contenue par le worker, puis par la page et la CSP) ; pas encore de processus natif ni de réseau sur liste autorisée.
+
 ## 8. Chaîne d'approvisionnement
 
 - Fichier de verrouillage versionné ; installations reproductibles.

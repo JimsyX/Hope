@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { test, expect, type Page } from '@playwright/test';
 
 // Parcours complet de Forge : il garantit qu'aucune fonctionnalité n'est perdue
@@ -401,6 +402,91 @@ test('Code Studio sur écran tactile : CodeMirror', async ({ browser }) => {
   await expect(page.getByLabel('Différences dans notes.md')).toContainText('+ # Idées');
   expect(errors).toEqual([]);
   await context.close();
+});
+
+/** Crée un fichier dans le Code Studio et y écrit du texte. */
+async function writeFile(page: Page, path: string, text: string) {
+  await page.getByLabel('Nouveau fichier').fill(path);
+  await page.getByRole('button', { name: 'Créer' }).click();
+  await expect(page.locator('.studio-bar')).toContainText(path);
+  await typeInEditor(page, text);
+}
+
+/**
+ * Sert le worker du Runtime avec la CSP exacte de l'application pour ordinateur (tauri.conf.json),
+ * comme le ferait un moteur Chromium (WebView2 sous Windows) : WebAssembly doit y rester permis.
+ */
+async function desktopCspForRuntimeWorker(page: Page) {
+  const conf = JSON.parse(readFileSync('apps/forge-desktop/src-tauri/tauri.conf.json', 'utf8')) as { app: { security: { csp: Record<string, string> } } };
+  const csp = Object.entries(conf.app.security.csp).map(([k, v]) => `${k} ${v}`).join('; ');
+  await page.route(/sandbox\.worker/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': csp } });
+  });
+}
+
+test('Runtime : tests exécutés hors de la page, avec approbation ; réseau absent, boucle infinie arrêtée', async ({ page }) => {
+  test.setTimeout(120_000);
+  await freezeLikeDesktop(page);
+  await desktopCspForRuntimeWorker(page);
+  const errors = watchErrors(page);
+  await createProject(page);
+  await openCode(page);
+  await writeFile(page, 'src/calcul.ts', 'export const double = (n: number): number => n * 2;\n');
+  await writeFile(page, 'src/calcul.test.ts', [
+    "import { describe, it, expect } from 'vitest';",
+    "import { double } from './calcul.ts';",
+    "describe('double', () => {",
+    "  it('double un nombre', () => { expect(double(2)).toBe(4); });",
+    "  it('se trompe exprès', () => { expect(double(2)).toBe(5); });",
+    '});',
+    '',
+  ].join('\n'));
+  await page.getByRole('link', { name: '▶ Exécuter' }).click();
+  const panel = page.getByLabel('Exécution isolée');
+
+  // Un refus n'exécute rien.
+  await click(page, 'Lancer les tests (1)');
+  await decide(page, 'Refuser', /Runtime isolé/);
+  await expect(panel.getByRole('alert')).toContainText('Rien n’a été exécuté');
+  await expect(page.getByLabel('Journal d’exécution')).toHaveCount(0);
+
+  // Approuvé : les tests tournent dans le worker isolé, avec la syntaxe de Vitest.
+  await click(page, 'Lancer les tests (1)');
+  await decide(page, 'Approuver', /Runtime isolé/);
+  const results = page.getByLabel('Résultats des tests');
+  await expect(results).toContainText('double › double un nombre', { timeout: 20_000 });
+  await expect(results).toContainText('attendu 5, obtenu 4');
+  await expect(panel).toContainText('Tests en échec');
+
+  // Évasion : aucune API du navigateur dans le moteur ; une boucle infinie est arrêtée par la limite de temps.
+  await page.locator('.file-list button', { hasText: 'calcul.ts' }).first().click();
+  await writeFile(page, 'src/evasion.ts', [
+    "console.log([typeof fetch, typeof XMLHttpRequest, typeof WebSocket, typeof localStorage, typeof indexedDB, typeof document, typeof process, typeof setTimeout, typeof Worker].join(' '));",
+    'while (true) {}',
+    '',
+  ].join('\n'));
+  await click(page, 'Exécuter ce fichier');
+  await decide(page, 'Approuver', /src\/evasion\.ts/);
+  const log = page.getByLabel('Journal d’exécution');
+  await expect(log).toContainText(Array(9).fill('undefined').join(' '), { timeout: 20_000 });
+  await expect(panel).toContainText('Temps dépassé', { timeout: 20_000 });
+  // La page reste réactive pendant et après l'exécution.
+  await expect(page.locator('.studio-bar')).toContainText('src/evasion.ts');
+
+  // Arrêt forcé à la demande.
+  await click(page, 'Exécuter ce fichier');
+  await decide(page, 'Approuver', /src\/evasion\.ts/);
+  await expect(panel.getByRole('button', { name: 'Arrêter' })).toBeVisible();
+  await panel.getByRole('button', { name: 'Arrêter' }).click();
+  await expect(panel).toContainText('Arrêt forcé à votre demande');
+
+  // Le journal garde trace des exécutions (sans le code ni la sortie).
+  await panel.getByText(/Historique des exécutions/).click();
+  const history = page.getByLabel('Historique des exécutions');
+  await expect(history.locator('li')).toHaveCount(3);
+  await expect(history).not.toContainText('undefined undefined');
+  expect(errors).toEqual([]);
 });
 
 /** Ouvre l'onglet Visuel d'un projet et attend le graphe. */

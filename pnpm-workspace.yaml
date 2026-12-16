@@ -3,6 +3,7 @@ packages:
   - packages/*
   - intelligence/*
   - studio/*
+  - runtime/host
   - apps/*
   - brands/*/apps/*
 

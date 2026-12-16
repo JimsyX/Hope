@@ -91,8 +91,8 @@ forge/                         (racine du monorepo)
 │  ├─ code/                    ✅ Code Studio (@eco/code-studio : brouillon, arborescence, recherche, propositions)
 │  └─ visual/                  ✅ Visual Studio (@eco/visual-studio : graphe ↔ Blueprint, validateur)
 ├─ runtime/
-│  ├─ host/                    API TypeScript du runtime
-│  └─ crates/forge-runtime/    Exécution isolée côté Rust (desktop)
+│  ├─ host/                    ✅ Runtime (@eco/runtime : moteur isolé QuickJS/WebAssembly dans un worker, limites, journal)
+│  └─ crates/forge-runtime/    Exécution isolée côté Rust (desktop) — reportée (voir §4.5)
 ├─ sync/                       Moteur de synchronisation et de détection de conflits
 ├─ brands/
 │  ├─ hope/                    Identité, configuration, permissions, applications HOPE (← apps/hope)
@@ -251,22 +251,37 @@ Une `ApprovalGrant` est **à usage unique**, limitée à une action et à une po
 
 ### 4.5 Forge Runtime
 
-Rôle : lancer outils et créations de façon contrôlée. **N'existe pas** (seule la file de tâches existe).
+Rôle : exécuter le code d'un projet de façon contrôlée. **Existe** (phase 9) : `runtime/host` (`@eco/runtime`).
 
 ```ts
-interface Runtime {
-  run(spec: RunSpec, grant: ApprovalGrant | null): Promise<RunHandle>;
+class Runtime {
+  prepare(request: RunRequest): Job;              // vérifie sans rien lancer : le travail exact qui serait exécuté
+  run(request: RunRequest): Promise<RunHandle>;   // autorisation (Control, system.exec) puis lancement
+  journal(): Promise<JournalEntry[]>;             // ce qui s'est passé, jamais le code ni la sortie
 }
-interface RunSpec {
+interface RunRequest {
   projectId: string;
-  kind: 'script' | 'process' | 'wasm' | 'preview';
-  entry: string;
-  limits: { cpuMs?: number; memoryMb?: number; wallMs: number; network: 'none' | 'allowlist'; fs: 'project-readonly' | 'project-rw' };
+  kind: 'script' | 'tests';                       // 'process', 'wasm', 'preview' : refusés pour l'instant
+  entries: string[];
+  files: Record<string, string>;                  // le brouillon ; une copie, jamais modifiée
+  limits?: { wallMs?: number; memoryMb?: number; outputKb?: number };
+  network?: 'none';                               // 'allowlist' : refusé
+  fs?: 'none' | 'project-readonly';               // 'project-rw' : refusé
 }
-interface RunHandle { id: string; logs: AsyncIterable<LogLine>; stop(): Promise<void>; result: Promise<RunResult>; }
+interface RunHandle { id: string; logs: LogLine[]; tests: TestResult[]; stop(): void; result: Promise<RunResult>; subscribe(l): () => void; }
 ```
 
-Isolation par niveau, selon la plateforme : Web Worker / iframe isolée (web) → WebAssembly (toutes plateformes) → processus enfant restreint, piloté par Rust (desktop) → conteneur (option avancée desktop). Le code généré n'est **jamais** exécuté dans le processus principal.
+**Ce qui est en place.**
+- **Isolation** : le code tourne dans **QuickJS compilé en WebAssembly**, à l'intérieur d'un **worker dédié** créé pour une seule exécution puis détruit. Le moteur ne contient que le langage, `console` et le module de tests : ni `fetch`, ni `XMLHttpRequest`, ni `WebSocket`, ni stockage, ni DOM, ni minuteries, ni processus, ni accès à Tauri. Même chemin sur le web et sur ordinateur.
+- **Imports** : seulement les fichiers fournis, résolus à l'intérieur du projet. Refusés : adresses (`https:`, `data:`…), modules du système (`node:fs`…), paquets externes, chemins absolus ou qui sortent du projet.
+- **Limites** : temps (5 s par défaut, 60 s au plus), mémoire (64 Mo, 256 Mo au plus), sortie (256 Ko, 2 Mo au plus), pile (512 Ko). Le moteur s'interrompt lui-même ; si ce n'est pas assez, l'hôte **détruit le worker** 1,5 s plus tard. « Arrêter » détruit le worker immédiatement.
+- **Autorisation** : chaque exécution demande `system.exec` à Forge Control, avec les fichiers, l'isolation et les limites dans la demande (fenêtre native sur ordinateur). Un refus n'exécute rien.
+- **Tests** : `describe`, `it`/`test`, `expect` (avec `not`, `resolves`, `rejects`), `beforeEach`/`afterEach`, `skip`, importables depuis `vitest`. Les fichiers exécutés sont ceux des suites « unit » du Blueprint, sinon les `*.test.*`/`*.spec.*`.
+- **TypeScript** : les types sont retirés par `sucrase` avant exécution (transformation seulement, rien n'est exécuté à ce moment).
+- **Journal** : les 100 dernières exécutions (projet, fichiers, statut, durée, nombre de tests réussis/échoués), sans code ni sortie.
+- **Interface** : onglet « ▶ Exécuter » du Code Studio (lancer les tests, exécuter le fichier ouvert, journal en direct, résultats, arrêt, historique).
+
+**Niveaux d'isolation (cible) et ce qui est reporté.** Worker + WebAssembly (✅ toutes plateformes) → processus enfant restreint piloté par Rust (desktop, `kind: 'process'`) → conteneur (option avancée). Le processus natif est **reporté** : sans confinement du système (seccomp/landlock sous Linux, App Sandbox sous macOS, AppContainer sous Windows), il serait moins sûr que le moteur WebAssembly actuel (ADR-049). Le code exécuté n'a **jamais** lieu dans la page ni dans le processus principal.
 
 ### 4.6 Forge Sync
 
@@ -311,7 +326,7 @@ Les deux studios manipulent le **même projet** : le Visual Studio modifie le Bl
 - Si la version stable a changé entre-temps, les fichiers concernés sont signalés en **conflit** : rien n'est écrasé, l'humain choisit « garder ma version » ou « prendre la version stable ».
 - Chemins sûrs uniquement (relatifs, sans `..`, ni `.git`, `node_modules`, `.forge`), 1 Mo par fichier, 2 000 fichiers.
 - L'interface (`apps/forge-web/src/editor`) choisit le moteur : Monaco sur ordinateur, CodeMirror 6 sur écran tactile (`EditorEngine`, même contrat). Les deux sont chargés seulement à l'ouverture de l'onglet Code.
-- « Tester » signifie aujourd'hui : contrôles d'Evolution + erreurs de syntaxe de l'éditeur. L'exécution des tests attend le Runtime isolé (phase 9).
+- « Tester » : contrôles d'Evolution + erreurs de syntaxe de l'éditeur, et depuis la phase 9 l'onglet « ▶ Exécuter » lance les tests dans le Runtime isolé (§4.5), avec approbation.
 
 **Visual Studio en place (phase 8).**
 - `studio/visual` (`@eco/visual-studio`) ne dépend d'aucune interface. `blueprintToGraph` : le graphe est une **vue** du Blueprint (composants rangés par couche, modules, éléments cités par une relation), rien d'autre ; aucune position n'est enregistrée, la disposition (`layoutGraph`) est calculée et toujours la même pour un même Blueprint.

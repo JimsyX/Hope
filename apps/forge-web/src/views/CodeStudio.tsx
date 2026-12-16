@@ -4,6 +4,7 @@ import type { Project } from '@eco/forge';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DiffView } from '../components/Diff.tsx';
 import { explain, ProposeCard, useDraftTree, useOpenWorkspace } from '../components/Draft.tsx';
+import { RunPanel } from '../components/RunPanel.tsx';
 import { Badge, Card } from '../components/ui.tsx';
 import { loadEngine, preferredEngine, type EditorDiagnostic, type EditorInstance, type EngineId } from '../editor/types.ts';
 import { HUMAN_AUTHOR } from '../evolution.ts';
@@ -14,7 +15,7 @@ const STATUS: Record<FileStatus, [string, string, 'ok' | 'warn' | 'danger' | 'in
   removed: ['S', 'supprimé', 'danger'],
   conflict: ['!', 'conflit', 'warn'],
 };
-type Panel = 'changes' | 'check' | 'search' | 'blueprint';
+type Panel = 'changes' | 'check' | 'run' | 'search' | 'blueprint';
 
 /** Code Studio (chargé à la demande) : éditer le brouillon d'un projet, comparer, vérifier, proposer. */
 export default function CodeStudio({ project }: { project: Project }) {
@@ -205,6 +206,7 @@ function Studio({ ws, project }: { ws: CodeWorkspace; project: Project }) {
           {([
             ['changes', `Modifications (${changes.files.length})`],
             ['check', 'Vérifier'],
+            ['run', '▶ Exécuter'],
             ['search', 'Rechercher'],
             ['blueprint', 'Blueprint et tests'],
           ] as [Panel, string][]).map(([id, label]) => (
@@ -223,7 +225,7 @@ function Studio({ ws, project }: { ws: CodeWorkspace; project: Project }) {
           <>
             <p className="muted">
               Mêmes contrôles qu’avant une intégration : Blueprint valide, version, aucun secret, fichiers JSON lisibles, cohérence Blueprint ↔ fichiers.
-              L’éditeur signale aussi les erreurs de syntaxe. L’<strong>exécution</strong> des tests arrivera avec l’environnement isolé (phase 9) : rien n’est exécuté ici.
+              L’éditeur signale aussi les erreurs de syntaxe. Ces contrôles n’exécutent rien : pour lancer les tests, utilisez l’onglet « Exécuter » (moteur isolé, avec votre approbation).
             </p>
             <button className="btn" disabled={busy} onClick={() => void act(async () => setReport(await ws.check(HUMAN_AUTHOR)))}>Vérifier le brouillon</button>
             {syntaxErrors.length > 0 && (
@@ -246,6 +248,8 @@ function Studio({ ws, project }: { ws: CodeWorkspace; project: Project }) {
             )}
           </>
         )}
+
+        {panel === 'run' && <RunPanel projectId={project.id} files={rev} path={path} />}
 
         {panel === 'search' && (
           <>

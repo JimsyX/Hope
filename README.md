@@ -44,6 +44,8 @@ packages/
 studio/
   code/                      @eco/code-studio — Code Studio : brouillon, recherche, propositions vers Evolution
   visual/                    @eco/visual-studio — Visual Studio : le Blueprint en graphe, modifiable, vérifié contre le code
+runtime/
+  host/                      @eco/runtime — Runtime : exécution isolée (QuickJS/WebAssembly dans un worker), limites, journal
 intelligence/
   hub/                       @eco/ai-hub — Intelligence Hub : confidentialité, politique, routage (local d'abord)
   providers/                 @eco/ai-providers — moteurs : Ollama, llama.cpp, compatibles OpenAI
@@ -60,5 +62,5 @@ docs/                        audit, architecture, feuille de route, décisions�
 
 Les noms des paquets (`@eco/*`) n'ont pas changé : seuls les dossiers ont été déplacés.
 La structure cible complète est décrite dans [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) ;
-les dossiers des systèmes à venir (`runtime/`, `sync/`)
+les dossiers des systèmes à venir (`sync/`…)
 seront créés à leur phase de la [feuille de route](docs/ROADMAP.md).

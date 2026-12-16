@@ -7,6 +7,7 @@ export default defineConfig({
       'packages/*/test/**/*.test.ts',
       'intelligence/*/test/**/*.test.ts',
       'studio/*/test/**/*.test.ts',
+      'runtime/host/test/**/*.test.ts',
       'apps/*/test/**/*.test.ts',
       'brands/*/apps/*/test/**/*.test.ts',
     ],

@@ -315,3 +315,13 @@ textarea.code { max-height: none; white-space: pre; }
 .vs-actions .check { display: flex; align-items: center; gap: 0.35rem; color: var(--muted); font-size: 0.85rem; }
 .vs-actions .check input { width: auto; }
 .vs-canvas .react-flow__handle { width: 10px; height: 10px; background: var(--accent); border: 2px solid var(--surface); }
+
+/* Runtime (panneau « Exécuter » du Code Studio) */
+.run-log { list-style: none; margin: 0.6rem 0 0; padding: 0.6rem 0.8rem; background: #0b0d12; border: 1px solid var(--border); border-radius: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.82rem; max-height: 320px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+.run-log li { padding: 0.05rem 0; }
+.run-log .lvl-system, .run-log .lvl-debug { color: var(--muted); }
+.run-log .lvl-warn { color: var(--warn); }
+.run-log .lvl-error { color: var(--danger); }
+.run-tests { width: 100%; border-collapse: collapse; font-size: 0.88rem; margin-top: 0.4rem; }
+.run-tests td { padding: 0.25rem 0.4rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+.run-tests .run-error { color: var(--danger); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; white-space: pre-wrap; }
