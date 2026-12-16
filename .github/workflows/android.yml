@@ -6,7 +6,7 @@
 # Résultat : onglet « Actions » → la construction → « Artifacts » → forge-android.
 # Sur la branche principale, avec la clé permanente, l'APK est aussi publié en lien direct
 # (à ouvrir depuis le téléphone, sans compte) :
-#   https://github.com/JimsyX/Hope/releases/download/android-latest/forge-android.apk
+#   https://github.com/JimsyX/Projet-FORGE/releases/download/android-latest/forge-android.apk
 # Le numéro de version Android augmente à chaque construction : le téléphone propose la mise à jour.
 #
 # Signature : avec les secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD et
