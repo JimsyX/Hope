@@ -68,6 +68,12 @@ une fois le fichier présent sur `main`. Il produit un APK pour téléphones ARM
 processeurs, permissions) et le dépose dans **Actions → la construction → Artifacts → forge-android**
 (gardé 30 jours, avec son empreinte SHA-256).
 
+Sur `main`, une fois la clé permanente configurée, l'APK est aussi publié en **lien direct**, à
+ouvrir depuis le téléphone (sans compte GitHub, sans fichier .zip) :
+<https://github.com/JimsyX/Hope/releases/download/android-latest/forge-android.apk>.
+Le numéro de version Android augmente à chaque construction (numéro de la construction + 1000) :
+le téléphone installe chaque nouvelle version par-dessus la précédente, sans perdre les données.
+
 **Signature.** Sans réglage, une clé **temporaire** est créée à chaque construction : l'APK
 s'installe, mais il faut désinstaller l'ancienne version avant d'installer la suivante. Pour que
 chaque version remplace la précédente, crée une fois ta clé permanente sur ton ordinateur :

@@ -4,6 +4,10 @@
 # (sauf si seule la documentation change), et à la main depuis l'onglet « Actions »
 # (bouton « Run workflow », disponible une fois ce fichier présent sur la branche principale).
 # Résultat : onglet « Actions » → la construction → « Artifacts » → forge-android.
+# Sur la branche principale, avec la clé permanente, l'APK est aussi publié en lien direct
+# (à ouvrir depuis le téléphone, sans compte) :
+#   https://github.com/JimsyX/Hope/releases/download/android-latest/forge-android.apk
+# Le numéro de version Android augmente à chaque construction : le téléphone propose la mise à jour.
 #
 # Signature : avec les secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD et
 # ANDROID_KEY_ALIAS (Settings → Secrets and variables → Actions), l'APK est signé avec ta clé
@@ -30,6 +34,9 @@ jobs:
     name: APK Android (téléphones ARM 64 et 32 bits)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    outputs:
+      mode: ${{ steps.sign.outputs.mode }}
+      version-code: ${{ steps.version.outputs.code }}
     env:
       # Mêmes versions que celles vérifiées en local (docs/DECISIONS.md, ADR-065).
       NDK_VERSION: 28.2.13676358
@@ -68,9 +75,16 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # Numéro de version Android : toujours plus grand que le précédent (1000 = les APK de test d'avant).
+      - name: Numéro de version
+        id: version
+        run: echo "code=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
+
       - name: Construction (interface web + Rust + Gradle)
         working-directory: apps/forge-desktop
-        run: pnpm tauri android build --apk --target aarch64 --target armv7 --ci
+        env:
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: pnpm tauri android build --apk --target aarch64 --target armv7 --ci --config "{\"bundle\":{\"android\":{\"versionCode\":$VERSION_CODE}}}"
 
       - name: Signature
         id: sign
@@ -86,9 +100,11 @@ jobs:
           cd dist && sha256sum forge-android.apk > forge-android.apk.sha256
 
       - name: Vérification du contenu de l'APK
+        env:
+          VERSION_CODE: ${{ steps.version.outputs.code }}
         run: |
           badging="$("$ANDROID_BUILD_TOOLS/aapt2" dump badging dist/forge-android.apk)"
-          echo "$badging" | grep -E "^package: name='app.ecosysteme.forge'"
+          echo "$badging" | grep -E "^package: name='app.ecosysteme.forge' versionCode='${VERSION_CODE}'"
           echo "$badging" | grep -E "^native-code: 'arm64-v8a' 'armeabi-v7a'"
           perms="$(echo "$badging" | grep -E '^uses-permission:' || true)"
           echo "$perms"
@@ -100,6 +116,7 @@ jobs:
       - name: Résumé
         env:
           MODE: ${{ steps.sign.outputs.mode }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
         run: |
           {
             echo "## Forge pour Android"
@@ -107,6 +124,7 @@ jobs:
             echo "- Fichier : **forge-android.apk** ($(du -h dist/forge-android.apk | cut -f1)), dans « Artifacts » en bas de cette page."
             echo "- Empreinte SHA-256 : \`$(cut -d' ' -f1 dist/forge-android.apk.sha256)\`"
             echo "- Téléphones : processeurs ARM 64 bits et 32 bits, Android 7 ou plus récent."
+            echo "- Numéro de version Android : ${VERSION_CODE}."
             if [ "$MODE" = "permanente" ]; then
               echo "- Signature : clé permanente. Cette version peut remplacer la précédente."
             else
@@ -123,3 +141,40 @@ jobs:
             dist/forge-android.apk.sha256
           retention-days: 30
           if-no-files-found: error
+
+  # Lien de téléchargement direct. Tâche séparée : c'est la seule qui peut écrire dans le dépôt,
+  # et elle n'exécute aucun code du projet. Seulement sur la branche principale, et jamais un APK
+  # signé avec une clé temporaire (il ne pourrait pas être mis à jour).
+  publish:
+    name: Publier le lien de téléchargement
+    needs: apk
+    if: github.ref == 'refs/heads/main' && needs.apk.outputs.mode == 'permanente'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: forge-android
+          path: dist
+      - name: Publication « android-latest »
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_CODE: ${{ needs.apk.outputs.version-code }}
+        run: |
+          sha="$(cut -d' ' -f1 dist/forge-android.apk.sha256)"
+          cat > notes.md <<NOTES
+          Dernière version de **Forge pour Android**, construite automatiquement depuis \`main\` (${GITHUB_SHA::7}).
+
+          **Installer** : ouvre ce lien depuis le téléphone, télécharge \`forge-android.apk\`, puis ouvre-le
+          (autorise l'installation depuis ton navigateur si Android le demande). Les versions suivantes
+          s'installent par-dessus, sans rien perdre.
+
+          - Numéro de version Android : ${VERSION_CODE}
+          - Téléphones ARM 64 et 32 bits, Android 7 ou plus récent
+          - Empreinte SHA-256 : \`${sha}\`
+          NOTES
+          gh release delete android-latest --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          gh release create android-latest dist/forge-android.apk dist/forge-android.apk.sha256 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "Forge pour Android (dernière version)" --notes-file notes.md
