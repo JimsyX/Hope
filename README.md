@@ -43,6 +43,7 @@ packages/
   evolution/                 @eco/evolution — préparer, vérifier, intégrer, revenir en arrière
 studio/
   code/                      @eco/code-studio — Code Studio : brouillon, recherche, propositions vers Evolution
+  visual/                    @eco/visual-studio — Visual Studio : le Blueprint en graphe, modifiable, vérifié contre le code
 intelligence/
   hub/                       @eco/ai-hub — Intelligence Hub : confidentialité, politique, routage (local d'abord)
   providers/                 @eco/ai-providers — moteurs : Ollama, llama.cpp, compatibles OpenAI
@@ -59,5 +60,5 @@ docs/                        audit, architecture, feuille de route, décisions�
 
 Les noms des paquets (`@eco/*`) n'ont pas changé : seuls les dossiers ont été déplacés.
 La structure cible complète est décrite dans [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) ;
-les dossiers des systèmes à venir (`studio/visual`, `runtime/`, `sync/`)
+les dossiers des systèmes à venir (`runtime/`, `sync/`)
 seront créés à leur phase de la [feuille de route](docs/ROADMAP.md).

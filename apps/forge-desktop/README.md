@@ -35,7 +35,7 @@ pnpm --filter @eco/forge-desktop build:check   # construction rapide, sans insta
 xvfb-run -a pnpm --filter @eco/forge-desktop smoke   # test de fumée (Linux sans écran)
 ```
 
-**Vérifier le Code Studio dans la vraie fenêtre** (Linux) : installer `webkit2gtk-driver` et `cargo install tauri-driver --locked`, lancer `tauri-driver`, puis piloter `src-tauri/target/debug/forge-desktop` en WebDriver (capacité `tauri:options.application`). Monaco, sa coloration, son analyse de syntaxe et les contrôles y ont été vérifiés (phase 7).
+**Vérifier le Code Studio dans la vraie fenêtre** (Linux) : installer `webkit2gtk-driver` et `cargo install tauri-driver --locked`, lancer `tauri-driver`, puis piloter `src-tauri/target/debug/forge-desktop` en WebDriver (capacité `tauri:options.application`). Monaco, sa coloration, son analyse de syntaxe et les contrôles y ont été vérifiés (phase 7), ainsi que le graphe du Visual Studio et le glisser-déposer entre couches (phase 8).
 
 **Prérequis** : Rust stable, et sous Linux `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev libdbus-1-dev`.
 

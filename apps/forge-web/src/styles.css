@@ -274,3 +274,44 @@ textarea.code { max-height: none; white-space: pre; }
   .studio-files { max-height: 30vh; }
   .studio-editor { height: 55vh; }
 }
+
+/* Visual Studio (phase 8) */
+.vs { display: grid; grid-template-columns: 1fr minmax(240px, 300px); gap: 1rem; margin-top: 1rem; }
+.vs-canvas { height: 560px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--bg); }
+.vs-canvas .react-flow { --xy-background-color: var(--bg); --xy-node-background-color: transparent; --xy-node-border: none; --xy-edge-stroke: #6b7385; --xy-edge-label-background-color: var(--surface); --xy-edge-label-color: var(--muted); }
+.vs-canvas .react-flow__node-element, .vs-canvas .react-flow__node-lane { padding: 0; border: none; background: transparent; box-shadow: none; }
+.vs-lane { border: 1px dashed var(--border); border-radius: 12px; background: rgba(255, 255, 255, 0.015); }
+.vs-lane-fixed { border-style: dotted; background: transparent; }
+.vs-lane-title { padding: 0.4rem 0.75rem; color: var(--muted); font-size: 0.8rem; font-weight: 600; letter-spacing: 0.02em; }
+.vs-node { width: 100%; height: 100%; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); padding: 0.45rem 0.6rem; overflow: hidden; }
+.vs-node-title { font-weight: 600; font-size: 0.85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vs-node-sub { color: var(--muted); font-size: 0.72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; gap: 0.35rem; }
+.vs-node-badge { color: var(--danger); margin-left: auto; }
+.vs-component { border-color: rgba(255, 122, 26, 0.45); }
+.vs-module { border-color: rgba(90, 169, 255, 0.45); }
+.vs-feature, .vs-goal { border-color: rgba(62, 207, 142, 0.45); }
+.vs-error { border-color: var(--danger); }
+.vs-missing { border-style: dashed; opacity: 0.75; }
+.vs-selected { box-shadow: 0 0 0 2px var(--accent); }
+.vs-edge-error path { stroke: var(--danger) !important; }
+.vs-edge-selected path { stroke: var(--accent) !important; stroke-width: 2; }
+.vs-edge-depends-on path { stroke-dasharray: 6 4; }
+.vs-side { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
+.vs-form { display: flex; flex-direction: column; gap: 0.4rem; border: 1px solid var(--border); border-radius: 10px; padding: 0.6rem; }
+.vs-form h4 { margin: 0 0 0.2rem; font-size: 0.9rem; }
+.vs-form form { display: flex; flex-direction: column; gap: 0.4rem; }
+.vs-form .check { display: flex; align-items: center; gap: 0.4rem; color: var(--muted); font-size: 0.82rem; }
+.vs-form .check input { width: auto; }
+.vs-layers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; }
+.vs-layers li { display: flex; align-items: center; gap: 0.35rem; }
+.vs-layers li > span { flex: 1; min-width: 0; }
+.vs-layers li form { flex-direction: row; flex: 1; }
+@media (max-width: 900px) {
+  .vs { grid-template-columns: 1fr; }
+  .vs-canvas { height: 420px; }
+}
+.btn-danger { color: var(--danger); border-color: rgba(255, 93, 93, 0.45); }
+.vs-actions { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.vs-actions .check { display: flex; align-items: center; gap: 0.35rem; color: var(--muted); font-size: 0.85rem; }
+.vs-actions .check input { width: auto; }
+.vs-canvas .react-flow__handle { width: 10px; height: 10px; background: var(--accent); border: 2px solid var(--surface); }

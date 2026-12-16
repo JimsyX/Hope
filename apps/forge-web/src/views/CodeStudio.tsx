@@ -1,12 +1,12 @@
 import { fileContext, languageFor, type CodeWorkspace, type FileStatus } from '@eco/code-studio';
-import { BLUEPRINT_FILE, type StagedChange, type VerificationReport } from '@eco/evolution';
+import { BLUEPRINT_FILE, type VerificationReport } from '@eco/evolution';
 import type { Project } from '@eco/forge';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DiffView } from '../components/Diff.tsx';
+import { explain, ProposeCard, useDraftTree, useOpenWorkspace } from '../components/Draft.tsx';
 import { Badge, Card } from '../components/ui.tsx';
 import { loadEngine, preferredEngine, type EditorDiagnostic, type EditorInstance, type EngineId } from '../editor/types.ts';
-import { HUMAN_AUTHOR, workspaceFor } from '../evolution.ts';
-import { href } from '../router.ts';
+import { HUMAN_AUTHOR } from '../evolution.ts';
 
 const STATUS: Record<FileStatus, [string, string, 'ok' | 'warn' | 'danger' | 'info']> = {
   added: ['A', 'ajouté', 'ok'],
@@ -15,36 +15,16 @@ const STATUS: Record<FileStatus, [string, string, 'ok' | 'warn' | 'danger' | 'in
   conflict: ['!', 'conflit', 'warn'],
 };
 type Panel = 'changes' | 'check' | 'search' | 'blueprint';
-const explain = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** Code Studio (chargé à la demande) : éditer le brouillon d'un projet, comparer, vérifier, proposer. */
 export default function CodeStudio({ project }: { project: Project }) {
-  const [ws, setWs] = useState<CodeWorkspace>();
-  const [error, setError] = useState<string>();
-  useEffect(() => {
-    let alive = true;
-    // À chaque ouverture : relire la version stable (une proposition a pu être intégrée entre-temps).
-    void workspaceFor(project).then(
-      async (w) => {
-        await w.refresh();
-        if (alive) setWs(w);
-      },
-      (e: unknown) => alive && setError(explain(e)),
-    );
-    return () => {
-      alive = false;
-    };
-  }, [project]);
+  const { ws, error } = useOpenWorkspace(project);
   if (!ws) return <p className="empty">{error ?? 'Ouverture du Code Studio…'}</p>;
   return <Studio ws={ws} project={project} />;
 }
 
 function Studio({ ws, project }: { ws: CodeWorkspace; project: Project }) {
-  const version = useSyncExternalStore(
-    (cb) => ws.subscribe(cb),
-    () => ws.version,
-  );
-  const rev = useMemo(() => ws.tree(), [ws, version]);
+  const rev = useDraftTree(ws);
   const files = useMemo(() => Object.keys(rev).sort(), [rev]);
   const removed = useMemo(() => ws.changes().files.filter((f) => f.status === 'removed').map((f) => f.path), [ws, rev]);
   const [path, setPath] = useState<string>(() => (BLUEPRINT_FILE in ws.tree() ? BLUEPRINT_FILE : (ws.files()[0] ?? '')));
@@ -56,8 +36,6 @@ function Studio({ ws, project }: { ws: CodeWorkspace; project: Project }) {
   const [renaming, setRenaming] = useState<string>();
   const [query, setQuery] = useState('');
   const [report, setReport] = useState<VerificationReport>();
-  const [title, setTitle] = useState('');
-  const [proposed, setProposed] = useState<{ change: StagedChange; report: VerificationReport }>();
   const [message, setMessage] = useState<string>();
   const [busy, setBusy] = useState(false);
   const host = useRef<HTMLDivElement>(null);
@@ -293,26 +271,13 @@ function Studio({ ws, project }: { ws: CodeWorkspace; project: Project }) {
         )}
       </Card>
 
-      <Card title="Proposer" icon="📤">
-        <form className="ask" onSubmit={(e) => {
-          e.preventDefault();
-          void act(async () => {
-            setProposed(await ws.propose(title || 'Modification depuis le Code Studio', HUMAN_AUTHOR));
-            setTitle('');
-            setReport(undefined);
-          });
-        }}>
-          <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Titre de la proposition" aria-label="Titre de la proposition" maxLength={120} />
-          <button className="btn btn-primary" disabled={busy || !changes.files.length || conflicts.length > 0}>Proposer</button>
-        </form>
-        {syntaxErrors.length > 0 && <p className="error">L’éditeur signale {syntaxErrors.length} erreur(s) de syntaxe : corrigez-les avant de proposer.</p>}
-        {proposed && (
-          <div className="notice" role="status">
-            <p><Badge tone={proposed.report.ok ? 'ok' : 'danger'}>{proposed.report.ok ? 'Vérifiée' : 'À corriger'}</Badge> Proposition préparée : <strong>{proposed.change.title}</strong> ({proposed.report.diff.files.length} fichier(s))</p>
-            <p className="muted">La version stable n’a pas changé. <a href={href({ name: 'projet', id: project.id, tab: 'blueprint' })}>Ouvrez l’onglet Blueprint</a> pour l’intégrer ou l’abandonner.</p>
-          </div>
-        )}
-      </Card>
+      <ProposeCard
+        ws={ws}
+        project={project}
+        defaultTitle="Modification depuis le Code Studio"
+        {...(syntaxErrors.length > 0 && { warning: `L’éditeur signale ${syntaxErrors.length} erreur(s) de syntaxe : corrigez-les avant de proposer.` })}
+        onProposed={() => setReport(undefined)}
+      />
     </>
   );
 }

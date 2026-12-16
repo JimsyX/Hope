@@ -43,6 +43,16 @@ async function createProject(page: Page) {
   await expect(page.getByRole('heading', { name: /Luciole/ })).toBeVisible();
 }
 
+/**
+ * Gèle `Object.prototype` comme Tauri sur ordinateur (freezePrototype). Le script ne s'applique
+ * qu'au chargement d'une page : on recharge, puis on vérifie que le gel est bien actif.
+ */
+async function freezeLikeDesktop(page: Page) {
+  await page.addInitScript(() => Object.freeze(Object.prototype));
+  await page.reload();
+  expect(await page.evaluate(() => Object.isFrozen(Object.prototype))).toBe(true);
+}
+
 test.beforeEach(async ({ page }) => {
   // Chaque test part d'un stockage vide.
   await page.goto('/');
@@ -312,7 +322,7 @@ async function typeInEditor(page: Page, text: string, replace = false) {
 test('Code Studio : ouvrir, modifier, comparer, vérifier, proposer, intégrer', async ({ page }) => {
   test.setTimeout(120_000);
   // Comme dans l'application pour ordinateur (Tauri « freezePrototype ») : Monaco doit fonctionner.
-  await page.addInitScript(() => Object.freeze(Object.prototype));
+  await freezeLikeDesktop(page);
   const errors = watchErrors(page);
   await createProject(page);
   await openCode(page);
@@ -391,4 +401,126 @@ test('Code Studio sur écran tactile : CodeMirror', async ({ browser }) => {
   await expect(page.getByLabel('Différences dans notes.md')).toContainText('+ # Idées');
   expect(errors).toEqual([]);
   await context.close();
+});
+
+/** Ouvre l'onglet Visuel d'un projet et attend le graphe. */
+async function openVisual(page: Page) {
+  await page.locator('.tabs a', { hasText: 'Visuel' }).first().click();
+  await expect(page.locator('.vs-canvas .react-flow')).toBeVisible({ timeout: 20_000 });
+}
+
+/** Glisse un nœud du graphe jusqu'au titre d'une bande (couche). */
+async function dragTo(page: Page, node: string, lane: string) {
+  await page.locator('.vs-canvas').scrollIntoViewIfNeeded();
+  const from = (await page.locator('.vs-node', { hasText: node }).boundingBox())!;
+  const to = (await page.locator('.vs-lane-title', { hasText: lane }).boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + from.width / 2 + 10, from.y + from.height / 2 + 10, { steps: 4 });
+  await page.mouse.move(to.x + 60, to.y + to.height + 30, { steps: 12 });
+  await page.mouse.up();
+}
+
+test('Visual Studio : graphe ↔ Blueprint ↔ code, vérifié par le validateur, puis intégré', async ({ page }) => {
+  test.setTimeout(120_000);
+  // Comme dans l'application pour ordinateur (Tauri « freezePrototype ») : le graphe doit fonctionner.
+  await freezeLikeDesktop(page);
+  const errors = watchErrors(page);
+  await createProject(page);
+  await openVisual(page);
+  const status = page.locator('.vs-side [role=status]');
+  const validator = page.getByLabel('Validateur du Blueprint');
+
+  // Le graphe vient du Blueprint : les modules choisis par le questionnaire y sont (masqués par défaut).
+  await expect(page.locator('.vs-lane-title', { hasText: 'Modules Forge' })).toHaveCount(0);
+  await page.getByLabel(/Tous les modules/).check();
+  await expect(page.locator('.vs-lane-title', { hasText: 'Modules Forge' })).toBeVisible();
+  expect(await page.locator('.vs-module').count()).toBeGreaterThan(5);
+  await page.getByLabel(/Tous les modules/).uncheck();
+
+  // Couches et composants (avec un fichier de départ, pour que le code suive le plan).
+  for (const layer of ['Jeu', 'Moteur']) {
+    await page.getByLabel('Nom de la nouvelle couche').fill(layer);
+    await click(page, 'Ajouter la couche');
+    await expect(page.locator('.vs-lane-title', { hasText: layer })).toBeVisible();
+  }
+  await page.getByLabel('Nom du composant').fill('Moteur physique');
+  await page.getByLabel('Couche du composant').selectOption({ label: 'Moteur' });
+  await page.getByRole('button', { name: 'Ajouter', exact: true }).click();
+  await expect(status).toContainText('fichier de départ src/moteur-physique/index.ts');
+  await expect(page.locator('.vs-node', { hasText: 'Moteur physique' })).toBeVisible();
+  await page.getByLabel('Élément sélectionné').selectOption('');
+  await page.getByLabel('Nom du composant').fill('Joueur');
+  await page.getByLabel('Couche du composant').selectOption({ label: 'Jeu' });
+  await page.getByRole('button', { name: 'Ajouter', exact: true }).click();
+  await expect(page.locator('.vs-node', { hasText: 'Joueur' })).toBeVisible();
+
+  // Relier depuis l'inspecteur : « Joueur dépend de Moteur physique ».
+  await page.getByLabel('Type de relation').selectOption('depends-on');
+  await page.getByLabel('Relier à').selectOption('c.moteur-physique');
+  await click(page, 'Relier');
+  await expect(page.locator('.react-flow__edge[aria-label="c.joueur dépend de c.moteur-physique"]')).toHaveCount(1);
+  await expect(page.getByLabel('Relations de l’élément')).toContainText('dépend de Moteur physique');
+  // La relation inverse ferait un cycle : refusée, avec une explication.
+  await page.getByLabel('Élément sélectionné').selectOption('c.moteur-physique');
+  await page.getByLabel('Type de relation').selectOption('depends-on');
+  await page.getByLabel('Relier à').selectOption('c.joueur');
+  await click(page, 'Relier');
+  await expect(status).toContainText('Dépendance circulaire');
+  await expect(validator).toContainText('Blueprint valide et cohérent avec les fichiers du brouillon');
+
+  // Glisser « Joueur » dans la bande « Moteur » change sa couche dans le Blueprint.
+  await page.getByLabel('Élément sélectionné').selectOption('');
+  await dragTo(page, 'Joueur', 'Moteur');
+  await expect(status).toContainText('« Joueur » déplacé dans « Moteur »');
+  await page.getByLabel('Élément sélectionné').selectOption('c.joueur');
+  await expect(page.getByLabel('Couche', { exact: true })).toHaveValue('l.moteur');
+
+  // Tracer une relation à la souris, d'un point de connexion à l'autre (type choisi : « émet vers »).
+  await page.getByLabel('Élément sélectionné').selectOption('');
+  await page.getByLabel('Type des nouvelles relations').selectOption('emits');
+  await page.locator('.vs-canvas').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400); // fin du recadrage animé
+  const source = (await page.locator('.react-flow__node', { hasText: 'Moteur physique' }).locator('.react-flow__handle.source').boundingBox())!;
+  const target = (await page.locator('.react-flow__node', { hasText: 'Joueur' }).locator('.react-flow__handle.target').boundingBox())!;
+  await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 15 });
+  await page.mouse.up();
+  await expect(page.locator('.react-flow__edge[aria-label="c.moteur-physique émet vers c.joueur"]')).toHaveCount(1);
+
+  // Un chemin de code vide est signalé par le validateur, sur le bon composant ; « Annuler » le retire.
+  await page.getByLabel('Élément sélectionné').selectOption('');
+  await page.getByLabel('Nom du composant').fill('Audio');
+  await page.getByLabel('Chemins du code').fill('src/audio/**');
+  await page.getByLabel('Créer un fichier de départ si le chemin est vide').uncheck();
+  await page.getByRole('button', { name: 'Ajouter', exact: true }).click();
+  await expect(validator).toContainText('aucun fichier ne correspond à « src/audio/** »');
+  await expect(page.locator('.vs-node.vs-error', { hasText: 'Audio' })).toBeVisible();
+  await click(page, 'Annuler');
+  await expect(page.locator('.vs-node', { hasText: 'Audio' })).toHaveCount(0);
+  await expect(validator).toContainText('Blueprint valide et cohérent');
+
+  // Le même brouillon dans l'onglet Code : Blueprint modifié et fichiers de départ ajoutés.
+  await openCode(page);
+  await expect(page.getByRole('link', { name: 'Modifications (3)' })).toBeVisible(); // Blueprint + 2 fichiers de départ
+  await expect(page.getByLabel('Différences dans forge.blueprint.json')).toContainText('"name": "Moteur physique"');
+  await expect(page.locator('.file-list button', { hasText: 'src/moteur-physique' })).toContainText('index.ts');
+  await expect(page.locator('.file-list button', { hasText: 'src/joueur' })).toContainText('index.ts');
+
+  // Proposer depuis le Visual Studio, intégrer dans l'onglet Blueprint : la version stable a le graphe.
+  await openVisual(page);
+  await page.getByLabel('Titre de la proposition').fill('Architecture du jeu');
+  await page.getByRole('button', { name: 'Proposer' }).click();
+  await expect(page.locator('.notice[role=status]')).toContainText('Proposition préparée : Architecture du jeu');
+  await page.getByRole('link', { name: 'Ouvrez l’onglet Blueprint' }).click();
+  const card = page.locator('.card', { hasText: 'Proposition : Architecture du jeu' });
+  await expect(card).toContainText('src/moteur-physique/index.ts');
+  await card.getByRole('button', { name: 'Intégrer' }).click();
+  await expect(page.getByLabel('Historique du Blueprint')).toContainText('Architecture du jeu');
+  await openVisual(page);
+  await expect(page.locator('.vs-node', { hasText: 'Moteur physique' })).toBeVisible();
+  await expect(page.getByText('Le brouillon est identique à la version stable.')).toBeVisible();
+  await expect(validator).toContainText('Blueprint valide et cohérent');
+  expect(errors).toEqual([]);
 });

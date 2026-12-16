@@ -9,11 +9,13 @@ import { href } from '../router.ts';
 const BlueprintTab = lazy(() => import('./BlueprintTab.tsx'));
 const AgentsTab = lazy(() => import('./AgentsTab.tsx'));
 const CodeStudio = lazy(() => import('./CodeStudio.tsx'));
+const VisualStudio = lazy(() => import('./VisualStudio.tsx'));
 
 const TABS = [
   ['plan', '📐 Plan'],
   ['blueprint', '🧬 Blueprint'],
   ['code', '💻 Code'],
+  ['visuel', '🕸️ Visuel'],
   ['agents', '🤖 Agents'],
   ['vision', '🔭 Vision'],
   ['analyse', '📊 Analyse'],
@@ -206,6 +208,11 @@ function ProjectBody({ project, tab }: { project: Project; tab: Tab }) {
       {tab === 'code' && (
         <Suspense fallback={<p className="empty">Ouverture du Code Studio…</p>}>
           <CodeStudio project={project} />
+        </Suspense>
+      )}
+      {tab === 'visuel' && (
+        <Suspense fallback={<p className="empty">Ouverture du Visual Studio…</p>}>
+          <VisualStudio project={project} />
         </Suspense>
       )}
       {tab === 'agents' && (

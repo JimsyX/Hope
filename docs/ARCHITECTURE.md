@@ -89,7 +89,7 @@ forge/                         (racine du monorepo)
 │  └─ agents/                  Architect, Developer, Analyst, Tester, Optimizer, Maintainer
 ├─ studio/
 │  ├─ code/                    ✅ Code Studio (@eco/code-studio : brouillon, arborescence, recherche, propositions)
-│  └─ visual/                  Visual Studio (graphe nodal)
+│  └─ visual/                  ✅ Visual Studio (@eco/visual-studio : graphe ↔ Blueprint, validateur)
 ├─ runtime/
 │  ├─ host/                    API TypeScript du runtime
 │  └─ crates/forge-runtime/    Exécution isolée côté Rust (desktop)
@@ -301,7 +301,7 @@ Rôle : IA hybride locale/cloud, routage, agents. Spécification : [AI_ARCHITECT
 | Studio | Rôle | Technologie évaluée | Contrat partagé |
 |---|---|---|---|
 | Code Studio | édition, fichiers, recherche, débogage, analyse, dépendances | ✅ Monaco (desktop/web), CodeMirror 6 sur écran tactile | lit la version stable d'Evolution, écrit un **brouillon**, propose via Evolution ; l'intégration passe par Control |
-| Visual Studio | composants, connexions de modules, graphe nodal, architecture, interfaces | React Flow (`@xyflow/react`) | lit et écrit le **Blueprint** |
+| Visual Studio | composants, connexions de modules, graphe nodal, architecture, interfaces | ✅ React Flow (`@xyflow/react`) | lit et écrit le **Blueprint** du même brouillon que le Code Studio |
 
 Les deux studios manipulent le **même projet** : le Visual Studio modifie le Blueprint, qui reste synchronisé avec les fichiers grâce aux règles de cohérence de `BLUEPRINT_SPEC`.
 
@@ -312,6 +312,13 @@ Les deux studios manipulent le **même projet** : le Visual Studio modifie le Bl
 - Chemins sûrs uniquement (relatifs, sans `..`, ni `.git`, `node_modules`, `.forge`), 1 Mo par fichier, 2 000 fichiers.
 - L'interface (`apps/forge-web/src/editor`) choisit le moteur : Monaco sur ordinateur, CodeMirror 6 sur écran tactile (`EditorEngine`, même contrat). Les deux sont chargés seulement à l'ouverture de l'onglet Code.
 - « Tester » signifie aujourd'hui : contrôles d'Evolution + erreurs de syntaxe de l'éditeur. L'exécution des tests attend le Runtime isolé (phase 9).
+
+**Visual Studio en place (phase 8).**
+- `studio/visual` (`@eco/visual-studio`) ne dépend d'aucune interface. `blueprintToGraph` : le graphe est une **vue** du Blueprint (composants rangés par couche, modules, éléments cités par une relation), rien d'autre ; aucune position n'est enregistrée, la disposition (`layoutGraph`) est calculée et toujours la même pour un même Blueprint.
+- `applyEdit` : chaque geste (ajouter, renommer, déplacer de couche, relier, changer ou retirer une relation, gérer les couches) produit un **nouveau** Blueprint, ou une explication (cycle de dépendances, élément inconnu, chemin hors du projet…). Les extensions `x-…` sont conservées.
+- `applyToDraft` écrit dans le brouillon du Code Studio : les deux studios montrent toujours le même projet, et un changement fait dans l'un apparaît dans l'autre. Un nouveau chemin de composant peut recevoir un **fichier de départ**, pour que le code suive le plan. « Annuler » refuse d'écraser un changement fait entre-temps.
+- `analyseDraft` lance le validateur (structure, cohérence, code) sur tout le brouillon et rattache chaque problème à son composant ou à sa relation, mis en évidence dans le graphe.
+- Les projets issus du questionnaire comptent une vingtaine de modules : par défaut, seuls ceux reliés à un composant sont dessinés (`focusGraph`), les autres restent dans le Blueprint.
 
 ## 5. Isolation des marques
 
