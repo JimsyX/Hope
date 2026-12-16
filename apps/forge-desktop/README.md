@@ -98,6 +98,10 @@ Garde `forge-release.jks` et son mot de passe en lieu sûr, **hors du dépôt** 
 ne sont jamais affichés dans les journaux de GitHub, et ne sont pas transmis aux constructions
 lancées depuis une copie (« fork ») du dépôt.
 
+Si la construction s'arrête à l'étape « Signature », son message dit quel secret corriger (mot de
+passe refusé, nom de clé inconnu, valeur base64 illisible). Les espaces et retours à la ligne
+ajoutés par un copier-coller autour d'un secret sont ignorés.
+
 **iOS** : `tauri ios init` puis `tauri ios build` sur un **Mac avec Xcode** (impossible sous Linux).
 
 **Prérequis** : Rust stable, et sous Linux `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev libdbus-1-dev`.
