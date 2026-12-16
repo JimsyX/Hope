@@ -41,6 +41,10 @@ jobs:
       matrix:
         os: [ubuntu-22.04, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      # Les machines macOS de GitHub ont moins de mémoire : la construction de l'interface (Monaco)
+      # y dépassait la limite par défaut de Node.
+      NODE_OPTIONS: --max-old-space-size=6144
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
