@@ -68,6 +68,12 @@ une fois le fichier présent sur `main`. Il produit un APK pour téléphones ARM
 processeurs, permissions) et le dépose dans **Actions → la construction → Artifacts → forge-android**
 (gardé 30 jours, avec son empreinte SHA-256).
 
+Sur `main`, une fois la clé permanente configurée, l'APK est aussi publié en **lien direct**, à
+ouvrir depuis le téléphone (sans compte GitHub, sans fichier .zip) :
+<https://github.com/JimsyX/Projet-FORGE/releases/download/android-latest/forge-android.apk>.
+Le numéro de version Android augmente à chaque construction (numéro de la construction + 1000) :
+le téléphone installe chaque nouvelle version par-dessus la précédente, sans perdre les données.
+
 **Signature.** Sans réglage, une clé **temporaire** est créée à chaque construction : l'APK
 s'installe, mais il faut désinstaller l'ancienne version avant d'installer la suivante. Pour que
 chaque version remplace la précédente, crée une fois ta clé permanente sur ton ordinateur :
@@ -84,13 +90,17 @@ puis, dans GitHub : **Settings → Secrets and variables → Actions → New rep
 |---|---|
 | `ANDROID_KEYSTORE_BASE64` | le contenu de `forge-release.jks.base64` |
 | `ANDROID_KEYSTORE_PASSWORD` | le mot de passe choisi pour le fichier |
-| `ANDROID_KEY_ALIAS` | `forge` |
+| `ANDROID_KEY_ALIAS` | (facultatif) le nom de la clé, seulement s'il n'est pas `forge` |
 | `ANDROID_KEY_PASSWORD` | (facultatif) seulement s'il diffère du précédent |
 
 Garde `forge-release.jks` et son mot de passe en lieu sûr, **hors du dépôt** : sans eux, aucune mise
 à jour de l'application ne pourra plus remplacer celle installée (ni sur le Play Store). Les secrets
 ne sont jamais affichés dans les journaux de GitHub, et ne sont pas transmis aux constructions
 lancées depuis une copie (« fork ») du dépôt.
+
+Si la construction s'arrête à l'étape « Signature », son message dit quel secret corriger (mot de
+passe refusé, nom de clé inconnu, valeur base64 illisible). Les espaces et retours à la ligne
+ajoutés par un copier-coller autour d'un secret sont ignorés.
 
 **iOS** : `tauri ios init` puis `tauri ios build` sur un **Mac avec Xcode** (impossible sous Linux).
 
