@@ -1,9 +1,18 @@
 import { answerLabel, FORGE_MODULES, type ChangeKind, type Project, type VersionsAPI } from '@eco/forge';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { Markdown } from '../components/Markdown.tsx';
+import { ProgressRing } from '../components/ProgressRing.tsx';
 import { Badge, Card, Empty, maturityTone, Meter } from '../components/ui.tsx';
 import { download, forge, useAsync, useForgeTick } from '../forge.ts';
 import { href } from '../router.ts';
+import { CreateSpace } from './project/CreateSpace.tsx';
+import { projectProgress, slug } from './project/inputs.ts';
+import { setMode, useMode } from './project/mode.ts';
+import { ModeSwitch } from './project/ModeSwitch.tsx';
+import { useDone } from './project/progress.ts';
+import { PublishSpace } from './project/PublishSpace.tsx';
+import { isBeyond, locate, sectionsFor, spacesFor } from './project/spaces.ts';
+import { TestSpace } from './project/TestSpace.tsx';
 
 // Chargé à la demande : la validation (Zod) n'alourdit pas l'ouverture d'un projet.
 const BlueprintTab = lazy(() => import('./BlueprintTab.tsx'));
@@ -11,58 +20,75 @@ const AgentsTab = lazy(() => import('./AgentsTab.tsx'));
 const CodeStudio = lazy(() => import('./CodeStudio.tsx'));
 const VisualStudio = lazy(() => import('./VisualStudio.tsx'));
 
-const TABS = [
-  ['plan', '📐 Plan'],
-  ['blueprint', '🧬 Blueprint'],
-  ['code', '💻 Code'],
-  ['visuel', '🕸️ Visuel'],
-  ['agents', '🤖 Agents'],
-  ['vision', '🔭 Vision'],
-  ['analyse', '📊 Analyse'],
-  ['architecture', '🏗️ Architecture'],
-  ['prototype', '🧪 Prototype'],
-  ['versions', '🏷️ Versions'],
-  ['tests', '✅ Tests'],
-  ['donnees', '🗃️ Données'],
-  ['rendu', '🎨 Rendu'],
-  ['publication', '🌐 Publication'],
-  ['securite', '🛡️ Sécurité'],
-  ['documentation', '📝 Documentation'],
-  ['references', '📚 Références'],
-] as const;
-
-type Tab = (typeof TABS)[number][0];
-
-export default function ProjectView({ id, tab = 'plan' }: { id: string; tab?: string }) {
+export default function ProjectView({ id, tab }: { id: string; tab?: string }) {
   const tick = useForgeTick();
   const { data: project, loading } = useAsync(() => forge.core().projects.get(id), [id, tick]);
   if (loading && !project) return <Empty>Chargement…</Empty>;
   if (!project) return <Empty>Projet introuvable. <a href="#/projets">Retour aux projets</a></Empty>;
-  return <ProjectBody project={project} tab={(TABS.some(([t]) => t === tab) ? tab : 'plan') as Tab} />;
+  return <ProjectBody project={project} tab={locate(tab).section.id} />;
 }
 
-function ProjectBody({ project, tab }: { project: Project; tab: Tab }) {
+function ProjectBody({ project, tab }: { project: Project; tab: string }) {
   const bp = project.blueprint;
   const dossier = useMemo(() => forge.ai().dossier(project.name, bp), [project.name, bp]);
   const type = forge.core().catalogs.projectTypes.get(bp.projectType);
+  const mode = useMode();
+  const done = useDone(project.id);
+  const progress = useMemo(() => projectProgress(project, done), [project, done]);
+  const { space } = locate(tab);
+  const sections = sectionsFor(space, mode);
+  const beyond = isBeyond(tab, mode);
+  const link = (section: string) => href({ name: 'projet', id: project.id, tab: section });
 
   return (
     <div className="page">
-      <header className="page-head">
+      <header className="page-head project-head">
         <div>
           <p className="eyebrow">{type?.icon} {type?.name}</p>
           <h1>{project.name} <Badge tone="accent">v{project.version}</Badge></h1>
           <p className="lead">{dossier.vision.pitch}</p>
         </div>
+        <div className="project-head-side">
+          <ProgressRing ratio={progress.ratio} size={64} label={`Avancement du projet : ${Math.round(progress.ratio * 100)} %`} />
+          <ModeSwitch />
+        </div>
       </header>
 
-      <nav className="tabs" aria-label="Sections du projet">
-        {TABS.map(([t, label]) => (
-          <a key={t} href={href({ name: 'projet', id: project.id, tab: t })} className={t === tab ? 'active' : undefined} aria-current={t === tab ? 'page' : undefined}>
-            {label}
+      <nav className="spaces" aria-label="Espaces du projet">
+        {spacesFor(mode).map((s) => (
+          <a key={s.id} href={link(s.sections[0]!.id)} className={s === space ? 'active' : undefined} aria-current={s === space ? 'page' : undefined}>
+            <strong>{s.label}</strong>
+            <small>{s.hint}</small>
           </a>
         ))}
+        {mode === 'beginner' && (
+          <button className="spaces-more" onClick={() => setMode('expert')}>
+            <strong>Voir tout</strong>
+            <small>Mode Expert</small>
+          </button>
+        )}
       </nav>
+
+      {sections.length > 1 && (
+        <nav className="tabs" aria-label="Sections de l’espace">
+          {sections.map((x) => (
+            <a key={x.id} href={link(x.id)} className={x.id === tab ? 'active' : undefined} aria-current={x.id === tab ? 'page' : undefined}>
+              {x.label}
+            </a>
+          ))}
+        </nav>
+      )}
+
+      {beyond && (
+        <p className="alert alert-info beyond" role="note">
+          Cette section fait partie du mode Expert.{' '}
+          <button className="link" onClick={() => setMode('expert')}>Passer en mode Expert</button>
+          <a className="link" href={link(space.expertOnly ? 'etapes' : space.sections[0]!.id)}>Revenir à l’essentiel</a>
+        </p>
+      )}
+
+      {tab === 'etapes' && <CreateSpace project={project} />}
+      {tab === 'diffuser' && <PublishSpace project={project} readme={dossier.readme} />}
 
       {tab === 'plan' && (
         <div className="grid-2">
@@ -222,15 +248,7 @@ function ProjectBody({ project, tab }: { project: Project; tab: Tab }) {
       )}
       {tab === 'versions' && <VersionsTab project={project} />}
 
-      {tab === 'tests' && (
-        <div className="grid-2">
-          {dossier.tests.map((c) => (
-            <Card key={c.name} title={c.name}>
-              <ul className="checklist">{c.checks.map((x) => <li key={x}><label><input type="checkbox" /> {x}</label></li>)}</ul>
-            </Card>
-          ))}
-        </div>
-      )}
+      {tab === 'tests' && <TestSpace project={project} />}
 
       {tab === 'donnees' && <DataTab project={project} />}
       {tab === 'rendu' && <RenderTab project={project} readme={dossier.readme} />}
@@ -446,5 +464,3 @@ function PublishTab({ project, readme }: { project: Project; readme: string }) {
     </div>
   );
 }
-
-const slug = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'projet';

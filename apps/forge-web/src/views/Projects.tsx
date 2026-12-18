@@ -1,6 +1,6 @@
 import { Badge, Empty } from '../components/ui.tsx';
 import { forge, useAsync, useForgeTick } from '../forge.ts';
-import { href } from '../router.ts';
+import { ProjectRow } from './project/ProjectRow.tsx';
 
 export default function Projects() {
   const tick = useForgeTick();
@@ -19,19 +19,9 @@ export default function Projects() {
       {loading && !projects && <Empty>Chargement…</Empty>}
       {projects && !projects.length && <Empty>Aucun projet pour l’instant. Commencez par le questionnaire : Forge choisira les outils pour vous.</Empty>}
       <div className="projects">
-        {projects?.map((p) => {
-          const type = core.catalogs.projectTypes.get(p.blueprint.projectType);
-          return (
-            <a key={p.id} className="project" href={href({ name: 'projet', id: p.id })}>
-              <span className="project-icon" aria-hidden>{type?.icon}</span>
-              <span>
-                <strong>{p.name}</strong>
-                <small>{type?.name} · {p.blueprint.tools.length} outils · modifié le {new Date(p.updatedAt).toLocaleDateString('fr-FR')}</small>
-              </span>
-              <Badge tone="accent">v{p.version}</Badge>
-            </a>
-          );
-        })}
+        {projects?.map((p) => (
+          <ProjectRow key={p.id} project={p} after={<Badge tone="accent">v{p.version}</Badge>} />
+        ))}
       </div>
     </div>
   );
