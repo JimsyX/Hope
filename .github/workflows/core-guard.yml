@@ -1,33 +1,38 @@
-# Garde du noyau (phase 12a, voir docs/DOGFOODING.md).
+# Garde du noyau (phase 12a, plan B du 18/12/2026 ; voir docs/DOGFOODING.md §3 et §7).
 #
 # Une demande de fusion venant de Forge (branche forge/…, auteur Forge ou copie du dépôt) ne peut
-# modifier que Forge Builder : si elle touche Forge Core, cette vérification échoue. Les autres
-# demandes passent, avec la liste des fichiers du Core à relire dans le résumé.
+# modifier que Forge Builder : si elle touche Forge Core, la garde publie « Garde du noyau : échec »
+# sur la demande. Les autres demandes passent, avec la liste des fichiers du Core à relire.
 #
-# Sécurité : « pull_request_target » exécute ce fichier tel qu'il est sur main, jamais celui de la
-# demande, qui ne peut donc pas affaiblir la garde. Seuls la carte des zones, la logique de décision
-# et ce script sont récupérés (depuis main) ; le code proposé n'est ni récupéré ni exécuté, et aucune
-# dépendance n'est installée. Permissions en lecture seule.
+# Déclencheur : à chaque lancement de la CI d'une demande de fusion (« workflow_run »). GitHub exécute
+# alors CE fichier tel qu'il est sur main, jamais celui de la demande, qui ne peut donc pas affaiblir la
+# garde. (« pull_request_target » n'est pas démarré par GitHub dans ce dépôt.) Seuls la carte des zones,
+# la logique de décision et ce script sont récupérés, depuis main ; le code proposé n'est ni récupéré ni
+# exécuté, et aucune dépendance n'est installée. Seule écriture : publier le verdict sur la demande.
 name: Garde du noyau
 
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened, edited]
+  workflow_run:
+    workflows: [CI]
+    types: [requested]
 
-# Aucune permission par défaut ; la tâche reçoit seulement la lecture dont elle a besoin.
+# Aucune permission par défaut ; la tâche reçoit seulement ce dont elle a besoin.
 permissions: {}
 
 jobs:
   garde:
     name: Garde du noyau
+    if: github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
-    timeout-minutes: 5
+      statuses: write
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
