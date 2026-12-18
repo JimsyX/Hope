@@ -1,0 +1,163 @@
+/**
+ * Forge s'ouvre lui-même (phase 12b) : le projet « Forge » de l'application, branché sur la vraie
+ * Forge Control et un faux GitHub. Rien n'est téléchargé sans votre accord ; seul Forge Builder est
+ * copié et modifiable ; Forge Core reste intouchable, dans l'éditeur comme dans une proposition.
+ */
+import { describe, expect, it } from 'vitest';
+import { GateRefusedError } from '@eco/core';
+import { commitUrl, gitBlobSha, rawUrl, treeUrl, type SnapshotTransport } from '@eco/evolution';
+import { CoreLockedError, createSelfProject, SELF_REPO, type SelfDeps } from '@eco/forge-app/src/self-project.ts';
+import { HUMAN_AUTHOR, device, type Device } from './device.ts';
+
+const enc = (s: string) => new TextEncoder().encode(s);
+const COMMIT = '1'.repeat(40);
+const TREE = '2'.repeat(40);
+
+/** Le dépôt de Forge, en petit : du Builder, du Core et les fichiers de contexte. */
+const REPO_FILES: Record<string, string> = {
+  'apps/forge-web/src/views/Projects.tsx': 'export const titre = "Projets";\n',
+  'apps/forge-web/src/views/Control.tsx': 'export const garde = true;\n', // Core (protégé dans un dossier Builder)
+  'studio/code/src/workspace.ts': 'export const brouillon = 1;\n',
+  'core/src/kernel.ts': 'export const noyau = 1;\n',
+  'packages/control/src/control.ts': 'export const control = 1;\n',
+  'forge.blueprint.json': '{ "version": "0.8.0" }\n', // une proposition n'augmente jamais la version de Forge (Core)
+  'forge.zones.json': '{}\n',
+};
+
+function fakeGitHub(files = REPO_FILES) {
+  const urls: string[] = [];
+  const transport: SnapshotTransport = {
+    async get(url) {
+      urls.push(url);
+      if (url === commitUrl(SELF_REPO, 'main')) {
+        return { status: 200, text: JSON.stringify({ sha: COMMIT, commit: { message: 'Forge 0.0.1', committer: { date: '2026-12-18T10:00:00Z' }, tree: { sha: TREE } } }) };
+      }
+      if (url === treeUrl(SELF_REPO, TREE)) {
+        const tree = await Promise.all(Object.entries(files).map(async ([path, t]) => ({ path, mode: '100644', type: 'blob', sha: await gitBlobSha(enc(t)), size: enc(t).byteLength })));
+        return { status: 200, text: JSON.stringify({ truncated: false, tree }) };
+      }
+      const path = Object.keys(files).find((p) => rawUrl(SELF_REPO, COMMIT, p) === url);
+      return path === undefined ? { status: 404, text: '' } : { status: 200, text: files[path]!, bytes: enc(files[path]!) };
+    },
+  };
+  return { transport, urls };
+}
+
+function selfOn(d: Device, extra: Partial<SelfDeps> = {}) {
+  const github = fakeGitHub();
+  const opened: (string | undefined)[] = [];
+  const project = createSelfProject({
+    storage: d.storage,
+    gate: d.gate,
+    backendConsumes: false,
+    async connect(token) {
+      opened.push(token);
+      return { transport: github.transport, close: async () => undefined };
+    },
+    ...extra,
+  });
+  return { project, github, opened };
+}
+
+describe('Forge ouvre son propre code', () => {
+  it('rien n’est téléchargé sans votre accord « Télécharger depuis Internet »', async () => {
+    const d = await device('Ordinateur');
+    const { project, github, opened } = selfOn(d);
+    d.human.answer = () => 'reject';
+    await expect(project.importSource()).rejects.toBeInstanceOf(GateRefusedError);
+    expect(d.human.asked.map((r) => [r.kind, r.scope.target])).toEqual([['net.download', `github.com/${SELF_REPO}`]]);
+    expect(opened).toEqual([]);
+    expect(github.urls).toEqual([]);
+    expect(await project.source()).toBeNull();
+    await expect(project.workspace()).rejects.toThrow(/pas encore téléchargé/);
+  });
+
+  it('seuls Forge Builder et les fichiers de contexte sont copiés ; le Core reste lecture seule', async () => {
+    const d = await device('Ordinateur');
+    const { project, github } = selfOn(d);
+    const source = await project.importSource();
+    expect(source).toMatchObject({ repo: SELF_REPO, commit: COMMIT, message: 'Forge 0.0.1', files: 4, skipped: [] });
+    // Le noyau hors contexte n'est même pas téléchargé.
+    expect(github.urls.some((u) => u.includes('kernel') || u.includes('packages/control') || u.includes('Control.tsx'))).toBe(false);
+
+    const ws = await project.workspace();
+    expect(ws.files()).toEqual(['apps/forge-web/src/views/Projects.tsx', 'forge.blueprint.json', 'forge.zones.json', 'studio/code/src/workspace.ts']);
+
+    // Builder : modifiable, et la proposition passe les contrôles.
+    await ws.write('apps/forge-web/src/views/Projects.tsx', 'export const titre = "Mes projets";\n');
+    await ws.create('studio/code/src/nouveau.ts', 'export const n = 2;\n');
+    const ok = await ws.propose('Renommer la page Projets', HUMAN_AUTHOR);
+    expect(ok.report.ok).toBe(true);
+    expect(ok.report.diff.files.map((f) => f.path).sort()).toEqual(['apps/forge-web/src/views/Projects.tsx', 'studio/code/src/nouveau.ts']);
+
+    // Core : ni écriture, ni création, ni suppression, ni renommage (même par un chemin détourné).
+    await expect(ws.write('forge.zones.json', '{"builder":["core/"]}')).rejects.toBeInstanceOf(CoreLockedError);
+    await expect(ws.create('core/src/porte-derobee.ts', 'x')).rejects.toBeInstanceOf(CoreLockedError);
+    await expect(ws.create('apps/forge-web/src/views/../self.ts', 'x')).rejects.toBeInstanceOf(CoreLockedError);
+    await expect(ws.create('apps/forge-web/src/views/Control.tsx', 'x')).rejects.toBeInstanceOf(CoreLockedError);
+    await expect(ws.remove('forge.blueprint.json')).rejects.toBeInstanceOf(CoreLockedError);
+    await expect(ws.rename('studio/code/src/workspace.ts', 'core/src/workspace.ts')).rejects.toBeInstanceOf(CoreLockedError);
+    await expect(ws.rename('forge.zones.json', 'modules/zones.json')).rejects.toBeInstanceOf(CoreLockedError);
+    expect(ws.read('forge.zones.json')).toBe('{}\n');
+  });
+
+  it('une proposition qui toucherait le Core est refusée par le contrôle des zones', async () => {
+    const d = await device('Ordinateur');
+    const { project } = selfOn(d);
+    await project.importSource();
+    // Même en contournant l'éditeur (Evolution directement), le contrôle « Zones » bloque.
+    const stable = await project.evolution.current();
+    const change = await project.evolution.prepare({
+      title: 'Élargir Forge Builder',
+      author: HUMAN_AUTHOR,
+      changes: { 'forge.zones.json': '{"builder":["core/"]}\n', 'studio/code/src/ok.ts': 'ok\n' },
+    });
+    const report = await project.evolution.verify(change);
+    expect(report.ok).toBe(false);
+    expect(report.checks.find((c) => c.name === 'Zones (noyau protégé)')?.issues.map((i) => i.message).join(' ')).toMatch(/forge\.zones\.json/);
+    expect((await project.evolution.current()).commit).toBe(stable.commit);
+  });
+
+  it('mise à jour : la référence avance, votre brouillon est conservé', async () => {
+    const d = await device('Ordinateur');
+    const { project } = selfOn(d);
+    await project.importSource();
+    const ws = await project.workspace();
+    await ws.write('studio/code/src/workspace.ts', 'export const brouillon = 2;\n');
+
+    // Second téléchargement du même commit : aucune nouvelle version, brouillon intact.
+    const before = (await project.evolution.current()).commit;
+    await project.importSource();
+    expect((await project.evolution.current()).commit).toBe(before);
+    expect(ws.read('studio/code/src/workspace.ts')).toBe('export const brouillon = 2;\n');
+    expect(d.human.asked.filter((r) => r.kind === 'net.download')).toHaveLength(2); // un accord à chaque fois
+  });
+
+  it('sur ordinateur et Android, l’accord est remis au backend, qui le consomme lui-même', async () => {
+    // La porte du backend Rust (desktop.ts) rend une autorisation à usage unique au lieu de la consommer ;
+    // le backend la consomme en ouvrant sa fenêtre de téléchargement (testé dans forge_source.rs et lib.rs).
+    const d = await device('Ordinateur');
+    const asked: unknown[] = [];
+    const { project, opened } = selfOn(d, {
+      backendConsumes: true,
+      gate: { authorize: async (req) => (asked.push(req), 'jeton-unique') },
+    });
+    await project.importSource();
+    expect(asked).toEqual([expect.objectContaining({ kind: 'net.download', target: `github.com/${SELF_REPO}`, consumeLater: true })]);
+    expect(opened).toEqual(['jeton-unique']);
+
+    // Sans autorisation rendue : rien ne s'ouvre.
+    const other = selfOn(d, { backendConsumes: true, gate: { authorize: async () => undefined } });
+    await expect(other.project.importSource()).rejects.toThrow(/Autorisation manquante/);
+    expect(other.opened).toEqual([]);
+  });
+
+  it('le projet « Forge » est rangé à part, jamais parmi vos projets', async () => {
+    const d = await device('Ordinateur');
+    const { storage } = d;
+    const { project } = selfOn(d);
+    await project.importSource();
+    expect(await d.forge.core().projects.list()).toEqual([]);
+    expect((await storage.keys()).some((k) => k.startsWith('eco:forge:self'))).toBe(true);
+  });
+});

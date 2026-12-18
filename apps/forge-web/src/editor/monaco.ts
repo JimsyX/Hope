@@ -67,6 +67,7 @@ export const monacoEngine: EditorEngine = {
     return {
       open(path, value, language) {
         editor.setModel(model(path, value, language));
+        editor.updateOptions({ readOnly: callbacks.readOnly?.(path) ?? false });
       },
       sync(path, value) {
         const m = models.get(path);

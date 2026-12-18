@@ -1,7 +1,7 @@
 import type { CodeWorkspace } from '@eco/code-studio';
 import type { StagedChange, VerificationReport } from '@eco/evolution';
 import type { Project } from '@eco/forge';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { HUMAN_AUTHOR, workspaceFor } from '../evolution.ts';
 import { href } from '../router.ts';
 import { Badge, Card } from './ui.tsx';
@@ -40,9 +40,12 @@ export function useDraftTree(ws: CodeWorkspace): Record<string, string> {
 }
 
 /** « Proposer » : le brouillon devient une proposition dans Evolution ; la version stable ne change pas. */
-export function ProposeCard({ ws, project, defaultTitle, warning, onProposed }: {
+export function ProposeCard({ ws, project, after, defaultTitle, warning, onProposed }: {
   ws: CodeWorkspace;
-  project: Project;
+  /** Projet de l'utilisateur : après une proposition, lien vers son onglet Blueprint. */
+  project?: Project;
+  /** Sinon, ce qui est affiché après une proposition. */
+  after?: ReactNode;
   defaultTitle: string;
   /** Raison de ne pas proposer tout de suite (affichée, sans bloquer). */
   warning?: string;
@@ -80,7 +83,11 @@ export function ProposeCard({ ws, project, defaultTitle, warning, onProposed }: 
       {proposed && (
         <div className="notice" role="status">
           <p><Badge tone={proposed.report.ok ? 'ok' : 'danger'}>{proposed.report.ok ? 'Vérifiée' : 'À corriger'}</Badge> Proposition préparée : <strong>{proposed.change.title}</strong> ({proposed.report.diff.files.length} fichier(s))</p>
-          <p className="muted">La version stable n’a pas changé. <a href={href({ name: 'projet', id: project.id, tab: 'blueprint' })}>Ouvrez l’onglet Blueprint</a> pour l’intégrer ou l’abandonner.</p>
+          {project ? (
+            <p className="muted">La version stable n’a pas changé. <a href={href({ name: 'projet', id: project.id, tab: 'blueprint' })}>Ouvrez l’onglet Blueprint</a> pour l’intégrer ou l’abandonner.</p>
+          ) : (
+            after
+          )}
         </div>
       )}
     </Card>

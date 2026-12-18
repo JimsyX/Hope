@@ -27,6 +27,7 @@ export const DEFAULT_POLICY: Record<PermissionKind, Record<ActorKind, Decision>>
   'system.exec': { human: 'ask', module: 'ask', system: 'ask', agent: 'ask' },
   deploy: { human: 'ask', module: 'ask', system: 'ask', agent: 'ask' },
   'ai.cloud.sensitive': { human: 'ask', module: 'ask', system: 'ask', agent: 'ask' },
+  'net.download': { human: 'ask', module: 'ask', system: 'ask', agent: 'ask' },
 };
 
 /** Ces permissions demandent toujours une approbation : aucune règle ne peut les autoriser d'office. */

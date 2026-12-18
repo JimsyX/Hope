@@ -14,6 +14,8 @@ export const SPACES = {
   sync: 'eco:forge:sync',
   /** Journal des exécutions (Forge Runtime). */
   runtime: 'eco:forge:runtime',
+  /** Projet « Forge » (le code de Forge ouvert dans Forge) : provenance de la copie. Jamais synchronisé. */
+  self: 'eco:forge:self',
 } as const;
 
 /** Clés écrites dans ces espaces par les paquets (@eco/code-studio, @eco/ai-hub, @eco/evolution). */

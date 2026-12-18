@@ -78,7 +78,8 @@
               "data.migrate",
               "system.exec",
               "deploy",
-              "ai.cloud.sensitive"
+              "ai.cloud.sensitive",
+              "net.download"
             ]
           },
           "reason": {

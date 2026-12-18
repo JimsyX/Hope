@@ -54,6 +54,7 @@ export const codemirrorEngine: EditorEngine = {
       EditorView.contentAttributes.of({ 'aria-label': 'Éditeur de code' }),
       theme,
       ...(LANGUAGES[language] ? [LANGUAGES[language]()] : []),
+      ...(callbacks.readOnly?.(path) ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []),
       EditorView.updateListener.of((u) => {
         if (u.docChanged && current === path && !u.transactions.some((t) => t.annotation(external))) callbacks.onChange(path, u.state.doc.toString());
       }),

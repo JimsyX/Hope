@@ -51,7 +51,7 @@ describe('politique', () => {
     const c = await make();
     expect(c.check(LOCAL_USER, 'project.edit', scope())).toBe('allow');
     expect(c.check(agent, 'project.edit', scope())).toBe('ask');
-    for (const k of ['deps.install', 'fs.delete', 'data.migrate', 'system.exec', 'deploy', 'ai.cloud.sensitive']) {
+    for (const k of ['deps.install', 'fs.delete', 'data.migrate', 'system.exec', 'deploy', 'ai.cloud.sensitive', 'net.download']) {
       expect(c.check(LOCAL_USER, k, scope())).toBe('ask');
     }
   });

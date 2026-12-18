@@ -731,3 +731,93 @@ test('Visual Studio : graphe ↔ Blueprint ↔ code, vérifié par le validateur
   await expect(validator).toContainText('Blueprint valide et cohérent');
   expect(errors).toEqual([]);
 });
+
+/** Un faux GitHub pour le dépôt de Forge : commit, arbre complet et fichiers, avec les vraies empreintes Git. */
+async function fakeForgeRepo(page: Page) {
+  const { createHash } = await import('node:crypto');
+  const REPO = 'JimsyX/Projet-FORGE';
+  const COMMIT = '1'.repeat(40);
+  const TREE = '2'.repeat(40);
+  const files: Record<string, string> = {
+    'apps/forge-web/src/views/Projects.tsx': 'export const titre = "Projets";\n',
+    'core/src/kernel.ts': 'export const noyau = 1;\n',
+    'forge.blueprint.json': readFileSync('forge.blueprint.json', 'utf8'),
+    'forge.zones.json': readFileSync('forge.zones.json', 'utf8'),
+    'studio/code/logo.png': 'png',
+  };
+  const sha = (t: string) => {
+    const b = Buffer.from(t);
+    return createHash('sha1').update(Buffer.concat([Buffer.from(`blob ${b.byteLength}\0`), b])).digest('hex');
+  };
+  const requested: string[] = [];
+  await page.route(/^https:\/\/(api\.github\.com|raw\.githubusercontent\.com)\//, async (route) => {
+    const url = route.request().url();
+    requested.push(url);
+    if (url === `https://api.github.com/repos/${REPO}/commits/main`) {
+      return route.fulfill({ json: { sha: COMMIT, commit: { message: 'Forge 0.0.1', committer: { date: '2026-12-18T10:00:00Z' }, tree: { sha: TREE } } } });
+    }
+    if (url === `https://api.github.com/repos/${REPO}/git/trees/${TREE}?recursive=1`) {
+      const tree = Object.entries(files).map(([path, t]) => ({ path, mode: '100644', type: 'blob', sha: sha(t), size: Buffer.byteLength(t) }));
+      return route.fulfill({ json: { truncated: false, tree } });
+    }
+    const path = Object.keys(files).find((p) => url === `https://raw.githubusercontent.com/${REPO}/${COMMIT}/${p.split('/').map(encodeURIComponent).join('/')}`);
+    return path ? route.fulfill({ body: files[path]!, contentType: 'text/plain; charset=utf-8' }) : route.fulfill({ status: 404, body: '' });
+  });
+  return requested;
+}
+
+test('Améliorer Forge : le code de Forge s’ouvre dans Forge, Builder modifiable, Core verrouillé', async ({ page }) => {
+  test.setTimeout(120_000);
+  await freezeLikeDesktop(page);
+  const errors = watchErrors(page);
+  const requested = await fakeForgeRepo(page);
+  await page.goto('/#/forge');
+  await expect(page.getByRole('heading', { name: 'Améliorer Forge' })).toBeVisible();
+
+  // Refusé : rien n'est téléchargé.
+  await click(page, 'Télécharger depuis GitHub');
+  await decide(page, 'Refuser', /Télécharger le code de Forge/);
+  await expect(page.getByRole('alert')).toBeVisible();
+  expect(requested).toEqual([]);
+
+  // Accepté : seuls Builder et le contexte sont copiés, chacun vérifié.
+  await click(page, 'Télécharger depuis GitHub');
+  await decide(page, 'Approuver', /Télécharger le code de Forge/);
+  await expect(page.getByText('3 fichiers copiés')).toBeVisible();
+  await expect(page.getByText('1 fichier(s) ignoré(s)')).toBeVisible();
+  expect(requested.some((u) => u.includes('kernel'))).toBe(false);
+  await expect(page.locator('.monaco-editor')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('link', { name: '▶ Exécuter' })).toHaveCount(0);
+
+  // Forge Core : lecture seule (pas de renommage ni de suppression, et l'éditeur refuse la saisie).
+  await page.locator('.file-list button', { hasText: 'forge.zones.json' }).click();
+  await expect(page.locator('.studio-bar')).toContainText('🔒 Forge Core : lecture seule');
+  await expect(page.locator('.studio-bar').getByRole('button', { name: 'Renommer' })).toHaveCount(0);
+  await typeInEditor(page, 'ajout interdit');
+  await expect(page.locator('.monaco-editor .view-lines')).not.toContainText('ajout interdit');
+  await expect(page.getByRole('link', { name: 'Modifications (0)' })).toBeVisible();
+
+  // Créer un fichier dans le Core : refusé.
+  await page.getByLabel('Nouveau fichier').fill('core/src/porte.ts');
+  await page.getByRole('button', { name: 'Créer' }).click();
+  await expect(page.getByText(/fait partie de Forge Core : lecture seule/)).toBeVisible();
+
+  // Forge Builder : modifiable, vérifié, proposé.
+  await page.locator('.file-list button', { hasText: 'Projects.tsx' }).click();
+  await expect(page.locator('.studio-bar')).not.toContainText('lecture seule');
+  await typeInEditor(page, 'export const titre = "Mes projets";\n', true);
+  await expect(page.getByRole('link', { name: 'Modifications (1)' })).toBeVisible();
+  await page.getByRole('link', { name: 'Vérifier' }).click();
+  await click(page, 'Vérifier le brouillon');
+  await expect(page.getByLabel('Contrôles du brouillon')).toContainText('Prêt à proposer');
+  await expect(page.getByLabel('Contrôles du brouillon')).toContainText('Zones (noyau protégé)');
+  await page.getByLabel('Titre de la proposition').fill('Titre de la page Projets');
+  await page.getByRole('button', { name: 'Proposer' }).click();
+  await expect(page.getByText(/Forge Lab \(étape 12c\) l’éprouvera/)).toBeVisible();
+
+  // Après un rechargement : le code et la version téléchargée sont toujours là.
+  await page.reload();
+  await expect(page.getByText('3 fichiers copiés')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Mettre à jour depuis GitHub' })).toBeVisible();
+  expect(errors).toEqual([]);
+});

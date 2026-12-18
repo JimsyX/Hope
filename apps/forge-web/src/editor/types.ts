@@ -14,6 +14,8 @@ export interface EditorCallbacks {
   onChange(path: string, value: string): void;
   /** Problèmes détectés par l'éditeur pour un fichier (Monaco : erreurs de syntaxe). */
   onDiagnostics?(path: string, diagnostics: EditorDiagnostic[]): void;
+  /** Fichier en lecture seule (par exemple Forge Core dans le projet « Forge ») : affiché, jamais modifiable. */
+  readOnly?(path: string): boolean;
 }
 
 export interface EditorInstance {
