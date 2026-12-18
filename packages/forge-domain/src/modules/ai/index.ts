@@ -112,7 +112,7 @@ const definition: ModuleDefinition<ForgeAIAPI> = {
             value: {
               text: t.length
                 ? `Cibles de publication : ${t.map((x) => `${x.item.name} (${x.item.requirements.join(', ')})`).join(' ; ')}.`
-                : 'Aucune cible de publication pour l’instant : indiquez les appareils visés dans le questionnaire.',
+                : 'Aucune cible de publication pour l’instant : indique les appareils visés dans le questionnaire.',
             },
           };
         }
@@ -122,7 +122,7 @@ const definition: ModuleDefinition<ForgeAIAPI> = {
         }
         if (has(q, 'commencer', 'premiere etape', 'par ou', 'prototype')) {
           const p = prototypes.plan(bp);
-          return { confidence: 0.85, value: { text: `Commencez par : ${p.steps[0]?.title} (${p.steps[0]?.deliverable}). Objectif du prototype : ${p.goal}.` } };
+          return { confidence: 0.85, value: { text: `Commence par : ${p.steps[0]?.title} (${p.steps[0]?.deliverable}). Objectif du prototype : ${p.goal}.` } };
         }
         return null;
       },

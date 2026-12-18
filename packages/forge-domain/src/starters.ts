@@ -382,7 +382,7 @@ export interface Understanding {
   answers: Answers;
   /** Ce que Forge a compris, dans l'ordre du questionnaire, pour l'afficher et le corriger. */
   findings: IdeaFinding[];
-  /** Le type de projet a-t-il été reconnu ? Sinon, la première question sera « Que voulez-vous créer ? ». */
+  /** Le type de projet a-t-il été reconnu ? Sinon, la première question sera « Que veux-tu créer ? ». */
   typeFound: boolean;
   /** Nom proposé pour le projet. */
   name: string;

@@ -76,7 +76,7 @@ const cleanName = (name: string) => name.replace(/\s+/g, ' ').trim();
 const cleanPaths = (paths: string[]) => [...new Set(paths.map((p) => p.trim().replace(/\\/g, '/')).filter(Boolean))];
 
 function checkName(name: string, what: string): string | null {
-  if (!name) return `Donnez un nom ${what}.`;
+  if (!name) return `Donne un nom ${what}.`;
   if (name.length > MAX_NAME) return `Nom trop long (${MAX_NAME} caractères au plus).`;
   return null;
 }
@@ -177,7 +177,7 @@ export function applyEdit(input: BlueprintV1, edit: VisualEdit): EditResult {
     case 'remove-layer': {
       const l = layer(edit.id);
       if (!l) return fail(`La couche « ${edit.id} » n'existe pas.`);
-      if ((bp.relations ?? []).some((r) => r.from === edit.id || r.to === edit.id)) return fail(`Des relations citent « ${l.name} » : retirez-les d'abord.`);
+      if ((bp.relations ?? []).some((r) => r.from === edit.id || r.to === edit.id)) return fail(`Des relations citent « ${l.name} » : retire-les d'abord.`);
       bp.architecture!.layers = bp.architecture!.layers.filter((x) => x.id !== edit.id);
       return { ok: true, blueprint: bp, summary: `Couche « ${l.name} » retirée (${l.components.length} composant(s) sans couche)` };
     }
@@ -186,7 +186,7 @@ export function applyEdit(input: BlueprintV1, edit: VisualEdit): EditResult {
       const ids = declaredIds(bp);
       for (const end of [edit.from, edit.to]) if (!ids.has(end)) return fail(`« ${end} » n'existe pas dans ce Blueprint.`);
       if (edit.from === edit.to) return fail('Un élément ne peut pas être relié à lui-même.');
-      if (kindOf(edit.from) === 'layer' || kindOf(edit.to) === 'layer') return fail('Les couches regroupent des composants : reliez plutôt les composants.');
+      if (kindOf(edit.from) === 'layer' || kindOf(edit.to) === 'layer') return fail('Les couches regroupent des composants : relie plutôt les composants.');
       if ((bp.relations ?? []).some((r) => r.from === edit.from && r.to === edit.to && r.kind === edit.kind)) return fail('Cette relation existe déjà.');
       if (edit.kind === 'depends-on' && dependsOn(bp, edit.to, edit.from)) return fail('Dépendance circulaire : l’autre élément dépend déjà de celui-ci.');
       (bp.relations ??= []).push({ from: edit.from, to: edit.to, kind: edit.kind });

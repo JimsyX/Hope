@@ -44,7 +44,7 @@ export function analyzeBlueprint(text: string): AnalysisReport {
     if (untested.length) findings.push({ level: 'risk', text: `Fonctionnalité(s) terminée(s) sans test : ${untested.map((f) => f.name).join(', ')}.` });
     if (!suites.length) findings.push({ level: 'risk', text: 'Aucune suite de tests : une modification peut tout casser sans que personne ne le voie.' });
     if (bp.configurations?.secrets?.length) findings.push({ level: 'info', text: `${bp.configurations.secrets.length} secret(s) référencé(s), stockés à part (jamais dans le Blueprint).` });
-    if (!bp.architecture) findings.push({ level: 'warning', text: 'Architecture non décrite : l’Architecte peut vous aider à la poser.' });
+    if (!bp.architecture) findings.push({ level: 'warning', text: 'Architecture non décrite : l’Architecte peut t’aider à la poser.' });
   }
   if (r.errors.length) findings.push({ level: 'risk', text: `${r.errors.length} erreur(s) de cohérence à corriger.` });
   return {

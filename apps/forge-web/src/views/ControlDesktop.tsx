@@ -37,7 +37,7 @@ export default function ControlDesktop() {
   }, [rev]);
 
   const setRule = async (kind: PermissionKind, decision: Decision) => {
-    setMessage('Confirmez le changement dans la fenêtre du système…');
+    setMessage('Confirme le changement dans la fenêtre du système…');
     try {
       await (await loadDesktop()).setControlRule(kind, decision);
       setMessage(`Règle enregistrée : ${KIND_LABELS[kind]?.label} → ${DECISIONS.find((d) => d.value === decision)?.label}.`);
@@ -54,16 +54,16 @@ export default function ControlDesktop() {
         <div>
           <h1>Contrôle</h1>
           <p className="lead">
-            Aucune action sensible (installer, supprimer, restaurer, publier…) ne se fait sans votre accord.
+            Aucune action sensible (installer, supprimer, restaurer, publier…) ne se fait sans ton accord.
             Sur cet ordinateur, la décision est prise par le cœur de l’application et chaque demande s’affiche
-            dans une fenêtre du système, que ni la page ni une IA ne peuvent valider à votre place.
+            dans une fenêtre du système, que ni la page ni une IA ne peuvent valider à ta place.
           </p>
         </div>
       </header>
       {message && <p className="alert alert-info" role="status">{message}</p>}
       {!state ? <p className="empty">Chargement de Forge Control…</p> : (
         <>
-          <Card title="Règles pour vos propres actions" icon="📜">
+          <Card title="Règles pour tes propres actions" icon="📜">
             <table className="updates">
               <thead><tr><th>Action</th><th>Décision</th></tr></thead>
               <tbody>
@@ -105,7 +105,7 @@ export default function ControlDesktop() {
                     <tr key={e.seq}>
                       <td className="muted">{new Date(e.at).toLocaleString('fr-FR')}</td>
                       <td>{AUDIT_LABELS[e.type] ?? e.type}{e.kind ? <span className="muted"> · {KIND_LABELS[e.kind]?.label ?? e.kind}</span> : null}</td>
-                      <td>{e.actor === 'humain:local' ? 'Vous' : e.actor}</td>
+                      <td>{e.actor === 'humain:local' ? 'Toi' : e.actor}</td>
                       <td>{e.note ?? e.target}</td>
                     </tr>
                   ))}

@@ -93,7 +93,7 @@ export function actorText(req: ApprovalRequest): string {
   const a = req.actor;
   switch (a.kind) {
     case 'human':
-      return a.userId === 'local' ? 'Vous' : `Utilisateur ${a.userId}`;
+      return a.userId === 'local' ? 'Toi' : `Utilisateur ${a.userId}`;
     case 'agent':
       return `Agent IA « ${a.role} »`;
     case 'module':

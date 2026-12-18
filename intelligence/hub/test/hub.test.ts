@@ -246,7 +246,7 @@ describe('Hub', () => {
     expect(JSON.stringify(logs)).not.toContain('hunter2');
   });
 
-  it('confidentiel sans IA locale : l’envoi attend votre approbation ; refusé, rien ne part', async () => {
+  it('confidentiel sans IA locale : l’envoi attend ton approbation ; refusé, rien ne part', async () => {
     const remote = fakeProvider('cloud', 'cloud', ['grand-modele']);
     const gate = scriptedGate([false, true]);
     const { hub } = await makeHub([remote], gate);

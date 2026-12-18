@@ -35,7 +35,7 @@ function ProjectBody({ project, tab }: { project: Project; tab: string }) {
   const mode = useMode();
   const done = useDone(project.id);
   const progress = useMemo(() => projectProgress(project, done), [project, done]);
-  const { space } = locate(tab);
+  const { space, section } = locate(tab);
   const sections = sectionsFor(space, mode);
   const beyond = isBeyond(tab, mode);
   const link = (section: string) => href({ name: 'projet', id: project.id, tab: section });
@@ -87,6 +87,9 @@ function ProjectBody({ project, tab }: { project: Project; tab: string }) {
         </p>
       )}
 
+      {/* Titre de niveau 2 pour les lecteurs d’écran : les cartes en dessous sont des h3. */}
+      <h2 className="visually-hidden">{space.label} · {section.label}</h2>
+
       {tab === 'etapes' && <CreateSpace project={project} />}
       {tab === 'diffuser' && <PublishSpace project={project} readme={dossier.readme} />}
 
@@ -113,7 +116,7 @@ function ProjectBody({ project, tab }: { project: Project; tab: string }) {
               </Card>
             )}
             <Card title="Technologies pilotées par Forge" icon="⚙️">
-              <p className="muted">Vous ne les manipulez jamais : Forge s’en charge.</p>
+              <p className="muted">Tu ne les manipules jamais : Forge s’en charge.</p>
               <div className="chips">
                 {bp.technologies.map(({ item }) => (
                   <a key={item.id} className="chip" href={item.url} target="_blank" rel="noreferrer noopener" title={item.description}>

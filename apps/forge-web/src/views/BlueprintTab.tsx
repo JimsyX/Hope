@@ -38,7 +38,7 @@ interface State {
 
 function explain(e: unknown): string {
   if (e instanceof GateRefusedError) return 'Refusé : rien n’a été modifié.';
-  if (e instanceof ConflictError) return 'La version stable a changé entre-temps : abandonnez cette proposition et préparez-en une nouvelle.';
+  if (e instanceof ConflictError) return 'La version stable a changé entre-temps : abandonne cette proposition et prépares-en une nouvelle.';
   return e instanceof Error ? e.message : String(e);
 }
 
@@ -111,7 +111,7 @@ export default function BlueprintTab({ project }: { project: Project }) {
         actions={!report ? <Badge tone="danger">Illisible</Badge> : report.ok ? <Badge tone="ok">Valide</Badge> : <Badge tone="danger">{report.errors.length} erreur(s)</Badge>}
       >
         <p className="muted">
-          La carte d’identité et le plan de « {project.name} », dans un format universel lisible par vous, par Forge et par une IA.
+          La carte d’identité et le plan de « {project.name} », dans un format universel lisible par toi, par Forge et par une IA.
           Il ne contient aucun secret. Chaque modification est préparée à part, vérifiée, puis intégrée : la version stable ne change jamais en douce.
         </p>
         {report && <IssueList title="Erreurs" issues={report.errors} tone="alert-danger" />}
@@ -136,7 +136,7 @@ export default function BlueprintTab({ project }: { project: Project }) {
 
       {draft !== undefined && (
         <Card title="Préparer une modification" icon="✍️">
-          <p className="muted">La version stable n’est pas touchée : votre modification est préparée à part, puis vérifiée.</p>
+          <p className="muted">La version stable n’est pas touchée : ta modification est préparée à part, puis vérifiée.</p>
           <label className="field">
             <span>Titre de la modification</span>
             <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} placeholder="Ex. : ajout du double saut" />
@@ -173,7 +173,7 @@ export default function BlueprintTab({ project }: { project: Project }) {
         >
           {change.author.startsWith('agent:') && (
             <p className="muted">
-              <Badge tone="accent">🤖 Proposée par un agent</Badge> {change.author === 'agent:architect' ? 'l’Architecte' : change.author.slice(6)} · à vous de décider.
+              <Badge tone="accent">🤖 Proposée par un agent</Badge> {change.author === 'agent:architect' ? 'l’Architecte' : change.author.slice(6)} · à toi de décider.
             </p>
           )}
           <ul className="issues" aria-label="Contrôles">
@@ -218,11 +218,11 @@ export default function BlueprintTab({ project }: { project: Project }) {
             </li>
           ))}
         </ol>
-        <p className="muted small">Revenir en arrière crée une nouvelle version et demande votre approbation : rien n’est effacé.</p>
+        <p className="muted small">Revenir en arrière crée une nouvelle version et demande ton approbation : rien n’est effacé.</p>
       </Card>
 
       <Card title="Contenu" icon="📄">
-        <pre className="code" aria-label="Contenu du Blueprint">{stable}</pre>
+        <pre className="code" tabIndex={0} aria-label="Contenu du Blueprint">{stable}</pre>
       </Card>
     </>
   );

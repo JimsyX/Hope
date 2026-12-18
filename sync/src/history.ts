@@ -86,7 +86,7 @@ export function mergeHistories(local: HistoryContent, remote: HistoryContent, st
   if (isAncestor(commits, lm, rm)) return { content: withMain(rm) };
   if (isAncestor(commits, rm, lm)) return { content: withMain(lm) };
   return {
-    conflict: 'La version stable a changé sur les deux appareils : choisissez celle qui devient courante (l’autre est gardée en sauvegarde).',
+    conflict: 'La version stable a changé sur les deux appareils : choisis celle qui devient courante (l’autre est gardée en sauvegarde).',
     resolutions: { local: withMain(lm, { id: rm, side: 'autre' }), remote: withMain(rm, { id: lm, side: 'ici' }) },
   };
 }

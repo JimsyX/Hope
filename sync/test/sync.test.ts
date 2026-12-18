@@ -107,7 +107,7 @@ describe('Forge Sync : deux appareils', () => {
     const pkg = await b.engine.readPackage((await a.engine.exportPackage()).text);
     const plan = await b.engine.plan(pkg);
     expect(plan.entries[0]).toMatchObject({ action: 'conflict' });
-    await expect(b.engine.apply(plan)).rejects.toThrow(/Choisissez une version/);
+    await expect(b.engine.apply(plan)).rejects.toThrow(/Choisis une version/);
     expect(b.data.project.get('project:p1')).toEqual({ v: 'B' });
     // B garde sa version : c'est une nouvelle version de B, que A reçoit ensuite sans conflit.
     await b.engine.apply(plan, { 'project:p1': 'local' });

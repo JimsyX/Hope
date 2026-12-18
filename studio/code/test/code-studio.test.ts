@@ -86,7 +86,7 @@ describe('Lien avec le Blueprint', () => {
 });
 
 describe('Vérifier et proposer', () => {
-  it('la version du projet augmente d’elle-même si vous ne l’avez pas fait', () => {
+  it('la version du projet augmente d’elle-même si tu ne l’as pas fait', () => {
     const stable = { [BLUEPRINT_FILE]: json(BP), a: '1' };
     const next = withVersionBump(stable, { ...stable, a: '2' }, AUTHOR, NOW);
     expect(JSON.parse(next[BLUEPRINT_FILE]!)).toMatchObject({ version: '0.1.1', provenance: { updatedBy: AUTHOR, updatedAt: NOW.toISOString() } });
@@ -126,7 +126,7 @@ describe('Vérifier et proposer', () => {
     expect(r.checks.find((c) => c.name.startsWith('Cohérence'))!.issues[0]!.message).toMatch(/aucun test ne correspond/);
   });
 
-  it('proposer → vérifier → intégrer ; supprimer un fichier demande votre accord, un refus ne change rien', async () => {
+  it('proposer → vérifier → intégrer ; supprimer un fichier demande ton accord, un refus ne change rien', async () => {
     const control = await Control.create({ brand: 'forge', storage: new MemoryStorage() });
     const { evo, ws } = await setup(control.gate(LOCAL_USER));
     await ws.write('src/jeu.ts', 'export const vitesse = 2;\n');
@@ -164,7 +164,7 @@ describe('Vérifier et proposer', () => {
     expect(reopened.conflicts()).toEqual(['src/jeu.ts']);
     expect(reopened.status('test/saut.test.ts')).toBe('modified');
     await expect(reopened.propose('Ma version', AUTHOR)).rejects.toThrow(/a changé/);
-    // Vous choisissez : garder votre version, en connaissance de cause.
+    // Tu choisis : garder ta version, en connaissance de cause.
     await reopened.keepMine('src/jeu.ts');
     const { report } = await reopened.propose('Ma version', AUTHOR);
     expect(report.ok).toBe(true);

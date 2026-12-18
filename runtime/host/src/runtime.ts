@@ -96,7 +96,7 @@ export class Runtime {
     if (kind !== 'script' && kind !== 'tests') throw new RuntimeRefusedError(`Type d’exécution inconnu : « ${String(kind)} ».`);
     if (request.network && request.network !== 'none') throw new RuntimeRefusedError('Accès réseau refusé : le Runtime n’autorise encore aucune adresse.');
     const fs = request.fs ?? 'project-readonly';
-    if (fs === 'project-rw') throw new RuntimeRefusedError('Écriture refusée : le code exécuté ne peut pas modifier le projet (passez par le Code Studio et Evolution).');
+    if (fs === 'project-rw') throw new RuntimeRefusedError('Écriture refusée : le code exécuté ne peut pas modifier le projet (passe par le Code Studio et Evolution).');
     if (fs !== 'none' && fs !== 'project-readonly') throw new RuntimeRefusedError(`Accès aux fichiers inconnu : « ${String(fs)} ».`);
     const entries = [...new Set(request.entries)];
     if (!entries.length) throw new RuntimeRefusedError(kind === 'tests' ? 'Aucun fichier de tests.' : 'Aucun fichier à exécuter.');
@@ -169,7 +169,7 @@ export class Runtime {
     const complete = (r: RunResult) => {
       if (finished) return;
       clearTimeout(watchdog);
-      finished = forced ? { ...r, status: forced, message: forced === 'stopped' ? 'Arrêt forcé à votre demande.' : `Temps dépassé (${job.limits.wallMs} ms) : moteur détruit.`, durationMs: Date.now() - startedAt, tests } : r;
+      finished = forced ? { ...r, status: forced, message: forced === 'stopped' ? 'Arrêt forcé à ta demande.' : `Temps dépassé (${job.limits.wallMs} ms) : moteur détruit.`, durationMs: Date.now() - startedAt, tests } : r;
       logs.push({ level: 'system', text: finished.message ?? `${STATUS_LABELS[finished.status]}.`, at: Date.now() - startedAt });
       this.running.delete(id);
       const done = finished;

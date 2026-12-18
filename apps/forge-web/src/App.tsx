@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { ApprovalDialog } from './components/ApprovalDialog.tsx';
 import { CommandPalette, usePaletteShortcut } from './components/CommandPalette.tsx';
 import { ForgeMark, Icon } from './components/Icon.tsx';
@@ -55,7 +55,25 @@ export default function App() {
   const where = href(route);
   useEffect(() => setMore(false), [where]);
 
+  // La feuille « Plus » se referme avec Échap, et le focus revient sur le bouton qui l’a ouverte.
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const sheet = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!more) return;
+    sheet.current?.querySelector<HTMLElement>('a, button')?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      setMore(false);
+      moreButton.current?.focus();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [more]);
+
   const count = pending.length;
+  // Sur téléphone, « Plus » reste en évidence quand la page ouverte est rangée dans la feuille.
+  const inSheet = [PRIMARY[3]!, ...SECONDARY].some((d) => isCurrent(d, route));
   const link = (d: Destination, variant: 'rail' | 'sheet') => (
     <a key={d.label} href={href(d.route)} className={isCurrent(d, route) ? 'active' : undefined} aria-current={isCurrent(d, route) ? 'page' : undefined}>
       <Icon name={d.icon} size={variant === 'rail' ? 22 : 24} />
@@ -86,8 +104,9 @@ export default function App() {
           <hr />
           {SECONDARY.map((d) => link(d, 'rail'))}
         </nav>
-        <button className="rail-search" onClick={openPalette} aria-label="Rechercher (Ctrl K)" title="Rechercher (Ctrl K)">
+        <button className="rail-search" onClick={openPalette} title="Rechercher (Ctrl K)">
           <Icon name="search" size={20} />
+          <span className="visually-hidden">Rechercher</span>
           <kbd>Ctrl K</kbd>
         </button>
         <ul className="eco" aria-label="Écosystème">
@@ -131,7 +150,7 @@ export default function App() {
 
       <nav className="tabbar" aria-label="Navigation (téléphone)">
         {PRIMARY.slice(0, 3).map((d) => link(d, 'rail'))}
-        <button className={`tab-more ${more ? 'active' : ''}`} aria-expanded={more} aria-controls="feuille-plus" onClick={() => setMore((m) => !m)}>
+        <button ref={moreButton} className={`tab-more ${more || inSheet ? 'active' : ''}`} aria-expanded={more} aria-controls="feuille-plus" onClick={() => setMore((m) => !m)}>
           <Icon name="more" size={22} />
           <span className="nav-label">Plus</span>
           {count > 0 && <span className="nav-count" aria-label={`${count} demande(s) en attente`}>{count}</span>}
@@ -140,7 +159,7 @@ export default function App() {
 
       {more && (
         <div className="sheet-backdrop" onClick={(e) => e.target === e.currentTarget && setMore(false)}>
-          <nav id="feuille-plus" className="sheet" aria-label="Plus">
+          <nav ref={sheet} id="feuille-plus" className="sheet" aria-label="Plus">
             <div className="sheet-head">
               <strong>Plus</strong>
               <button className="icon-btn" onClick={() => setMore(false)} aria-label="Fermer">

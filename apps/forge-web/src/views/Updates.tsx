@@ -38,10 +38,10 @@ export default function Updates() {
       <header className="page-head">
         <div>
           <h1>Mises à jour</h1>
-          <p className="lead">Chaque module, outil et projet a sa propre version. Mettez à jour un élément sans toucher aux autres, et revenez en arrière à tout moment.</p>
+          <p className="lead">Chaque module, outil et projet a sa propre version. Mets à jour un élément sans toucher aux autres, et reviens en arrière à tout moment.</p>
         </div>
         <button className="btn btn-primary" disabled={!available?.length || !!busy} onClick={() => run('all', () => update.applySafe(), (r) =>
-          `${r.applied.length} mise(s) à jour appliquée(s)${r.skipped.length ? ` ; ${r.skipped.length} à valider vous-même (version majeure ou bêta)` : ''}.`,
+          `${r.applied.length} mise(s) à jour appliquée(s)${r.skipped.length ? ` ; ${r.skipped.length} à valider toi-même (version majeure ou bêta)` : ''}.`,
         )}>
           Tout mettre à jour (sans rupture)
         </button>

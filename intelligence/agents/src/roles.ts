@@ -1,6 +1,6 @@
 import type { AgentRole, PermissionKind } from '@eco/contracts';
 
-/** Ce qu'un agent peut faire, outil par outil. Aucun agent n'intègre : c'est toujours vous. */
+/** Ce qu'un agent peut faire, outil par outil. Aucun agent n'intègre : c'est toujours toi. */
 export const AGENT_TOOLS = {
   'blueprint.read': 'Lire le Blueprint du projet',
   'ai.ask': 'Interroger un modèle via l’Intelligence Hub (politique et confidentialité appliquées)',

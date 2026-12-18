@@ -104,7 +104,7 @@ export function desktopLocalTransport(engine: 'ollama' | 'llamacpp'): HttpTransp
 
 /**
  * IA distante jointe par le backend : la clé reste dans le trousseau du système, et le backend
- * revérifie la sensibilité du contenu (il demande votre accord si nécessaire).
+ * revérifie la sensibilité du contenu (il demande ton accord si nécessaire).
  */
 export function desktopCloudTransport(provider: string, actor: Actor = LOCAL_USER): HttpTransport {
   return async ({ method, path, body, grant, sensitivity }) => {
@@ -142,7 +142,7 @@ export const exportFile = (name: string, contents: string) => call<string | null
 
 /**
  * Téléchargement du code de Forge par le backend : la page n'a pas accès à Internet. Le backend
- * n'accepte que le dépôt public de Forge, en lecture, pendant 10 minutes après votre accord.
+ * n'accepte que le dépôt public de Forge, en lecture, pendant 10 minutes après ton accord.
  */
 export const forgeSourceOpen = (token: string, actor: Actor = LOCAL_USER) => call<void>('forge_source_open', { actor, token });
 export const forgeSourceGet = (url: string) => call<{ status: number; text: string }>('forge_source_get', { url });

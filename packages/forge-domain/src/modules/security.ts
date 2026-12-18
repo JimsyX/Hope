@@ -62,7 +62,7 @@ export function audit(project: Project): Finding[] {
       severity: 'critique',
       title: `${s.kind} trouvé dans le projet`,
       detail: `Extrait masqué : ${s.excerpt}. Un secret publié peut être utilisé par n’importe qui.`,
-      fix: 'Retirez-le du projet et révoquez-le ; Forge Network stockera les secrets dans un coffre séparé.',
+      fix: 'Retire-le du projet et révoque-le ; Forge Network stockera les secrets dans un coffre séparé.',
     });
   }
   if (t('personal-data') && !project.content.privacyPolicy) {

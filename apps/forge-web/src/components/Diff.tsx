@@ -9,7 +9,7 @@ export function DiffView({ files, open = true }: { files: FileDiff[]; open?: boo
           <summary>
             <code>{f.path}</code> <span className="diff-add">+{f.added}</span> <span className="diff-del">−{f.removed}</span>
           </summary>
-          <pre className="code diff" aria-label={`Différences dans ${f.path}`}>
+          <pre className="code diff" tabIndex={0} aria-label={`Différences dans ${f.path}`}>
             {compact(f.lines).map((l, i) =>
               l === null ? (
                 <span key={i} className="diff-gap">⋯{'\n'}</span>

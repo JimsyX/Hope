@@ -155,7 +155,7 @@ export class Hub {
 
     let grant: string | undefined;
     if (!decision.model && decision.requiresApproval) {
-      // Données confidentielles, pas d'IA locale capable : c'est à vous de décider, dans Forge Control.
+      // Données confidentielles, pas d'IA locale capable : c'est à toi de décider, dans Forge Control.
       try {
         const authorized = await this.options.gate.authorize({
           kind: 'ai.cloud.sensitive',
@@ -167,7 +167,7 @@ export class Hub {
         grant = typeof authorized === 'string' ? authorized : undefined;
       } catch (e) {
         if (e instanceof GateRefusedError) {
-          const reason = 'Envoi refusé : les données restent sur votre machine.';
+          const reason = 'Envoi refusé : les données restent sur ta machine.';
           this.log({ ...base, outcome: 'refused', reason });
           throw new HubRefusal(reason, 'rejected', decision);
         }

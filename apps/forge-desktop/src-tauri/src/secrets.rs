@@ -101,7 +101,7 @@ impl SystemVault {
 
 #[cfg(mobile)]
 const MOBILE_VAULT: &str =
-    "coffre-fort pas encore disponible sur mobile : rien n'a été enregistré (utilisez l'ordinateur pour les clés)";
+    "coffre-fort pas encore disponible sur mobile : rien n'a été enregistré (utilise l'ordinateur pour les clés)";
 
 #[cfg(mobile)]
 impl Vault for SystemVault {

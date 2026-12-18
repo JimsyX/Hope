@@ -27,10 +27,10 @@ function parseBlueprint(text: string): BlueprintV1 {
   try {
     doc = JSON.parse(text);
   } catch {
-    throw new Error('Le Blueprint est illisible : corrigez-le d’abord dans l’onglet Blueprint.');
+    throw new Error('Le Blueprint est illisible : corrige-le d’abord dans l’onglet Blueprint.');
   }
   const r = validateBlueprint(doc);
-  if (!r.blueprint) throw new Error('Le Blueprint n’a pas une structure valide : corrigez-le d’abord dans l’onglet Blueprint.');
+  if (!r.blueprint) throw new Error('Le Blueprint n’a pas une structure valide : corrige-le d’abord dans l’onglet Blueprint.');
   return r.blueprint;
 }
 
@@ -223,7 +223,7 @@ const PLAN_FORMAT =
 
 /**
  * L'Architecte avec IA : à partir d'un objectif, propose des fonctionnalités. La réponse est
- * vérifiée (format, secrets, Blueprint valide) puis préparée comme proposition : vous décidez.
+ * vérifiée (format, secrets, Blueprint valide) puis préparée comme proposition : tu décides.
  */
 export async function designFromGoal(
   tools: AgentToolbox,
@@ -231,7 +231,7 @@ export async function designFromGoal(
   options: { signal?: AbortSignal; now?: Date } = {},
 ): Promise<ArchitectProposal & { plan: FeaturePlan }> {
   const objective = goal.trim();
-  if (objective.length < 5) throw new Error('Décrivez l’objectif en une phrase.');
+  if (objective.length < 5) throw new Error('Décris l’objectif en une phrase.');
   if (!tools.hasAI) throw new Error('Aucune IA n’est branchée : l’Architecte ne peut proposer que les améliorations sans IA.');
   const text = await tools.readBlueprint();
   const bp = parseBlueprint(text);
@@ -265,7 +265,7 @@ export async function designFromGoal(
   const plan = readPlan(answer, objective);
   const next = applyPlan(bp, objective, plan);
   if ((next.features?.length ?? 0) === (bp.features?.length ?? 0)) {
-    throw new Error('L’IA n’a proposé que des fonctionnalités qui existent déjà : rien à préparer. Reformulez l’objectif.');
+    throw new Error('L’IA n’a proposé que des fonctionnalités qui existent déjà : rien à préparer. Reformule l’objectif.');
   }
   const content = finalize(next, 'minor', tools.author, options.now ?? new Date());
   return { plan, ...(await tools.proposeBlueprint(`Architecte : ${plan.title}`, content)) };

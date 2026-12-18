@@ -152,7 +152,7 @@ export async function executeIsolated(job: Job, onEvent: (event: EngineEvent) =>
       return finish('error', outcome.error);
     }
     if (job.kind === 'tests') {
-      if (!tests.length) return finish('error', 'Aucun test trouvé (utilisez test(…) ou it(…)).');
+      if (!tests.length) return finish('error', 'Aucun test trouvé (utilise test(…) ou it(…)).');
       return finish(tests.some((t) => t.status === 'failed') ? 'failed' : 'passed');
     }
     return finish('ok');

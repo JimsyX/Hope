@@ -109,7 +109,7 @@ export const FORGE_RULES: Rule<Recommendation>[] = [
     id: 'w-personal-data',
     when: { tag: 'personal-data' },
     because: 'Données personnelles',
-    then: [warn('Vous collecterez des données personnelles : Forge Security préparera une politique de confidentialité et le consentement (RGPD).')],
+    then: [warn('Tu collecteras des données personnelles : Forge Security préparera une politique de confidentialité et le consentement (RGPD).')],
   },
   {
     id: 'w-budget-stores',
@@ -127,7 +127,7 @@ export const FORGE_RULES: Rule<Recommendation>[] = [
     id: 'w-short-timeline',
     when: { all: [{ score: 'time', lte: 1 }, { score: 'complexity', gte: 4 }] },
     because: 'Délai court',
-    then: [warn('Un week-end est court pour ce projet : visez un prototype jouable ou une démo.', 'info')],
+    then: [warn('Un week-end est court pour ce projet : vise un prototype jouable ou une démo.', 'info')],
   },
   {
     id: 'w-multiplayer-scale',

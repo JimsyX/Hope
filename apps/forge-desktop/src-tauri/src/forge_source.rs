@@ -99,7 +99,7 @@ impl Downloads {
     fn get_at(&self, http: &dyn Http, url: &str, now: Instant) -> Result<HttpReply, Refusal> {
         if !self.is_open(now) {
             return Err(Refusal::Expired(
-                "téléchargement non autorisé : demandez d'abord l'accord (Forge Control)".into(),
+                "téléchargement non autorisé : demande d'abord l'accord (Forge Control)".into(),
             ));
         }
         allowed_url(url).map_err(Refusal::Invalid)?;

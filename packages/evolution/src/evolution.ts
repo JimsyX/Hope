@@ -175,7 +175,7 @@ export class Evolution {
     }
     const head = await this.repo.resolve(MAIN);
     if (head !== change.base) {
-      throw new ConflictError('La version stable a changé depuis la préparation : préparez à nouveau la modification à partir de la version actuelle.');
+      throw new ConflictError('La version stable a changé depuis la préparation : prépare à nouveau la modification à partir de la version actuelle.');
     }
     for (const kind of report.kinds) {
       await this.gate.authorize({

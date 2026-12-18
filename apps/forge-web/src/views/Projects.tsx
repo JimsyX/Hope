@@ -12,12 +12,12 @@ export default function Projects() {
       <header className="page-head">
         <div>
           <h1>Projets</h1>
-          <p className="lead">Chaque projet est versionné : vous pouvez toujours revenir en arrière.</p>
+          <p className="lead">Chaque projet est versionné : tu peux toujours revenir en arrière.</p>
         </div>
         <a className="btn btn-primary" href="#/">Créer un projet</a>
       </header>
       {loading && !projects && <Empty>Chargement…</Empty>}
-      {projects && !projects.length && <Empty>Aucun projet pour l’instant. Commencez par le questionnaire : Forge choisira les outils pour vous.</Empty>}
+      {projects && !projects.length && <Empty>Aucun projet pour l’instant. Commence par décrire ton idée : Forge choisira les outils pour toi.</Empty>}
       <div className="projects">
         {projects?.map((p) => (
           <ProjectRow key={p.id} project={p} after={<Badge tone="accent">v{p.version}</Badge>} />

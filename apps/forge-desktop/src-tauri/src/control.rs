@@ -1,7 +1,7 @@
 //! Forge Control côté backend (Rust) : la décision finale pour toute action sensible.
 //!
 //! Même politique que `@eco/control` (web) :
-//! - « modifier un projet » est autorisé d'office pour vous, demandé pour un agent IA ;
+//! - « modifier un projet » est autorisé d'office pour toi, demandé pour un agent IA ;
 //! - tout le reste est demandé ; une action inconnue est refusée ;
 //! - « publier » et « envoyer des données confidentielles à une IA distante » sont toujours demandés.
 //!
@@ -67,7 +67,7 @@ impl Actor {
     }
     pub fn describe(&self) -> String {
         match self {
-            Actor::Human { .. } => "vous".into(),
+            Actor::Human { .. } => "toi".into(),
             Actor::Agent { role, .. } => format!("l’agent IA « {role} »"),
             Actor::Module { module_id } => format!("le module « {module_id} »"),
             Actor::System { id } => format!("le système ({id})"),
@@ -251,7 +251,7 @@ impl Control {
         }
     }
 
-    /// Politique en vigueur pour vos propres actions.
+    /// Politique en vigueur pour tes propres actions.
     pub fn policy(&self) -> Vec<(String, Decision)> {
         let me = Actor::Human {
             user_id: "local".into(),
@@ -392,7 +392,7 @@ impl Control {
         self.consume(actor, &grant.token, &request.kind, &request.target)
     }
 
-    /// Change une règle pour vos propres actions. Toujours confirmé dans une fenêtre du système :
+    /// Change une règle pour tes propres actions. Toujours confirmé dans une fenêtre du système :
     /// la page ne peut pas s'accorder elle-même plus de droits.
     pub fn set_rule(&self, kind: &str, decision: Decision) -> Result<(), Refusal> {
         if !KINDS.contains(&kind) {
@@ -408,7 +408,7 @@ impl Control {
             .lock()
             .map_err(|_| Refusal::Internal("Control indisponible".into()))?;
         let message = format!(
-            "Nouvelle règle pour vos propres actions :\n\n{} → {}",
+            "Nouvelle règle pour tes propres actions :\n\n{} → {}",
             kind_label(kind),
             decision.label()
         );
@@ -606,7 +606,7 @@ pub fn approval_text(actor: &Actor, request: &Request) -> String {
             }
         }
     }
-    text.push_str("\n\nRien ne sera fait sans votre accord.");
+    text.push_str("\n\nRien ne sera fait sans ton accord.");
     text
 }
 
@@ -949,7 +949,7 @@ pub mod tests {
         assert_eq!(c.check(&human(), "fs.delete"), Decision::Ask);
         c.set_rule("fs.delete", Decision::Allow).unwrap();
         assert_eq!(c.check(&human(), "fs.delete"), Decision::Allow);
-        // La règle ne vaut que pour vos actions, jamais pour un agent IA.
+        // La règle ne vaut que pour tes actions, jamais pour un agent IA.
         assert_eq!(c.check(&agent(), "fs.delete"), Decision::Ask);
         assert!(matches!(
             c.set_rule("deploy", Decision::Allow),

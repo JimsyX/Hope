@@ -74,7 +74,7 @@ export function readDraftBlueprint(ws: Pick<CodeWorkspace, 'read'>): { blueprint
   const parsed = parseBlueprintText(ws.read(BLUEPRINT_FILE));
   if (parsed.error) return { error: parsed.error };
   const r = validateBlueprint(parsed.value);
-  if (!r.blueprint) return { error: `Le Blueprint du brouillon est incomplet (${r.errors[0]?.path} : ${r.errors[0]?.message}). Corrigez-le dans l’onglet Code.` };
+  if (!r.blueprint) return { error: `Le Blueprint du brouillon est incomplet (${r.errors[0]?.path} : ${r.errors[0]?.message}). Corrige-le dans l’onglet Code.` };
   return { blueprint: r.blueprint };
 }
 
@@ -140,7 +140,7 @@ export async function analyseDraft(files: FileTree, path = BLUEPRINT_FILE): Prom
   if (parsed.error) return { error: parsed.error, issues: [], ok: false };
   const structure = validateBlueprint(parsed.value);
   const bp = structure.blueprint;
-  if (!bp) return { error: 'La structure du Blueprint est invalide : corrigez-la dans l’onglet Code.', issues: [...structure.errors], ok: false };
+  if (!bp) return { error: 'La structure du Blueprint est invalide : corrige-la dans l’onglet Code.', issues: [...structure.errors], ok: false };
   const code = await checkCode(bp, memoryProbe(files));
   const issues = [...structure.errors, ...code.errors, ...structure.warnings, ...code.warnings].map((i) => locate(bp, i));
   return { blueprint: bp, graph: blueprintToGraph(bp), issues, ok: structure.ok && code.ok };

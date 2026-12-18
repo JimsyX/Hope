@@ -90,7 +90,7 @@ export default function Coulisses() {
       </div>
 
       <h2>Outils</h2>
-      <p className="muted">Les studios avec lesquels vous créez. « Prévu » signifie conçu et planifié, pas encore construit.</p>
+      <p className="muted">Les studios avec lesquels tu crées. « Prévu » signifie conçu et planifié, pas encore construit.</p>
       <div className="tools">
         {tools.map((t) => (
           <div className="tool" key={t.id} title={t.description}>

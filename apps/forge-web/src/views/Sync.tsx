@@ -7,11 +7,11 @@ import { saveFile } from '../platform.ts';
 import { loadSync } from '../sync.ts';
 
 const SECTIONS: { action: PlanAction; title: string; tone: 'ok' | 'info' | 'warn' | 'danger' | 'neutral'; open: boolean }[] = [
-  { action: 'conflict', title: 'Conflits : choisissez la version à garder', tone: 'warn', open: true },
+  { action: 'conflict', title: 'Conflits : choisis la version à garder', tone: 'warn', open: true },
   { action: 'receive', title: 'À recevoir', tone: 'info', open: true },
   { action: 'merge', title: 'Fusionnés automatiquement (sans rien perdre)', tone: 'info', open: true },
   { action: 'refused', title: 'Refusés', tone: 'danger', open: true },
-  { action: 'local-newer', title: 'Plus récents ici (l’autre appareil les recevra avec votre prochain paquet)', tone: 'neutral', open: false },
+  { action: 'local-newer', title: 'Plus récents ici (l’autre appareil les recevra avec ton prochain paquet)', tone: 'neutral', open: false },
   { action: 'deleted-here', title: 'Supprimés ici (pas recréés)', tone: 'neutral', open: false },
   { action: 'same', title: 'Déjà à jour', tone: 'ok', open: false },
   { action: 'local-only', title: 'Seulement sur cet appareil', tone: 'neutral', open: false },
@@ -44,9 +44,9 @@ function SyncPage({ engine }: { engine: SyncEngine }) {
         <div>
           <h1>Synchronisation</h1>
           <p className="lead">
-          Travaillez sur plusieurs appareils. Créez un <strong>paquet</strong> ici, puis ouvrez-le sur l’autre appareil : rien ne passe par Internet,
-          c’est vous qui transportez le fichier (clé USB, dossier partagé, e-mail…). Une modification faite des deux côtés n’est jamais écrasée sans
-          votre choix, et tout ce qui est remplacé est d’abord sauvegardé.
+          Travaille sur plusieurs appareils. Crée un <strong>paquet</strong> ici, puis ouvre-le sur l’autre appareil : rien ne passe par Internet,
+          c’est toi qui transportes le fichier (clé USB, dossier partagé, e-mail…). Une modification faite des deux côtés n’est jamais écrasée sans
+          ton choix, et tout ce qui est remplacé est d’abord sauvegardé.
           </p>
         </div>
       </header>
@@ -55,7 +55,7 @@ function SyncPage({ engine }: { engine: SyncEngine }) {
           <input value={name} onChange={(e) => setName(e.target.value)} aria-label="Nom de cet appareil" maxLength={60} />
           <button className="btn" disabled={!name.trim() || name.trim() === device?.name}>Renommer</button>
         </form>
-        <p className="muted"><small>Ce nom apparaît sur l’autre appareil quand il reçoit vos paquets.</small></p>
+        <p className="muted"><small>Ce nom apparaît sur l’autre appareil quand il reçoit tes paquets.</small></p>
       </Card>
       <SendCard engine={engine} rev={rev} onDone={refresh} />
       <ReceiveCard engine={engine} onDone={refresh} />
@@ -88,7 +88,7 @@ function SendCard({ engine, rev, onDone }: { engine: SyncEngine; rev: number; on
         setMessage('Enregistrement annulé : aucun paquet créé.');
         return;
       }
-      setMessage(`Paquet créé (${pkg.count} élément(s))${protect && canEncrypt ? ', protégé par votre mot de passe' : ''} : ouvrez-le sur l’autre appareil.`);
+      setMessage(`Paquet créé (${pkg.count} élément(s))${protect && canEncrypt ? ', protégé par ton mot de passe' : ''} : ouvre-le sur l’autre appareil.`);
       setPassword('');
       setConfirm('');
       onDone();
@@ -111,7 +111,7 @@ function SendCard({ engine, rev, onDone }: { engine: SyncEngine; rev: number; on
           {preview.confidential.length > 0 && (
             <label className="check">
               <input type="checkbox" checked={confidential} onChange={(e) => setConfidential(e.target.checked)} />
-              Inclure aussi les données <strong>confidentielles</strong> ({preview.confidential.map((c) => c.label).join(', ')}) — votre accord sera demandé
+              Inclure aussi les données <strong>confidentielles</strong> ({preview.confidential.map((c) => c.label).join(', ')}) — ton accord sera demandé
             </label>
           )}
           {preview.excluded.length > 0 && (
@@ -133,7 +133,7 @@ function SendCard({ engine, rev, onDone }: { engine: SyncEngine; rev: number; on
                   {password && passwordProblem && <span className="muted">{passwordProblem}</span>}
                 </div>
               )}
-              {protect && <p className="muted"><small>Le mot de passe n’est enregistré nulle part : notez-le, il sera demandé sur l’autre appareil.</small></p>}
+              {protect && <p className="muted"><small>Le mot de passe n’est enregistré nulle part : note-le, il sera demandé sur l’autre appareil.</small></p>}
             </>
           ) : <p className="muted"><small>Le chiffrement n’est pas disponible ici : le paquet sera en clair.</small></p>}
           <div className="row">
@@ -236,7 +236,7 @@ function ReceiveCard({ engine, onDone }: { engine: SyncEngine; onDone: () => voi
         <div aria-label="Plan de synchronisation">
           <p>
             Paquet de <strong>« {plan.from.name} »</strong>, créé le {new Date(pkg.createdAt).toLocaleString('fr-FR')}. Rien n’est encore modifié :
-            vérifiez, choisissez pour chaque conflit, puis appliquez.
+            vérifie, choisis pour chaque conflit, puis applique.
           </p>
           {SECTIONS.map((s) => {
             const list = plan.entries.filter((e) => e.action === s.action);
@@ -277,7 +277,7 @@ function ReceiveCard({ engine, onDone }: { engine: SyncEngine; onDone: () => voi
             <button className="btn" disabled={busy} onClick={reset}>Abandonner</button>
             {unresolved > 0 && <span className="muted">{unresolved} conflit(s) sans choix</span>}
           </div>
-          <p className="muted"><small>Ce qui sera remplacé est sauvegardé d’abord : vous pourrez annuler.</small></p>
+          <p className="muted"><small>Ce qui sera remplacé est sauvegardé d’abord : tu pourras annuler.</small></p>
         </div>
       )}
       {message && <p className="muted" role="status">{message}</p>}

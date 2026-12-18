@@ -53,13 +53,13 @@ export default function HubPanel({ intel }: { intel: Intelligence; projectId?: s
             {AI_MODES.map((m) => <option key={m} value={m}>{MODE_LABELS[m]}</option>)}
           </select>
         </label>
-        <p className="muted">Données qui peuvent partir vers une IA distante, si vous en configurez une :</p>
+        <p className="muted">Données qui peuvent partir vers une IA distante, si tu en configures une :</p>
         <div className="row">
           <label className="toggle"><input type="checkbox" checked={policy.allowCloudFor.includes('public')} onChange={(e) => void toggleCloud('public', e.target.checked)} /><span>publiques</span></label>
           <label className="toggle"><input type="checkbox" checked={policy.allowCloudFor.includes('internal')} onChange={(e) => void toggleCloud('internal', e.target.checked)} /><span>internes</span></label>
         </div>
         <p className="muted">
-          Les données <strong>confidentielles</strong> (e-mail, téléphone, IBAN…) restent sur votre machine, sauf si vous l’acceptez au cas par cas dans Forge Control.
+          Les données <strong>confidentielles</strong> (e-mail, téléphone, IBAN…) restent sur ta machine, sauf si tu l’acceptes au cas par cas dans Forge Control.
           Un <strong>secret</strong> (clé, mot de passe) n’est jamais envoyé.
         </p>
         {error && <p className="error" role="alert">{error}</p>}
@@ -93,7 +93,7 @@ export default function HubPanel({ intel }: { intel: Intelligence; projectId?: s
         )}
         {status && !anyLocal && (
           <p className="muted">
-            Aucun moteur local n’est lancé. Pour une IA qui fonctionne hors ligne : installez <strong>Ollama</strong>, puis téléchargez un modèle
+            Aucun moteur local n’est lancé. Pour une IA qui fonctionne hors ligne : installe <strong>Ollama</strong>, puis télécharge un modèle
             (par exemple <code>ollama pull qwen2.5:3b</code> ; 3 milliards de paramètres ou plus pour l’Architecte).
           </p>
         )}
@@ -180,8 +180,8 @@ function CloudProviders({ onChange }: { onChange: () => void }) {
   return (
     <Card title="IA distantes" icon="☁️">
       <p className="muted">
-        Facultatif. Tout service compatible avec l’API « chat/completions ». La clé est rangée dans le trousseau de votre système ;
-        le backend l’ajoute lui-même à chaque envoi et revérifie que rien de confidentiel ne part sans votre accord.
+        Facultatif. Tout service compatible avec l’API « chat/completions ». La clé est rangée dans le trousseau de ton système ;
+        le backend l’ajoute lui-même à chaque envoi et revérifie que rien de confidentiel ne part sans ton accord.
       </p>
       {list && list.length > 0 && (
         <ul className="engines">

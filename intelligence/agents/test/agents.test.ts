@@ -139,7 +139,7 @@ describe('Architecte (propose, n’intègre jamais)', () => {
     expect(next.features).toHaveLength(2);
   });
 
-  it('avec un objectif : l’IA propose, Forge vérifie, et vous décidez', async () => {
+  it('avec un objectif : l’IA propose, Forge vérifie, et tu décides', async () => {
     const engine = fakeEngine(
       () => 'Voici :\n```json\n{"title":"Favoris","explanation":"Pour retrouver ses recettes.","features":[{"name":"Favoris","description":"Marquer une recette"},{"name":"Liste des recettes"}],"extra":1}\n```',
     );
@@ -176,7 +176,7 @@ describe('Architecte (propose, n’intègre jamais)', () => {
     ).toThrow(/secret/);
   });
 
-  it('l’intégration d’une proposition d’agent passe par vous (Control)', async () => {
+  it('l’intégration d’une proposition d’agent passe par toi (Control)', async () => {
     const control = await Control.create({ brand: 'forge', storage: new MemoryStorage() });
     const repo = new MemoryRepository(new MemoryStorage());
     const evo = new Evolution({ repo, gate: openGate, target: 'prj_1', checks: blueprintChecks() });

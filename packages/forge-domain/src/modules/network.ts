@@ -79,7 +79,7 @@ const definition: ModuleDefinition<ForgeNetworkAPI> = {
       },
       async publish(targetId, files, meta) {
         const p = publishers.get(targetId);
-        if (!p) throw new Error(`Aucun connecteur de publication pour « ${targetId} » : suivez la publication guidée.`);
+        if (!p) throw new Error(`Aucun connecteur de publication pour « ${targetId} » : suis la publication guidée.`);
         return p.publish(files, meta);
       },
       bundle: (files) => JSON.stringify({ $forgeBundle: 1, files }, null, 2),

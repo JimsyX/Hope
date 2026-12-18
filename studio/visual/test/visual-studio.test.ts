@@ -233,7 +233,7 @@ describe('Aller-retour visuel → Blueprint → code (exigence de la phase 8)', 
     const staged = (await evo.staged()).find((c) => c.title === 'Ajouter la physique');
     expect(staged).toBeDefined();
     const stable = await evo.current();
-    expect(stable.tree['src/physique/index.ts']).toBeUndefined(); // rien n'est intégré sans vous
+    expect(stable.tree['src/physique/index.ts']).toBeUndefined(); // rien n'est intégré sans toi
   });
 
   it('sans fichier de départ, le validateur signale le chemin vide sur le bon composant', async () => {
