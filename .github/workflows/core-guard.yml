@@ -14,18 +14,16 @@ on:
   pull_request_target:
     types: [opened, synchronize, reopened, edited]
 
-permissions:
-  contents: read
-  pull-requests: read
-
-concurrency:
-  group: garde-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+# Aucune permission par défaut ; la tâche reçoit seulement la lecture dont elle a besoin.
+permissions: {}
 
 jobs:
   garde:
     name: Garde du noyau
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4

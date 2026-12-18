@@ -1,0 +1,19 @@
+# TÉMOIN TEMPORAIRE (diagnostic de la Garde du noyau, voir docs/DOGFOODING.md §7).
+# Il vérifie seulement que GitHub accepte de démarrer un flux « pull_request_target » dans ce dépôt :
+# aucune permission, rien n'est récupéré ni exécuté. À retirer dès que la garde a démarré une fois.
+name: Témoin de démarrage
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  temoin:
+    name: Témoin de démarrage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Démarré
+        run: echo "Le déclencheur pull_request_target démarre dans ce dépôt."
