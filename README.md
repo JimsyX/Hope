@@ -60,7 +60,10 @@ brands/
 tests/e2e/                   tests de bout en bout (Playwright : Forge, Hope, Boreal)
 tests/brands/                tests d'isolation des marques
 tests/integration/           tests entre phases (un « appareil » Forge complet, branché comme l'application)
-.github/workflows/           vérifications automatiques (ci.yml) et APK Android (android.yml)
+tests/zones/                 zones appliquées au dépôt (le Core n'importe pas Builder, Builder sans appel privilégié)
+.github/workflows/           vérifications automatiques (ci.yml), APK Android (android.yml), garde du noyau (core-guard.yml)
+forge.zones.json             zones de Forge : Core (protégé) et Builder (voir docs/DOGFOODING.md)
+modules/                     futurs modules créés avec Forge Builder
 docs/                        audit, architecture, feuille de route, décisions…
 ```
 

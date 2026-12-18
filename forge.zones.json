@@ -1,0 +1,45 @@
+{
+  "$comment": "Zones de Forge (phase 12, voir docs/DOGFOODING.md). Tout ce qui n'est pas dans « builder » est Forge Core : Forge ne peut jamais le modifier. « protect » reste Core même à l'intérieur d'un dossier Builder. Ce fichier est lui-même Core.",
+  "format": 1,
+  "builder": [
+    "apps/forge-web/src/views/",
+    "apps/forge-web/src/components/",
+    "apps/forge-web/src/editor/",
+    "apps/forge-web/src/App.tsx",
+    "apps/forge-web/src/main.tsx",
+    "apps/forge-web/src/router.ts",
+    "apps/forge-web/src/styles.css",
+    "studio/code/",
+    "studio/visual/",
+    "intelligence/agents/",
+    "packages/forge-domain/",
+    "modules/",
+    "docs/ARCHITECTURE.md",
+    "docs/AI_ARCHITECTURE.md",
+    "docs/ROADMAP.md",
+    "docs/TECHNOLOGIES.md",
+    "docs/CONVENTIONS.md"
+  ],
+  "protect": [
+    "apps/forge-web/src/components/ApprovalDialog.tsx",
+    "apps/forge-web/src/components/Diff.tsx",
+    "apps/forge-web/src/views/Control.tsx",
+    "apps/forge-web/src/views/ControlDesktop.tsx",
+    "apps/forge-web/src/views/HubPanel.tsx",
+    "apps/forge-web/src/views/Sync.tsx",
+    "apps/forge-web/src/views/Updates.tsx",
+    "intelligence/agents/src/roles.ts",
+    "intelligence/agents/src/toolbox.ts",
+    "packages/forge-domain/src/index.ts",
+    "**/package.json",
+    "**/tsconfig.json",
+    "**/vite.config.ts",
+    "**/vitest.config.ts",
+    "**/playwright.config.ts",
+    "**/.npmrc"
+  ],
+  "guard": {
+    "forgeBranches": ["forge/"],
+    "forgeAuthors": []
+  }
+}

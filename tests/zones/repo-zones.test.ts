@@ -1,0 +1,177 @@
+// Les zones appliquées au dépôt réel (phase 12a) : la carte, le classement attendu, et deux règles
+// qui empêchent du code Builder d'agir avec les pouvoirs du Core.
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { dirname, join, posix } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { parseZoneMap, zoneOf } from '../../core/src/zones.ts';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
+const FILES = execFileSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean);
+const MAP = parseZoneMap(JSON.parse(readFileSync(join(ROOT, 'forge.zones.json'), 'utf8')));
+const zone = (p: string) => zoneOf(p, MAP).zone;
+const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
+const SOURCE = /\.(ts|tsx|mts|cts|js|mjs|jsx)$/;
+const isTest = (p: string) => /(^|\/)(test|tests|e2e)\//.test(p) || /\.test\.[a-z]+$/.test(p);
+
+/** Les paquets du dépôt : nom → dossier. */
+const PACKAGES = new Map(
+  FILES.filter((f) => f.endsWith('/package.json')).map((f) => [JSON.parse(read(f)).name as string, f.slice(0, -'/package.json'.length)]),
+);
+/** Un paquet est Builder si son code source l'est. */
+const builderPackage = (dir: string) => zone(`${dir}/src/quelconque.ts`) === 'builder';
+/** Applications et tests assemblent Core et Builder : la règle d'import vise les paquets du Core. */
+const SHELL = /^(apps|tests|brands)\//;
+
+describe('Carte des zones du dépôt', () => {
+  it('chaque entrée de la carte désigne quelque chose qui existe', () => {
+    for (const entry of [...MAP.builder, ...MAP.protect].filter((e) => !e.startsWith('**/'))) {
+      const found = entry.endsWith('/') ? FILES.some((f) => f.startsWith(entry)) : FILES.includes(entry);
+      expect(found, `« ${entry} » n'existe pas dans le dépôt`).toBe(true);
+    }
+  });
+
+  it('Forge Core : moteur, modules, sécurité, sauvegardes, versions, garde', () => {
+    for (const p of [
+      'core/src/kernel.ts',
+      'core/src/registry.ts',
+      'core/src/zones.ts',
+      'packages/control/src/control.ts',
+      'packages/contracts/src/manifest.ts',
+      'packages/evolution/src/evolution.ts',
+      'packages/blueprint/src/index.ts',
+      'sync/src/engine.ts',
+      'runtime/host/src/index.ts',
+      'intelligence/hub/src/classify.ts',
+      'apps/forge-desktop/src-tauri/src/control.rs',
+      'apps/forge-desktop/scripts/sign-android.sh',
+      'apps/forge-web/src/control.ts',
+      'apps/forge-web/src/forge.ts',
+      'apps/forge-web/src/components/ApprovalDialog.tsx',
+      'apps/forge-web/src/components/Diff.tsx',
+      'apps/forge-web/src/views/Control.tsx',
+      'apps/forge-web/src/views/Updates.tsx',
+      'intelligence/agents/src/toolbox.ts',
+      'packages/forge-domain/src/index.ts',
+      'studio/code/package.json',
+      'forge.zones.json',
+      'forge.blueprint.json',
+      '.github/workflows/core-guard.yml',
+      '.github/scripts/core-guard.ts',
+      'pnpm-lock.yaml',
+      'docs/SECURITY.md',
+      'docs/DECISIONS.md',
+      'brands/hope/apps/hope-home/src/main.tsx',
+      'tests/integration/device.ts',
+    ]) {
+      expect(zone(p), p).toBe('core');
+    }
+  });
+
+  it('Forge Builder : interface, studios, agents, domaine, modules', () => {
+    for (const p of [
+      'apps/forge-web/src/App.tsx',
+      'apps/forge-web/src/views/Projects.tsx',
+      'apps/forge-web/src/views/AgentsTab.tsx',
+      'apps/forge-web/src/components/ui.tsx',
+      'studio/code/src/workspace.ts',
+      'studio/visual/src/index.ts',
+      'intelligence/agents/src/architect.ts',
+      'packages/forge-domain/src/questionnaire.ts',
+      'modules/README.md',
+      'docs/ROADMAP.md',
+    ]) {
+      expect(zone(p), p).toBe('builder');
+    }
+  });
+
+  it('les fichiers qui existent mais sont introuvables dans la carte restent Core', () => {
+    const builder = FILES.filter((f) => zone(f) === 'builder');
+    expect(builder.length).toBeGreaterThan(0);
+    // Hors des dossiers listés, rien n'est Builder par accident.
+    for (const f of builder) expect(MAP.builder.some((e) => (e.endsWith('/') ? f.startsWith(e) : f === e)), f).toBe(true);
+  });
+});
+
+describe('Le Core n’importe jamais Builder', () => {
+  const builderNames = new Set([...PACKAGES].filter(([, dir]) => builderPackage(dir)).map(([name]) => name));
+  const coreDirs = [...PACKAGES.values()].filter((dir) => !SHELL.test(`${dir}/`) && !builderPackage(dir));
+  const SPEC = /(?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s+|\brequire\s*\(\s*)['"]([^'"]+)['"]/gm;
+
+  it('les paquets Builder sont bien reconnus', () => {
+    expect([...builderNames].sort()).toEqual(['@eco/ai-agents', '@eco/code-studio', '@eco/forge', '@eco/visual-studio']);
+    expect(coreDirs).toEqual(expect.arrayContaining(['core', 'packages/control', 'packages/evolution', 'sync', 'runtime/host', 'intelligence/hub']));
+  });
+
+  // Le code exécuté du Core ne dépend jamais de Builder. Ses TESTS, eux, peuvent lire Builder
+  // (dépendance de développement) : l'arbitre inspecte le joueur, l'inverse est interdit.
+  it('aucun fichier exécuté d’un paquet du Core ne dépend d’un paquet ou d’un fichier Builder', () => {
+    const violations: string[] = [];
+    for (const file of FILES.filter((f) => SOURCE.test(f) && !isTest(f) && coreDirs.some((d) => f.startsWith(`${d}/`)))) {
+      for (const [, spec] of read(file).matchAll(SPEC)) {
+        if (!spec) continue;
+        const pkg = spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0];
+        if (pkg && builderNames.has(pkg)) violations.push(`${file} → ${spec}`);
+        if (spec.startsWith('.') && zone(posix.normalize(posix.join(posix.dirname(file), spec))) === 'builder') violations.push(`${file} → ${spec}`);
+      }
+    }
+    for (const dir of coreDirs) {
+      const pkg = JSON.parse(read(`${dir}/package.json`)) as Record<string, Record<string, string> | undefined>;
+      for (const dep of Object.keys({ ...pkg['dependencies'], ...pkg['peerDependencies'], ...pkg['optionalDependencies'] })) {
+        if (builderNames.has(dep)) violations.push(`${dir}/package.json → ${dep}`);
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it('Builder n’apparaît dans le Core qu’en dépendance de test', () => {
+    const devOnly = coreDirs.filter((dir) => Object.keys((JSON.parse(read(`${dir}/package.json`)) as { devDependencies?: Record<string, string> }).devDependencies ?? {}).some((d) => builderNames.has(d)));
+    expect(devOnly.sort()).toEqual(['packages/blueprint', 'packages/control']);
+  });
+});
+
+describe('Le code Builder n’agit jamais avec les pouvoirs du Core', () => {
+  // Approuver, changer une règle, consommer une autorisation, parler au nom de l'humain,
+  // appeler directement le backend du système, ou exécuter du texte comme du code.
+  const FORBIDDEN: [RegExp, string][] = [
+    [/\.\s*(decide|setRule|removeRule|consume)\s*\(/, 'décision réservée à Forge Control'],
+    [/\bLOCAL_USER\b|humain:local|kind\s*:\s*['"]human['"]/, 'identité de l’humain'],
+    [/control_(grant|set_rule|authorize)|setControlRule|secret_(set|delete)|ai_cloud_(save|remove)/, 'commande sensible du backend'],
+    [/['"]@tauri-apps\//, 'accès direct au backend du système'],
+    [/\beval\s*\(|\bnew\s+Function\s*\(|\bFunction\s*\(\s*['"`]/, 'exécution de texte comme du code'],
+  ];
+
+  it('aucun appel privilégié dans les fichiers Builder (hors tests)', () => {
+    const violations: string[] = [];
+    for (const file of FILES.filter((f) => SOURCE.test(f) && zone(f) === 'builder' && !isTest(f))) {
+      const text = read(file);
+      for (const [re, why] of FORBIDDEN) if (re.test(text)) violations.push(`${file} : ${why}`);
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it('les appels privilégiés existent bien, mais seulement dans le Core', () => {
+    // Garde-fou du test lui-même : si ces motifs ne trouvaient plus rien nulle part, ils seraient devenus inutiles.
+    const hits = FILES.filter((f) => SOURCE.test(f) && !isTest(f) && FORBIDDEN.slice(0, 3).some(([re]) => re.test(read(f))));
+    expect(hits).toEqual(expect.arrayContaining(['apps/forge-web/src/components/ApprovalDialog.tsx', 'apps/forge-web/src/views/Control.tsx', 'apps/forge-web/src/desktop.ts']));
+    for (const f of hits) expect(zone(f), f).toBe('core');
+  });
+});
+
+describe('La garde GitHub ne peut pas être contournée par la demande qu’elle juge', () => {
+  const workflow = read('.github/workflows/core-guard.yml');
+  it('elle tourne avec la version de main et n’exécute jamais le code proposé', () => {
+    expect(workflow).toMatch(/^\s*pull_request_target:/m);
+    expect(workflow).not.toMatch(/^\s*pull_request:/m);
+    expect(workflow).not.toMatch(/head\.(sha|ref)|github\.head_ref|merge_commit_sha|refs\/pull/);
+    expect(workflow).toMatch(/persist-credentials:\s*false/);
+    expect(workflow).not.toMatch(/(pnpm|npm|yarn)\s+(install|ci|run)/);
+    expect(workflow).toMatch(/node \.github\/scripts\/core-guard\.ts/);
+  });
+  it('ses permissions sont en lecture seule', () => {
+    const perms = [...workflow.matchAll(/^\s+([a-z-]+):\s*(read|write|none)\s*$/gm)].map((m) => `${m[1]}:${m[2]}`);
+    expect(perms.length).toBeGreaterThan(0);
+    expect(perms.filter((p) => p.endsWith(':write'))).toEqual([]);
+  });
+});

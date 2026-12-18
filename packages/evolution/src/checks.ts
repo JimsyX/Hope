@@ -1,5 +1,5 @@
 import { checkCode, memoryProbe, validateBlueprint } from '@eco/blueprint';
-import { compareVersions, containsSecret, diffVersions, parseVersion } from '@eco/core';
+import { compareVersions, containsSecret, coreChanges, diffVersions, parseVersion, type ZoneMap } from '@eco/core';
 import type { BlueprintV1 } from '@eco/contracts';
 import type { Check, CheckIssue } from './evolution.ts';
 
@@ -128,6 +128,22 @@ export function codeConsistencyCheck(path = BLUEPRINT_FILE): Check {
       if (!bp) return [];
       const r = await checkCode(bp, memoryProbe(proposed));
       return [...r.errors, ...r.warnings].map((i): CheckIssue => ({ level: 'warning', message: `${i.path} : ${i.message}` }));
+    },
+  };
+}
+
+/**
+ * Zones (dogfooding) : pour le projet « Forge » lui-même, seul Forge Builder peut changer.
+ * Un fichier du Core ajouté, modifié ou supprimé est une erreur bloquante, quel que soit l'auteur :
+ * le Core n'évolue que par la voie de développement habituelle, jamais depuis Forge.
+ */
+export function zonesCheck(map: ZoneMap): Check {
+  return {
+    name: 'Zones (noyau protégé)',
+    run({ diff }) {
+      return coreChanges(diff.files.map((f) => ({ path: f.path })), map).map(
+        (v): CheckIssue => ({ level: 'error', message: `${v.path} : Forge Core, modification impossible depuis Forge (${v.reason})` }),
+      );
     },
   };
 }

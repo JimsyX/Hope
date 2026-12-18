@@ -122,3 +122,14 @@ Règle : **ne pas synchroniser automatiquement les secrets ou données sensibles
 | S5 | Intégrer localement les ressources CDN de Hope | ✅ **Corrigée** (phase 11) : Tailwind construit localement, police, icônes et avatars embarqués, plus d'import map vers esm.sh ; CSP stricte sur la version construite ; test Playwright : aucune requête externe |
 | S6 | Remplacer localStorage par IndexedDB / SQLite pour les projets | ✅ **Desktop** : SQLite (phase 5). Web : localStorage, quota limité ; Sync (phase 10) permet de déplacer un projet vers l'ordinateur, chiffré pendant le transport. IndexedDB sur le web : à faire |
 | S7 | Passer les modèles « preview » par le routeur et le registre de modèles | ✅ **Forge** : tout appel d'IA passe par le Hub ; un modèle « preview » est refusé par le routeur sauf autorisation explicite (`allowPreview`). Hope : à faire lors de sa migration vers le Hub |
+
+## 12. Forge modifie Forge (noyau protégé)
+
+Détail : [DOGFOODING](DOGFOODING.md) · ADR-076 à ADR-080.
+
+- **Zones** : `forge.zones.json` (Core) sépare Forge Core, que Forge ne modifie jamais, de Forge Builder. Tout ce qui n'est pas explicitement Builder est Core, y compris ce qui n'existe pas encore.
+- **Dans Forge** : le contrôle « Zones » d'Evolution bloque toute proposition du projet « Forge » qui touche le Core, quel que soit l'auteur, sans dérogation.
+- **Sur GitHub** : la Garde du noyau (`pull_request_target`, version de `main`, lecture seule, aucun code de la demande exécuté) refuse toute demande venant de Forge qui touche le Core. La protection de `main` doit l'exiger (réglage GitHub, voir DOGFOODING §7).
+- **Dans le code** : le code exécuté du Core n'importe jamais Builder ; le code Builder ne contient aucun appel privilégié (approbation, règle, autorisation, identité de l'humain, commande sensible du backend, `eval`).
+- **Limite** : dans la page web, tout le code partage le même contexte ; la recherche d'appels privilégiés est un filet, pas une garantie. Les garanties sont la Garde du noyau, la relecture humaine et Control en Rust.
+- **Avant que Forge puisse écrire sur GitHub (12d)** : secrets de signature dans un environnement réservé à `main` ; les branches `forge/…` ne produisent qu'un APK « Forge Lab » séparé, jamais signé avec la clé permanente.

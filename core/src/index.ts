@@ -20,5 +20,6 @@ export * from './gate.ts';
 export * from './secrets.ts';
 export * from './hash.ts';
 export * from './updates.ts';
+export * from './zones.ts';
 export * from './kernel.ts';
 export type * from './types.ts';
