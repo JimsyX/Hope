@@ -492,3 +492,50 @@ textarea.code { max-height: none; white-space: pre; }
 @media (prefers-reduced-motion: reduce) {
   .starter, .forge-step, .chip-edit, .tool-chips .chip, .forge-step.pending .forge-dot { animation: none; transition: none; }
 }
+
+/* Phase 13c : projet simplifié (espaces, mode Débutant / Expert, progression) */
+.ok { color: var(--ok); margin: 0.5rem 0 0; }
+.ring { flex: none; }
+.ring-track { stroke: rgba(255, 255, 255, 0.08); }
+.ring-value { stroke: var(--accent); transition: stroke-dasharray var(--slow) var(--ease); }
+.ring-text { fill: var(--text); font-family: var(--font-display); font-weight: 600; }
+[data-motion='still'] .ring-value { transition: none; }
+.project-head { align-items: center; }
+.project-head > div:first-child { flex: 1; min-width: 0; }
+.project-head h1 { overflow-wrap: anywhere; }
+.project-head-side { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.mode-switch { display: inline-flex; padding: 3px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); }
+.mode-switch button { min-height: 36px; padding: 0.35rem 0.85rem; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font: inherit; font-size: 0.9rem; cursor: pointer; transition: background var(--fast) var(--ease), color var(--fast) var(--ease); }
+.mode-switch button.selected { background: var(--accent-soft); color: #ffd08a; font-weight: 600; }
+.mode-card { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.mode-card h3 { margin: 0 0 0.2rem; }
+.mode-card p { margin: 0; }
+
+.spaces { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.6rem; margin-bottom: 1rem; }
+.spaces a, .spaces-more { display: flex; flex-direction: column; gap: 0.15rem; padding: 0.75rem 0.95rem; min-height: 64px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); color: var(--text); text-align: left; font: inherit; cursor: pointer; transition: transform var(--fast) var(--ease), border-color var(--fast) var(--ease), background var(--fast) var(--ease); }
+.spaces a:hover, .spaces-more:hover { text-decoration: none; border-color: rgba(255, 179, 71, 0.45); transform: translateY(-2px); }
+.spaces a.active { border-color: var(--accent); background: var(--accent-soft); }
+.spaces strong { font-family: var(--font-display); font-size: 1.05rem; font-weight: 600; }
+.spaces small { color: var(--muted); font-size: 0.8rem; }
+.spaces-more { border-style: dashed; background: transparent; }
+.beyond { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+
+.next-step { border-color: rgba(255, 179, 71, 0.45); box-shadow: var(--shadow), 0 0 40px rgba(255, 122, 26, 0.1); }
+.next-title { font-family: var(--font-display); font-size: 1.35rem; font-weight: 600; margin: 0.1rem 0 0.3rem; overflow-wrap: anywhere; }
+.stages { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.9rem; }
+.stages > li > strong { display: block; margin-bottom: 0.35rem; font-family: var(--font-display); }
+.checklist li label { display: flex; align-items: flex-start; gap: 0.35rem; cursor: pointer; padding: 0.2rem 0; }
+.checklist li label input { margin-top: 0.3rem; flex: none; }
+.checklist li label span { min-width: 0; overflow-wrap: anywhere; }
+.checklist li.is-done label { color: var(--muted); text-decoration: line-through; text-decoration-color: rgba(255, 255, 255, 0.25); }
+.checklist small { color: var(--muted); }
+.project .ring { margin-right: 0.1rem; }
+
+@media (max-width: 560px) {
+  .spaces { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .spaces a, .spaces-more { min-height: 56px; padding: 0.6rem 0.75rem; }
+  .project-head-side { width: 100%; justify-content: space-between; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spaces a, .spaces-more, .ring-value { transition: none; }
+}

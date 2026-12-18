@@ -18,6 +18,7 @@ import { Icon } from '../components/Icon.tsx';
 import { QuestionStep } from '../components/QuestionStep.tsx';
 import { forge, useAsync } from '../forge.ts';
 import { handOff } from '../handoff.ts';
+import { ProjectRow } from './project/ProjectRow.tsx';
 import { href, navigate } from '../router.ts';
 
 /**
@@ -239,18 +240,7 @@ function IdeaStage({ onIdea, onStarter }: { onIdea: (text: string) => void; onSt
         <section aria-labelledby="titre-reprendre">
           <h2 id="titre-reprendre">Reprendre</h2>
           <div className="resume">
-            {recent.map((p) => {
-              const type = core.catalogs.projectTypes.get(p.blueprint.projectType);
-              return (
-                <a key={p.id} className="project" href={href({ name: 'projet', id: p.id })}>
-                  <span className="project-icon" aria-hidden>{type?.icon}</span>
-                  <span>
-                    <strong>{p.name}</strong>
-                    <small>{type?.name} · modifié le {new Date(p.updatedAt).toLocaleDateString('fr-FR')}</small>
-                  </span>
-                </a>
-              );
-            })}
+            {recent.map((p) => <ProjectRow key={p.id} project={p} />)}
           </div>
         </section>
       )}

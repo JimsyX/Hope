@@ -3,6 +3,7 @@ import { FORGE_MODULES as M } from '@eco/forge';
 import { Badge, maturityTone } from '../components/ui.tsx';
 import { forge, useAsync, useForgeTick } from '../forge.ts';
 import { href } from '../router.ts';
+import { ModeSwitch } from './project/ModeSwitch.tsx';
 
 const STATUS: Record<string, { label: string; tone: 'ok' | 'warn' | 'danger' | 'neutral' }> = {
   active: { label: 'actif', tone: 'ok' },
@@ -53,6 +54,14 @@ export default function Coulisses() {
         </div>
         <a className="btn btn-primary" href="#/">Créer un projet</a>
       </header>
+
+      <section className="card mode-card" aria-labelledby="titre-mode">
+        <div>
+          <h3 id="titre-mode">Mode d’affichage</h3>
+          <p className="muted">Débutant : l’essentiel de chaque projet, pas à pas. Expert : toutes les sections (Blueprint, architecture, code…).</p>
+        </div>
+        <ModeSwitch />
+      </section>
 
       <div className="stats">
         <div className="stat"><strong>{modules.filter((m) => m.status === 'active').length}/{modules.length}</strong><span>modules actifs</span></div>

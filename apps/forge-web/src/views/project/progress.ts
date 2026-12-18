@@ -1,0 +1,137 @@
+/**
+ * Progression d'un projet (phase 13c) : étapes du plan et vérifications cochées.
+ * Elle est gardée **sur l'appareil**, à part du projet : cocher une case ne crée pas de version
+ * et ne demande pas d'autorisation (ADR-098). Elle n'est donc pas synchronisée pour l'instant.
+ */
+import { useSyncExternalStore } from 'react';
+
+export interface StageLike {
+  id: string;
+  title: string;
+  tasks: readonly { title: string; tool?: string }[];
+}
+export interface CheckGroupLike {
+  name: string;
+  checks: readonly string[];
+}
+
+export interface Item {
+  id: string;
+  title: string;
+  group: string;
+  tool?: string;
+}
+
+export interface Progress {
+  done: number;
+  total: number;
+  /** Entre 0 et 1. */
+  ratio: number;
+  /** La prochaine étape du plan à faire, s'il en reste. */
+  next?: Item;
+}
+
+export const stepId = (stage: string, task: string) => `step:${stage}:${task}`;
+export const checkId = (group: string, check: string) => `check:${group}:${check}`;
+
+/** Fait d'office : le projet existe, donc le questionnaire a été rempli. */
+export const AUTO_DONE = new Set([stepId('prepare', 'Répondre au questionnaire')]);
+
+export function steps(plan: readonly StageLike[]): Item[] {
+  return plan.flatMap((s) => s.tasks.map((t) => ({ id: stepId(s.id, t.title), title: t.title, group: s.title, tool: t.tool })));
+}
+
+export function checks(groups: readonly CheckGroupLike[]): Item[] {
+  return groups.flatMap((g) => g.checks.map((c) => ({ id: checkId(g.name, c), title: c, group: g.name })));
+}
+
+export const isDone = (done: ReadonlySet<string>, id: string) => AUTO_DONE.has(id) || done.has(id);
+
+/** Calcule la progression : étapes du plan puis vérifications ; la prochaine étape suit l'ordre du plan. */
+export function progressOf(plan: readonly StageLike[], groups: readonly CheckGroupLike[], done: ReadonlySet<string>): Progress {
+  const s = steps(plan);
+  const all = [...s, ...checks(groups)];
+  const count = all.filter((i) => isDone(done, i.id)).length;
+  return { done: count, total: all.length, ratio: all.length ? count / all.length : 1, next: s.find((i) => !isDone(done, i.id)) };
+}
+
+// ————————————————————————————————————————————————————————————————
+// Mémoire de l'appareil
+// ————————————————————————————————————————————————————————————————
+
+export const PROGRESS_KEY = 'forge.progress.v1';
+type Store = Record<string, string[]>;
+
+const listeners = new Set<() => void>();
+let cache: Store | null = null;
+const EMPTY: ReadonlySet<string> = new Set();
+const sets = new Map<string, ReadonlySet<string>>();
+
+function read(): Store {
+  if (cache) return cache;
+  try {
+    const raw = JSON.parse(globalThis.localStorage?.getItem(PROGRESS_KEY) ?? '{}') as unknown;
+    cache = {};
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      for (const [k, v] of Object.entries(raw)) if (Array.isArray(v)) cache[k] = v.filter((x): x is string => typeof x === 'string').slice(0, 2000);
+    }
+  } catch {
+    cache = {};
+  }
+  return cache;
+}
+
+function write(next: Store): void {
+  cache = next;
+  sets.clear();
+  try {
+    globalThis.localStorage?.setItem(PROGRESS_KEY, JSON.stringify(next));
+  } catch {
+    // Stockage plein ou interdit : la progression reste en mémoire jusqu'à la fermeture.
+  }
+  listeners.forEach((l) => l());
+}
+
+/** Ce qui est coché pour un projet. */
+export function doneFor(projectId: string): ReadonlySet<string> {
+  let s = sets.get(projectId);
+  if (!s) {
+    const list = read()[projectId];
+    s = list?.length ? new Set(list) : EMPTY;
+    sets.set(projectId, s);
+  }
+  return s;
+}
+
+export function setDone(projectId: string, id: string, on: boolean): void {
+  const current = new Set(doneFor(projectId));
+  if (on) current.add(id);
+  else current.delete(id);
+  write({ ...read(), [projectId]: [...current] });
+}
+
+/** Oublie la mémoire en cache (tests, ou stockage modifié ailleurs). */
+export function resetProgressCache(): void {
+  cache = null;
+  sets.clear();
+}
+
+function subscribe(cb: () => void) {
+  listeners.add(cb);
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === PROGRESS_KEY) {
+      resetProgressCache();
+      cb();
+    }
+  };
+  globalThis.addEventListener?.('storage', onStorage);
+  return () => {
+    listeners.delete(cb);
+    globalThis.removeEventListener?.('storage', onStorage);
+  };
+}
+
+/** Ce qui est coché pour un projet ; se redessine quand cela change. */
+export function useDone(projectId: string): ReadonlySet<string> {
+  return useSyncExternalStore(subscribe, () => doneFor(projectId));
+}

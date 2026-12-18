@@ -29,8 +29,39 @@ async function decide(page: Page, verdict: 'Approuver' | 'Refuser', expected: Re
   await expect(dialog).toBeHidden();
 }
 
-/** Crée le projet « Luciole » via le questionnaire complet (« Toutes les questions »). */
+/** Espace de chaque section d'un projet (phase 13c). */
+const SPACE_OF: Record<string, string> = {
+  Étapes: 'Créer', 'Plan détaillé': 'Créer', Visuel: 'Créer', Code: 'Créer', Agents: 'Créer', Prototype: 'Créer',
+  Vérifications: 'Tester', Sécurité: 'Tester', Analyse: 'Tester',
+  Diffuser: 'Publier', Publication: 'Publier', Rendu: 'Publier', Versions: 'Publier', Documentation: 'Publier',
+  Blueprint: 'Avancé', Architecture: 'Avancé', Données: 'Avancé', Vision: 'Avancé', Références: 'Avancé',
+};
+
+/** Ouvre une section d'un projet : d'abord son espace, puis la section (mode Expert). */
+async function openSection(page: Page, label: string) {
+  const space = SPACE_OF[label];
+  if (!space) throw new Error(`Section inconnue : ${label}`);
+  const spaces = page.getByRole('navigation', { name: 'Espaces du projet' });
+  await expect(spaces).toBeVisible();
+  // En mode Débutant, « Voir tout » passe en mode Expert.
+  const more = spaces.getByRole('button', { name: /Voir tout/ });
+  if (await more.count()) await more.click();
+  await page.getByRole('navigation', { name: 'Espaces du projet' }).getByRole('link', { name: new RegExp(`^${space}`) }).click();
+  // L'essentiel d'un espace n'a pas d'onglets ; les autres sections, oui (mode Expert).
+  const essential = ['Étapes', 'Vérifications', 'Diffuser'].includes(label);
+  if (!essential) await page.getByRole('navigation', { name: 'Sections de l’espace' }).getByRole('link', { name: label, exact: true }).click();
+}
+
+/** Passe en mode Expert (toutes les sections du projet), mémorisé sur l'appareil. */
+async function expertMode(page: Page) {
+  if (!page.url().startsWith('http')) await page.goto('/');
+  await page.evaluate(() => localStorage.setItem('forge.mode', 'expert'));
+  await page.reload();
+}
+
+/** Crée le projet « Luciole » via le questionnaire complet (« Toutes les questions »), en mode Expert. */
 async function createProject(page: Page) {
+  await expertMode(page);
   await page.goto('/#/questions');
   await click(page, 'Jeu vidéo');
   await page.locator('textarea').fill('Un jeu de plateforme où une luciole éclaire la forêt');
@@ -72,15 +103,15 @@ test('questionnaire → projet → versions → retour arrière → export', asy
   const errors = watchErrors(page);
   await createProject(page);
 
-  // Chaque onglet s'affiche sans texte cassé.
-  const tabs = ['Vision', 'Analyse', 'Architecture', 'Prototype', 'Versions', 'Tests', 'Données', 'Rendu', 'Publication', 'Sécurité', 'Documentation', 'Références'];
-  for (const t of tabs) {
-    await page.locator('.tabs a', { hasText: t }).click();
+  // Chaque section de chaque espace s'affiche sans texte cassé (sauf les studios, testés à part).
+  const sections = ['Étapes', 'Plan détaillé', 'Prototype', 'Vérifications', 'Sécurité', 'Analyse', 'Diffuser', 'Publication', 'Rendu', 'Versions', 'Documentation', 'Architecture', 'Données', 'Vision', 'Références'];
+  for (const t of sections) {
+    await openSection(page, t);
     await expect(page.locator('.content')).not.toContainText(/introuvable|undefined|NaN/);
   }
 
   // Blueprint v1 : valide, téléchargeable, conserve les réponses au questionnaire.
-  await page.locator('.tabs a', { hasText: 'Blueprint' }).click();
+  await openSection(page, 'Blueprint');
   await expect(page.getByText('Valide', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Contenu du Blueprint')).toContainText('"$blueprint": "1.0.0"');
   await expect(page.getByLabel('Contenu du Blueprint')).toContainText('Un jeu de plateforme où une luciole éclaire la forêt');
@@ -89,7 +120,7 @@ test('questionnaire → projet → versions → retour arrière → export', asy
   expect((await bpFile).suggestedFilename()).toBe('forge.blueprint.json');
 
   // Nouvelle version puis retour arrière.
-  await page.locator('.tabs a', { hasText: 'Versions' }).click();
+  await openSection(page, 'Versions');
   await page.getByRole('radio', { name: 'Nouvelle fonction' }).click();
   await page.getByPlaceholder('Qu’est-ce qui change ?').fill('Ajout du niveau 2');
   await click(page, 'Enregistrer la version');
@@ -103,7 +134,7 @@ test('questionnaire → projet → versions → retour arrière → export', asy
   await expect(page.locator('h1 .badge')).toHaveText('v0.1.0');
 
   // Export de l'archive.
-  await page.locator('.tabs a', { hasText: 'Rendu' }).click();
+  await openSection(page, 'Rendu');
   const download = page.waitForEvent('download');
   await click(page, 'Exporter l’archive');
   expect((await download).suggestedFilename()).toBe('luciole-v0.1.0.forge.json');
@@ -113,7 +144,7 @@ test('questionnaire → projet → versions → retour arrière → export', asy
 test('Evolution : préparer → vérifier → intégrer → revenir en arrière', async ({ page }) => {
   const errors = watchErrors(page);
   await createProject(page);
-  await page.locator('.tabs a', { hasText: 'Blueprint' }).click();
+  await openSection(page, 'Blueprint');
   const content = page.getByLabel('Contenu du Blueprint');
   await expect(content).toContainText('"version": "0.1.0"');
 
@@ -282,6 +313,73 @@ test('création rapide : idée non reconnue, puis « Toutes les questions » rep
   expect(errors).toEqual([]);
 });
 
+test('projet simplifié : mode Débutant, prochaine étape, progression gardée, mode Expert', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: /Suivi personnel/ }).click();
+  await page.getByRole('button', { name: /^Forger/ }).click();
+  await page.getByRole('link', { name: /Ouvrir mon projet/ }).click();
+  await expect(page.getByRole('heading', { name: /Mon suivi/ })).toBeVisible();
+  const id = decodeURIComponent(new URL(page.url()).hash.split('/')[2]!);
+
+  // Débutant par défaut : trois espaces, l'essentiel seulement.
+  const spaces = page.getByRole('navigation', { name: 'Espaces du projet' });
+  await expect(spaces.getByRole('link')).toHaveText([/^Créer/, /^Tester/, /^Publier/]);
+  await expect(page.getByRole('navigation', { name: 'Sections de l’espace' })).toHaveCount(0);
+  await expect(page.getByRole('radio', { name: 'Débutant' })).toHaveAttribute('aria-checked', 'true');
+
+  // La prochaine étape, cochée d'un geste : l'avancement monte.
+  const ring = page.locator('.project-head .ring');
+  const before = Number((await ring.getAttribute('aria-label'))!.match(/(\d+) %/)![1]);
+  const next = page.locator('.next-title');
+  const first = await next.textContent();
+  await page.getByRole('button', { name: /C’est fait/ }).click();
+  await expect(next).not.toHaveText(first!);
+  const after = Number((await ring.getAttribute('aria-label'))!.match(/(\d+) %/)![1]);
+  expect(after).toBeGreaterThan(before);
+
+  // Tester : une vérification cochée reste cochée après rechargement, sans créer de version.
+  await spaces.getByRole('link', { name: /^Tester/ }).click();
+  await expect(page.getByText(/vérifications? sur \d+/)).toBeVisible();
+  const check = page.locator('.checklist input[type="checkbox"]').first();
+  await check.check();
+  await page.reload();
+  await expect(page.locator('.checklist input[type="checkbox"]').first()).toBeChecked();
+  await expect(page.locator('h1 .badge')).toHaveText('v0.1.0');
+
+  // Publier : l'essentiel (où publier, version, archive).
+  await spaces.getByRole('link', { name: /^Publier/ }).click();
+  await expect(page.getByRole('heading', { name: 'Enregistrer une version' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Télécharger l’archive/ })).toBeVisible();
+
+  // Une ancienne adresse de section Expert s'ouvre quand même, avec une note.
+  await page.goto(`/#/projet/${encodeURIComponent(id)}/blueprint`);
+  await expect(page.getByRole('note')).toContainText('mode Expert');
+  await expect(page.getByLabel('Contenu du Blueprint')).toBeVisible();
+  await page.getByRole('note').getByRole('button', { name: 'Passer en mode Expert' }).click();
+  await expect(spaces.getByRole('link')).toHaveText([/^Créer/, /^Tester/, /^Publier/, /^Avancé/]);
+  await expect(page.getByRole('navigation', { name: 'Sections de l’espace' }).getByRole('link', { name: 'Blueprint', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('note')).toHaveCount(0);
+
+  // Le réglage vaut pour toute l'application et se retrouve dans les Coulisses.
+  await page.goto('/#/coulisses');
+  await expect(page.getByRole('radio', { name: 'Expert' })).toHaveAttribute('aria-checked', 'true');
+  await page.getByRole('radio', { name: 'Débutant' }).click();
+
+  // « Reprendre » montre l'avancement et la prochaine étape.
+  await page.goto('/');
+  const row = page.getByRole('link', { name: /Mon suivi/ });
+  await expect(row).toContainText('Prochaine étape');
+  await expect(row.getByRole('img', { name: /avancement \d+ %/ })).toBeVisible();
+
+  // Sur téléphone, rien ne dépasse.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/#/projet/${encodeURIComponent(id)}`);
+  await expect(page.getByRole('heading', { name: /Mon suivi/ })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect(errors).toEqual([]);
+});
+
 test('affichage mobile : onglets en bas et feuille « Plus »', async ({ page }) => {
   const errors = watchErrors(page);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -387,7 +485,7 @@ test('Agents : l’Analyste lit, l’Architecte propose, vous décidez', async (
   // Aucun moteur d'IA sur la machine.
   await page.route(LOCAL_AI, (route) => route.abort('connectionrefused'));
   await createProject(page);
-  await page.locator('.tabs a', { hasText: 'Agents' }).click();
+  await openSection(page, 'Agents');
   await expect(page.getByText('ils n’intègrent jamais')).toBeVisible();
   await click(page, 'Analyser le projet');
   const report = page.getByLabel('Rapport de l’Analyste');
@@ -431,7 +529,7 @@ test('Intelligence Hub : un modèle local répond, et l’Architecte propose à 
   await expect(page.getByLabel('Mode de l’IA')).toHaveValue('local-only');
 
   await createProject(page);
-  await page.locator('.tabs a', { hasText: 'Agents' }).click();
+  await openSection(page, 'Agents');
   await page.getByLabel('Objectif pour l’Architecte').fill('Donner envie d’explorer chaque niveau');
   await click(page, 'Demander à l’Architecte');
   await expect(page.locator('.notice[role=status]')).toContainText('Lucioles cachées');
@@ -443,7 +541,7 @@ test('Intelligence Hub : un modèle local répond, et l’Architecte propose à 
 
 /** Ouvre l'onglet Code d'un projet et attend l'éditeur. */
 async function openCode(page: Page, engine: 'monaco' | 'codemirror' = 'monaco') {
-  await page.locator('.tabs a', { hasText: 'Code' }).first().click();
+  await openSection(page, 'Code');
   await expect(page.locator(engine === 'monaco' ? '.monaco-editor' : '.cm-editor')).toBeVisible({ timeout: 20_000 });
 }
 
@@ -746,7 +844,7 @@ test('Synchronisation entre deux appareils : paquet chiffré, conflit tranché p
 
 /** Ouvre l'onglet Visuel d'un projet et attend le graphe. */
 async function openVisual(page: Page) {
-  await page.locator('.tabs a', { hasText: 'Visuel' }).first().click();
+  await openSection(page, 'Visuel');
   await expect(page.locator('.vs-canvas .react-flow')).toBeVisible({ timeout: 20_000 });
 }
 
