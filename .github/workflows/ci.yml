@@ -39,11 +39,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, windows-latest, macos-latest]
+        # macOS est retiré pour le moment (ADR-094) : les machines Mac de GitHub manquent souvent
+        # (vérifications annulées faute de machine). Il reviendra quand Forge sera plus stable :
+        # ajouter macos-latest à cette liste.
+        os: [ubuntu-22.04, windows-latest]
     runs-on: ${{ matrix.os }}
     env:
-      # Les machines macOS de GitHub ont moins de mémoire : la construction de l'interface (Monaco)
-      # y dépassait la limite par défaut de Node.
+      # Marge de mémoire pour la construction de l'interface (Monaco) ; elle dépassait la limite par
+      # défaut de Node sur les machines macOS.
       NODE_OPTIONS: --max-old-space-size=6144
     steps:
       - uses: actions/checkout@v4
