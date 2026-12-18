@@ -766,7 +766,7 @@ async function fakeForgeRepo(page: Page) {
   return requested;
 }
 
-test('Améliorer Forge : le code de Forge s’ouvre dans Forge, Builder modifiable, Core verrouillé', async ({ page }) => {
+test('Améliorer Forge : le code de Forge s’ouvre dans Forge, Builder modifiable, Core verrouillé, puis Forge Lab', async ({ page }) => {
   test.setTimeout(120_000);
   await freezeLikeDesktop(page);
   const errors = watchErrors(page);
@@ -813,11 +813,43 @@ test('Améliorer Forge : le code de Forge s’ouvre dans Forge, Builder modifiab
   await expect(page.getByLabel('Contrôles du brouillon')).toContainText('Zones (noyau protégé)');
   await page.getByLabel('Titre de la proposition').fill('Titre de la page Projets');
   await page.getByRole('button', { name: 'Proposer' }).click();
-  await expect(page.getByText(/Forge Lab \(étape 12c\) l’éprouvera/)).toBeVisible();
+  await expect(page.getByText(/Elle apparaît dans Forge Lab/)).toBeVisible();
 
-  // Après un rechargement : le code et la version téléchargée sont toujours là.
+  // Forge Lab : les six étapes, puis votre décision.
+  const proposal = page.getByRole('region', { name: 'Proposition : Titre de la page Projets' });
+  await proposal.getByRole('button', { name: 'Éprouver dans Forge Lab' }).click();
+  const report = proposal.getByLabel('Rapport de Forge Lab');
+  await expect(report).toContainText('1. Copie de travail');
+  await expect(report).toContainText('3. Contrôles');
+  await expect(report).toContainText('Prête pour votre autorisation');
+  await expect(report).toContainText('6. Votre autorisation');
+
+  // Refusé : aucun fichier.
+  await proposal.getByRole('button', { name: 'Autoriser et exporter le .patch' }).click();
+  await decide(page, 'Refuser', /Autoriser l’amélioration « Titre de la page Projets »/);
+  await expect(page.getByText(/Refusé : Autoriser l’amélioration/)).toBeVisible();
+  await expect(proposal.getByLabel('Contenu du patch')).toHaveCount(0);
+
+  // Autorisé : la demande montre les fichiers, puis le .patch est enregistré et vérifiable.
+  await proposal.getByRole('button', { name: 'Autoriser et exporter le .patch' }).click();
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toContainText('Approuver une amélioration de Forge');
+  await expect(dialog.getByLabel('Fichiers concernés')).toContainText('modified apps/forge-web/src/views/Projects.tsx');
+  const download = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Approuver' }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(/^forge-lab-\d{4}-\d{2}-\d{2}-titre-de-la-page-projets\.patch$/);
+  const patch = readFileSync(await file.path(), 'utf8');
+  const { verifyPatch } = await import('../../packages/lab/src/patch.ts');
+  const checked = await verifyPatch(patch, (p) => p.startsWith('apps/forge-web/src/views/'));
+  expect(checked).toMatchObject({ ok: true, paths: ['apps/forge-web/src/views/Projects.tsx'], header: { base: '1'.repeat(40) } });
+  expect(patch).toContain('+export const titre = "Mes projets";');
+  await expect(proposal).toContainText('Autorisée');
+
+  // Après un rechargement : le code, la version téléchargée et le rapport sont toujours là.
   await page.reload();
   await expect(page.getByText('3 fichiers copiés')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Mettre à jour depuis GitHub' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Proposition : Titre de la page Projets' }).getByLabel('Rapport de Forge Lab')).toContainText('Prête');
   expect(errors).toEqual([]);
 });

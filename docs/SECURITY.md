@@ -125,12 +125,13 @@ Règle : **ne pas synchroniser automatiquement les secrets ou données sensibles
 
 ## 12. Forge modifie Forge (noyau protégé)
 
-Détail : [DOGFOODING](DOGFOODING.md) · ADR-076 à ADR-084.
+Détail : [DOGFOODING](DOGFOODING.md) · ADR-076 à ADR-088.
 
 - **Zones** : `forge.zones.json` (Core) sépare Forge Core, que Forge ne modifie jamais, de Forge Builder. Tout ce qui n'est pas explicitement Builder est Core, y compris ce qui n'existe pas encore.
 - **Dans Forge** : le contrôle « Zones » d'Evolution bloque toute proposition du projet « Forge » qui touche le Core, quel que soit l'auteur, sans dérogation.
 - **Sur GitHub** : la Garde du noyau (`pull_request_target`, version de `main`, lecture seule, aucun code de la demande exécuté) refuse toute demande venant de Forge qui touche le Core. La protection de `main` doit l'exiger (réglage GitHub, voir DOGFOODING §7).
 - **Dans le code** : le code exécuté du Core n'importe jamais Builder ; le code Builder ne contient aucun appel privilégié (approbation, règle, autorisation, identité de l'humain, commande sensible du backend, `eval`).
 - **Forge ouvre son propre code (12b)** : permission « Télécharger depuis Internet » (`net.download`), demandée à chaque fois. Sur ordinateur et Android, seul le backend Rust télécharge, uniquement trois formes d'adresses du dépôt public de Forge, pendant 10 minutes après une autorisation à usage unique qu'il consomme lui-même ; la CSP de la page ne change pas. Chaque fichier est vérifié par son empreinte Git (un seul écart annule l'import). Seuls Builder et deux fichiers de contexte en lecture seule sont copiés ; la carte des zones utilisée est celle de l'application installée. Le brouillon refuse toute écriture Core ; rien de ce code n'est exécuté.
+- **Forge Lab (12c)** : une amélioration de Forge passe six étapes sans qu'aucun code proposé ne s'exécute sur l'appareil. Seule l'autorisation « Approuver une amélioration de Forge » (`lab.approve`, toujours demandée, humaine seulement, TS et Rust) produit un `.patch` ; son empreinte SHA-256 couvre l'en-tête et les différences, et `verify-lab-patch.ts` refuse un patch modifié, un fichier hors Builder, un renommage, un changement de mode ou un binaire. Le patch part sur une branche `forge/lab/…`, jugée par la Garde du noyau ; l'humain seul fusionne.
 - **Limite** : dans la page web, tout le code partage le même contexte ; la recherche d'appels privilégiés est un filet, pas une garantie. Les garanties sont la Garde du noyau, la relecture humaine et Control en Rust.
 - **Avant que Forge puisse écrire sur GitHub (12d)** : secrets de signature dans un environnement réservé à `main` ; les branches `forge/…` ne produisent qu'un APK « Forge Lab » séparé, jamais signé avec la clé permanente.

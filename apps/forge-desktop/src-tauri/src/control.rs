@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::storage::Store;
 
-pub const KINDS: [&str; 8] = [
+pub const KINDS: [&str; 9] = [
     "project.edit",
     "deps.install",
     "fs.delete",
@@ -28,8 +28,11 @@ pub const KINDS: [&str; 8] = [
     "deploy",
     "ai.cloud.sensitive",
     "net.download",
+    "lab.approve",
 ];
-pub const ALWAYS_ASK: [&str; 2] = ["deploy", "ai.cloud.sensitive"];
+pub const ALWAYS_ASK: [&str; 3] = ["deploy", "ai.cloud.sensitive", "lab.approve"];
+/// Demandées seulement par l'humain lui-même, jamais par un agent ou un module.
+pub const HUMAN_ONLY: [&str; 1] = ["lab.approve"];
 pub const GENESIS: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -227,7 +230,7 @@ impl Control {
 
     /// Décision pour cet acteur et ce type d'action (sans rien demander).
     pub fn check(&self, actor: &Actor, kind: &str) -> Decision {
-        if !KINDS.contains(&kind) {
+        if !KINDS.contains(&kind) || (HUMAN_ONLY.contains(&kind) && !actor.is_human()) {
             return Decision::Deny;
         }
         let default = if kind == "project.edit" && !actor.is_agent() {
@@ -566,6 +569,7 @@ pub fn kind_label(kind: &str) -> &str {
         "deploy" => "Publier ou déployer",
         "ai.cloud.sensitive" => "Envoyer des données confidentielles à une IA distante",
         "net.download" => "Télécharger depuis Internet",
+        "lab.approve" => "Approuver une amélioration de Forge",
         other => other,
     }
 }
@@ -823,9 +827,12 @@ pub mod tests {
             "deploy",
             "ai.cloud.sensitive",
             "net.download",
+            "lab.approve",
         ] {
             assert_eq!(c.check(&human(), k), Decision::Ask, "{k}");
         }
+        // Approuver une amélioration de Forge : l'humain seulement.
+        assert_eq!(c.check(&agent(), "lab.approve"), Decision::Deny);
         assert_eq!(c.check(&human(), "inconnu"), Decision::Deny);
     }
 

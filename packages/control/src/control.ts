@@ -28,10 +28,14 @@ export const DEFAULT_POLICY: Record<PermissionKind, Record<ActorKind, Decision>>
   deploy: { human: 'ask', module: 'ask', system: 'ask', agent: 'ask' },
   'ai.cloud.sensitive': { human: 'ask', module: 'ask', system: 'ask', agent: 'ask' },
   'net.download': { human: 'ask', module: 'ask', system: 'ask', agent: 'ask' },
+  'lab.approve': { human: 'ask', module: 'deny', system: 'deny', agent: 'deny' },
 };
 
 /** Ces permissions demandent toujours une approbation : aucune règle ne peut les autoriser d'office. */
-export const ALWAYS_ASK: readonly PermissionKind[] = ['deploy', 'ai.cloud.sensitive'];
+export const ALWAYS_ASK: readonly PermissionKind[] = ['deploy', 'ai.cloud.sensitive', 'lab.approve'];
+
+/** Ces permissions ne peuvent être demandées que par l'humain lui-même (jamais par un agent ou un module). */
+export const HUMAN_ONLY: readonly PermissionKind[] = ['lab.approve'];
 
 export const isPermissionKind = (k: string): k is PermissionKind => (PERMISSION_KINDS as readonly string[]).includes(k);
 
@@ -116,6 +120,7 @@ export class Control {
   check(actor: Actor, kind: string, scope: Scope): Decision {
     if (!isPermissionKind(kind)) return 'deny';
     if (scope.brand !== this.brand) return 'deny';
+    if (HUMAN_ONLY.includes(kind) && actor.kind !== 'human') return 'deny';
     const rule = this.matchRule(actor, kind, scope);
     const decision = rule?.decision ?? DEFAULT_POLICY[kind][actor.kind];
     return decision === 'allow' && ALWAYS_ASK.includes(kind) ? 'ask' : decision;

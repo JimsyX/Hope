@@ -28,7 +28,7 @@ La carte est à la racine du dépôt ; elle fait elle-même partie du Core. Sa l
 |---|---|
 | Builder | Écrans de l'interface (`views/`, `components/`, `editor/`, `App.tsx`, `main.tsx`, `router.ts`, `styles.css`), Code Studio, Visual Studio, agents IA, domaine Forge (questionnaire, catalogues, modèles de projets), `modules/` (futurs modules), documents d'architecture, de feuille de route, de technologies et de conventions |
 | Core (protégé dans Builder) | Fenêtre d'approbation, affichage des différences, pages Contrôle, Hub IA, Synchronisation, Mises à jour et Améliorer Forge (l'humain s'y fie pour décider) ; identité et outils des agents (`roles.ts`, `toolbox.ts`) ; `forge-domain/src/index.ts` (il transmet la garde au noyau, qui sans elle laisserait tout passer) ; tous les `package.json`, `tsconfig.json`, configurations de Vite, Vitest et Playwright, `.npmrc` (dépendances et outils) |
-| Core | Tout le reste : `core/`, `packages/contracts`, `control`, `evolution`, `blueprint`, `sync/`, `runtime/`, `intelligence/hub` et `providers`, le backend Rust, le branchement de la sécurité dans l'interface (`control.ts`, `desktop.ts`, `platform.ts`, `forge.ts`, `evolution.ts`, `intelligence.ts`, `sync*.ts`, `self*.ts`, `runtime/`), les tests transversaux (`tests/`), `.github/`, les scripts de signature, le lockfile, `forge.blueprint.json`, `SECURITY.md`, `DECISIONS.md`, Hope et Boreal |
+| Core | Tout le reste : `core/`, `packages/contracts`, `control`, `evolution`, `lab` (Forge Lab), `blueprint`, `sync/`, `runtime/`, `intelligence/hub` et `providers`, le backend Rust, le branchement de la sécurité dans l'interface (`control.ts`, `desktop.ts`, `platform.ts`, `forge.ts`, `evolution.ts`, `intelligence.ts`, `sync*.ts`, `self*.ts`, `runtime/`), les tests transversaux (`tests/`), `.github/`, les scripts de signature, le lockfile, `forge.blueprint.json`, `SECURITY.md`, `DECISIONS.md`, Hope et Boreal |
 
 ## 3. Protection du noyau en trois couches
 
@@ -53,7 +53,7 @@ La carte est à la racine du dépôt ; elle fait elle-même partie du Core. Sa l
 
 1. Ouvrir « Forge » dans Forge (le code de `main` à un commit précis) — **12b ✅**.
 2. Modifier avec les outils de Builder ; le contrôle des zones s'applique — **12b ✅**.
-3. Forge Lab, niveau 1 : copie de travail, contrôles instantanés (zones, syntaxe, Blueprint, compatibilité), rapport, autorisation, proposition exportée en `.patch` que tu transmets à Claude Code — **12c**.
+3. Forge Lab, niveau 1 : copie de travail, contrôles instantanés, analyse d'impact, rapport, autorisation, proposition exportée en `.patch` que tu transmets à Claude Code — **12c ✅**.
 4. Forge Lab, niveau 2 : branche `forge/lab/…`, suite complète sur GitHub (machines jetables et isolées : le code proposé ne s'exécute jamais chez toi), comparaison avec `main` (un test qui passait et échoue bloque ; un test supprimé ou désactivé est signalé), APK « Forge Lab » installé à côté de Forge — **12d**.
 5. Builder complet : création de modules dans `modules/`, agent Developer, préparation des mises à jour — **12e**.
 
@@ -78,6 +78,23 @@ Page **« Améliorer Forge »** (menu 🛠️). Ce qui se passe, dans l'ordre :
 8. **Mettre à jour** relit `main` (nouvel accord à chaque fois) : la version de référence avance, ton brouillon est conservé, un fichier changé des deux côtés t'est présenté comme un conflit.
 
 Le projet « Forge » est rangé à part (`eco:forge:self`, identifiant `forge.self`) : il n'apparaît pas dans « Projets » et n'est pas synchronisé entre appareils.
+
+## 5 ter. Étape 12c : Forge Lab, niveau 1
+
+Dans « Améliorer Forge », après « Proposer », la proposition apparaît dans la carte **Forge Lab** 🧪.
+
+1. **Éprouver dans Forge Lab** : les six étapes s'affichent, chacune ✅ réussie, ⚠️ à surveiller, ❌ bloquante ou ⏳ en attente.
+   - *Copie de travail* : depuis le commit de Forge téléchargé. Une proposition préparée sur une version plus ancienne est bloquée : il faut la refaire sur la version actuelle.
+   - *Application* : seulement des fichiers de Forge Builder, aux noms simples, en texte.
+   - *Contrôles* : zones, secrets, syntaxe. **Les tests de Forge ne sont pas lancés sur ton appareil** : ils tourneront sur GitHub au niveau 2 (12d).
+   - *Fonctionnalités existantes* : les parties de Forge touchées et les suites de tests à exécuter, d'après le Blueprint.
+   - *Résultats*, puis *ton autorisation*.
+2. **Autoriser et exporter le .patch** : la fenêtre de Forge Control « Approuver une amélioration de Forge » montre le commit de départ et la liste des fichiers. Cette permission est toujours demandée, et seul toi peux la demander. Refusé : aucun fichier n'est produit.
+3. Le fichier `forge-lab-AAAA-MM-JJ-titre.patch` est enregistré. Il contient un en-tête lisible et une **empreinte** : la moindre modification après l'export est détectée.
+4. **Tu me l'envoies dans la conversation.** Je le vérifie depuis `main` (`node .github/scripts/verify-lab-patch.ts fichier.patch` : en-tête, empreinte, seulement Forge Builder), je l'applique sur le commit annoncé, puis je l'envoie sur une branche `forge/lab/…` et j'ouvre une demande de fusion. La Garde du noyau la traite comme une demande de Forge. **Toi seul fusionnes, sans auto-merge.**
+5. Après la fusion, « Mettre à jour depuis GitHub » ramène la nouvelle version ; « Abandonner » retire la proposition.
+
+Le projet « Forge » n'a pas de bouton « Intégrer » : sa version de référence est `main` sur GitHub.
 
 ## 6. Version
 

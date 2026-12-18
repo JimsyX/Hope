@@ -13,6 +13,7 @@
     "@eco/control": "workspace:^",
     "@eco/core": "workspace:^",
     "@eco/evolution": "workspace:^",
+    "@eco/lab": "workspace:^",
     "@eco/forge": "workspace:^",
     "@eco/forge-app": "workspace:^",
     "@eco/runtime": "workspace:^",

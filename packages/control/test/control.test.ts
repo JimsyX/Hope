@@ -51,7 +51,7 @@ describe('politique', () => {
     const c = await make();
     expect(c.check(LOCAL_USER, 'project.edit', scope())).toBe('allow');
     expect(c.check(agent, 'project.edit', scope())).toBe('ask');
-    for (const k of ['deps.install', 'fs.delete', 'data.migrate', 'system.exec', 'deploy', 'ai.cloud.sensitive', 'net.download']) {
+    for (const k of ['deps.install', 'fs.delete', 'data.migrate', 'system.exec', 'deploy', 'ai.cloud.sensitive', 'net.download', 'lab.approve']) {
       expect(c.check(LOCAL_USER, k, scope())).toBe('ask');
     }
   });
@@ -62,6 +62,13 @@ describe('politique', () => {
     expect(c.check(LOCAL_USER, 'fs.delete', scope('prj_autre'))).toBe('ask');
     await expect(c.setRule(LOCAL_USER, { kind: 'deploy', decision: 'allow' })).rejects.toThrow(ControlError);
     await expect(c.setRule(agent, { kind: 'fs.delete', decision: 'allow' })).rejects.toThrow(ControlError);
+  });
+  it('approuver une amélioration de Forge : toujours demandé, et seulement par l’humain', async () => {
+    const c = await make();
+    await expect(c.setRule(LOCAL_USER, { kind: 'lab.approve', decision: 'allow' })).rejects.toThrow(ControlError);
+    await c.setRule(LOCAL_USER, { kind: 'lab.approve', decision: 'ask', actorKind: 'agent' });
+    expect(c.check(agent, 'lab.approve', scope())).toBe('deny');
+    expect(c.check(LOCAL_USER, 'lab.approve', scope())).toBe('ask');
   });
   it('les règles sont conservées, mais une règle interdite écrite directement dans le stockage est ignorée', async () => {
     const storage = new MemoryStorage();

@@ -28,6 +28,7 @@
     "@eco/control": "workspace:^",
     "@eco/core": "workspace:^",
     "@eco/evolution": "workspace:^",
+    "@eco/lab": "workspace:^",
     "@eco/forge": "workspace:^",
     "@eco/runtime": "workspace:^",
     "@eco/sync": "workspace:^",

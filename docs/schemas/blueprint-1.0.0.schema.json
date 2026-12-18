@@ -404,7 +404,8 @@
               "system.exec",
               "deploy",
               "ai.cloud.sensitive",
-              "net.download"
+              "net.download",
+              "lab.approve"
             ]
           },
           "reason": {
