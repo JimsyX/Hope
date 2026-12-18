@@ -10,3 +10,4 @@ export * from './control.ts';
 export * from './blueprint.ts';
 export * from './ai.ts';
 export * from './sync.ts';
+export * from './builder-module.ts';

@@ -81,7 +81,8 @@
               "ai.cloud.sensitive",
               "net.download",
               "lab.approve",
-              "github.push"
+              "github.push",
+              "module.enable"
             ]
           },
           "reason": {

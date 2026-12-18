@@ -155,7 +155,7 @@ export const forgeSourceClose = () => call<void>('forge_source_close');
  */
 export const GITHUB_TOKEN_REF = 'secret://forge/forge-lab/github';
 export const githubPush = (grant: string, request: PushRequest, actor: Actor = LOCAL_USER) => call<PushResult>('github_push', { actor, token: grant, request });
-export const githubStatus = (branch: string) => call<LabGitHubStatus>('github_status', { branch });
+export const githubStatus = (branch: string, installed?: string) => call<LabGitHubStatus>('github_status', { branch, installed: installed || null });
 export const githubTokenStatus = () => call<{ configured: boolean; canPush: boolean; problem?: string }>('github_token_status');
 
 /** Signale au backend que l'interface a démarré (sert au test de fumée du desktop). */

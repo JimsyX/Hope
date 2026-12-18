@@ -125,7 +125,7 @@ Règle : **ne pas synchroniser automatiquement les secrets ou données sensibles
 
 ## 12. Forge modifie Forge (noyau protégé)
 
-Détail : [DOGFOODING](DOGFOODING.md) · ADR-076 à ADR-089.
+Détail : [DOGFOODING](DOGFOODING.md) · ADR-076 à ADR-089, ADR-104 à ADR-110.
 
 - **Zones** : `forge.zones.json` (Core) sépare Forge Core, que Forge ne modifie jamais, de Forge Builder. Tout ce qui n'est pas explicitement Builder est Core, y compris ce qui n'existe pas encore.
 - **Dans Forge** : le contrôle « Zones » d'Evolution bloque toute proposition du projet « Forge » qui touche le Core, quel que soit l'auteur, sans dérogation.
@@ -135,6 +135,9 @@ Détail : [DOGFOODING](DOGFOODING.md) · ADR-076 à ADR-089.
 - **Forge Lab (12c)** : une amélioration de Forge passe six étapes sans qu'aucun code proposé ne s'exécute sur l'appareil. Seule l'autorisation « Approuver une amélioration de Forge » (`lab.approve`, toujours demandée, humaine seulement, TS et Rust) produit un `.patch` ; son empreinte SHA-256 couvre l'en-tête et les différences, et `verify-lab-patch.ts` refuse un patch modifié, un fichier hors Builder, un renommage, un changement de mode ou un binaire. Le patch part sur une branche `forge/lab/…`, jugée par la Garde du noyau ; l'humain seul fusionne.
 - **Limite** : dans la page web, tout le code partage le même contexte ; la recherche d'appels privilégiés est un filet, pas une garantie. Les garanties sont la Garde du noyau, la relecture humaine et Control en Rust.
 - **Forge écrit sur GitHub (12d)** : jeton à accès limité (ce dépôt, « Contents » et « Pull requests », **sans « Workflows »**), dans le trousseau du système, lu seulement par le backend Rust ; jamais renvoyé à l'interface, jamais dans une erreur ni dans le journal. Envoi seulement après la permission « Envoyer une amélioration sur GitHub » (toujours demandée, humaine seulement), donnée pour l'empreinte exacte de l'envoi et recalculée par le backend ; seulement des fichiers Builder (carte des zones embarquée) ; seulement créer (branche `forge/lab/…`, jamais écraser, jamais `main`). Aucune construction qui utilise un secret ne se lance sur `forge/**` (test du dépôt) ; la construction Forge Lab n'a ni secret ni droit d'écriture, et son APK est une application séparée, signée avec une clé temporaire. Les résultats des tests viennent du code proposé : ce sont des indices, les garanties restent la Garde, la relecture et la fusion humaine.
+- **Modules de Builder (12e)** : fiche vérifiée par le Core (`builder.<nom>`, aucune permission, dépendances seulement vers Builder, pas d'import extérieur ni d'accès au réseau, au stockage du navigateur, au backend, pas d'`eval`) ; désactivés au départ ; permission « Activer un module créé avec Forge » (`module.enable`, toujours demandée, humaine seulement, TS et Rust) pour la version et l'empreinte exactes ; registre et bus à part, contexte restreint (stockage propre, messages à son nom). Le contrat et le chargeur sont Core.
+- **Agent Développeur (12e)** : écrit seulement dans le brouillon, après le clic de l'humain ; jamais de fichier de dépendances ou de configuration (refusé par la boîte à outils, Core) ; pour Forge, jamais Forge Core (brouillon verrouillé) ; `deps.install` retiré de ses permissions possibles ; fichiers montrés soumis à la politique de confidentialité (IA locale d'abord).
+- **Suivi (12e)** : lecture seule ; le commit embarqué dans l'application n'est pas un secret.
 
 ## 13. Interface (phase 13)
 

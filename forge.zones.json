@@ -32,6 +32,7 @@
     "intelligence/agents/src/roles.ts",
     "intelligence/agents/src/toolbox.ts",
     "packages/forge-domain/src/index.ts",
+    "modules/contract.ts",
     "**/package.json",
     "**/tsconfig.json",
     "**/vite.config.ts",

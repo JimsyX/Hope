@@ -8,7 +8,13 @@ export const forge: Forge = createForge({ logLevel: 'warn', gate: localUserGate,
 
 let ready: Promise<void> | null = null;
 export function startForge(): Promise<void> {
-  return (ready ??= forge.start());
+  // Puis les modules créés avec Forge Builder que tu as activés (contenu inchangé seulement) :
+  // un module en échec ne bloque jamais le démarrage de Forge, et Forge ne les attend pas.
+  return (ready ??= forge.start().then(() => {
+    void import('./builder-host.ts')
+      .then(({ builderHost }) => builderHost.start())
+      .catch((e: unknown) => console.warn('Modules de Builder :', e));
+  }));
 }
 
 // Compteur incrémenté à chaque événement qui change l'état : les vues se redessinent alors.

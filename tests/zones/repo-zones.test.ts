@@ -70,6 +70,13 @@ describe('Carte des zones du dépôt', () => {
       'docs/DECISIONS.md',
       'brands/hope/apps/hope-home/src/main.tsx',
       'tests/integration/device.ts',
+      // 12e : le contrat et le chargeur des modules de Builder, le commit embarqué, les droits des agents.
+      'modules/contract.ts',
+      'apps/forge-web/src/builder-modules.ts',
+      'apps/forge-web/src/builder-host.ts',
+      'apps/forge-web/src/build-info.ts',
+      'packages/contracts/src/builder-module.ts',
+      'intelligence/agents/src/roles.ts',
     ]) {
       expect(zone(p), p).toBe('core');
     }
@@ -86,6 +93,11 @@ describe('Carte des zones du dépôt', () => {
       'intelligence/agents/src/architect.ts',
       'packages/forge-domain/src/questionnaire.ts',
       'modules/README.md',
+      'modules/exemple/index.ts',
+      'modules/exemple/module.json',
+      'intelligence/agents/src/developer.ts',
+      'apps/forge-web/src/components/DeveloperPanel.tsx',
+      'apps/forge-web/src/components/NewModule.tsx',
       'docs/ROADMAP.md',
     ]) {
       expect(zone(p), p).toBe('builder');

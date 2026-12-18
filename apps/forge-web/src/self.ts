@@ -3,6 +3,7 @@
 // (la page n'a pas accès à Internet) ; sur le web, la page lit seulement le dépôt de Forge.
 // Sur ordinateur, le backend envoie aussi les améliorations sur GitHub (Forge Lab, niveau 2).
 import { API_BASE, RAW_BASE, type SnapshotTransport } from '@eco/evolution';
+import { BUILD_COMMIT } from './build-info.ts';
 import { localUserGate } from './control.ts';
 import { appStorage, isDesktop, isMobileApp, loadDesktop } from './platform.ts';
 import { createSelfProject, SELF_REPO, type SelfProject } from './self-project.ts';
@@ -44,7 +45,7 @@ export function selfProject(): SelfProject {
       !isMobileApp && {
         github: {
           push: async (grant, request) => (await loadDesktop()).githubPush(grant, request),
-          status: async (branch) => (await loadDesktop()).githubStatus(branch),
+          status: async (branch) => (await loadDesktop()).githubStatus(branch, BUILD_COMMIT),
         },
       }),
   }));

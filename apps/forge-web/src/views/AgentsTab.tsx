@@ -4,8 +4,10 @@ import { GateRefusedError } from '@eco/core';
 import { BLUEPRINT_FILE, type Evolution, type StagedChange, type VerificationReport } from '@eco/evolution';
 import type { Project } from '@eco/forge';
 import { useEffect, useMemo, useState } from 'react';
+import type { CodeWorkspace } from '@eco/code-studio';
+import { DeveloperPanel } from '../components/DeveloperPanel.tsx';
 import { Badge, Card } from '../components/ui.tsx';
-import { evolutionFor } from '../evolution.ts';
+import { evolutionFor, workspaceFor } from '../evolution.ts';
 import { SENSITIVITY_TEXT, useIntelligence } from '../intelligence.ts';
 import { href } from '../router.ts';
 
@@ -26,6 +28,15 @@ export default function AgentsTab({ project }: { project: Project }) {
   const [goal, setGoal] = useState('');
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<string>();
+  const [ws, setWs] = useState<CodeWorkspace>();
+
+  useEffect(() => {
+    let alive = true;
+    void workspaceFor(project).then((w) => alive && setWs(w), () => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [project]);
 
   useEffect(() => {
     let alive = true;
@@ -83,7 +94,7 @@ export default function AgentsTab({ project }: { project: Project }) {
       <Card title="Agents" icon="🤖">
         <p className="muted">
           Des assistants spécialisés, chacun avec ses outils et ses limites. Ils lisent et proposent ; <strong>ils n’intègrent jamais</strong> :
-          chaque proposition attend ta décision dans l’onglet Blueprint. Les autres agents arriveront avec l’environnement d’exécution isolé.
+          les propositions de l’Architecte attendent ta décision dans l’onglet Blueprint, celles du Développeur vont dans le brouillon du Code Studio, après ton clic.
         </p>
         <div className="agent-grid">
           {Object.values(AGENTS).map((a) => (
@@ -176,6 +187,8 @@ export default function AgentsTab({ project }: { project: Project }) {
           </div>
         )}
       </Card>
+
+      {ws && <DeveloperPanel ws={ws} projectId={project.id} />}
     </>
   );
 }

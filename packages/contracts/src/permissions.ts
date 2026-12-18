@@ -15,6 +15,7 @@ export const PERMISSION_KINDS = [
   'net.download',
   'lab.approve',
   'github.push',
+  'module.enable',
 ] as const;
 export const PermissionKindSchema = z.enum(PERMISSION_KINDS);
 export type PermissionKind = z.infer<typeof PermissionKindSchema>;

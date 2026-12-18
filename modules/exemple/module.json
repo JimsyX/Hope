@@ -1,0 +1,44 @@
+{
+  "manifestVersion": 2,
+  "id": "builder.exemple",
+  "name": "Compteur d’exemple",
+  "version": "0.1.0",
+  "description": "Un petit module créé avec Forge Builder : il compte ses utilisations et garde le total dans son propre stockage.",
+  "kind": "module",
+  "apps": [
+    "forge"
+  ],
+  "dependencies": {},
+  "tags": [
+    "builder"
+  ],
+  "icon": "🧮",
+  "permissions": [],
+  "config": {
+    "schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "defaults": {}
+  },
+  "contract": {
+    "provides": [
+      "builder.exemple"
+    ],
+    "consumes": []
+  },
+  "docs": "modules/exemple/README.md",
+  "tests": [
+    "modules/exemple/exemple.test.ts"
+  ],
+  "compatibility": {
+    "core": "^0.1.0",
+    "platforms": [
+      "web",
+      "linux",
+      "windows",
+      "android"
+    ]
+  }
+}

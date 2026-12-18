@@ -400,9 +400,21 @@ async fn github_push(
 
 /// État d'une branche de Forge Lab sur GitHub (lecture seule).
 #[tauri::command]
-async fn github_status(state: State<'_, Shared>, branch: String) -> CmdResult<Value> {
+async fn github_status(
+    state: State<'_, Shared>,
+    branch: String,
+    installed: Option<String>,
+) -> CmdResult<Value> {
     let b = state.inner().clone();
-    blocking(move || github::status(b.vault.as_ref(), b.http.as_ref(), &branch)).await
+    blocking(move || {
+        github::status(
+            b.vault.as_ref(),
+            b.http.as_ref(),
+            &branch,
+            installed.as_deref(),
+        )
+    })
+    .await
 }
 
 /// Le jeton GitHub est-il enregistré, et permet-il d'écrire dans le dépôt de Forge ? (jamais sa valeur)
