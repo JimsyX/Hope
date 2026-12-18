@@ -62,7 +62,7 @@ export default function Assistant() {
           </label>
         )}
         <form className="ask" onSubmit={(e) => { e.preventDefault(); void ask(); }}>
-          <input value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Posez une question à Forge…" aria-label="Question" maxLength={500} />
+          <input value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Pose une question à Forge…" aria-label="Question" maxLength={500} />
           <button className="btn btn-primary" disabled={busy || !question.trim()}>Demander</button>
         </form>
         <div className="chips">
@@ -92,7 +92,7 @@ export default function Assistant() {
             </>
           ) : (
             <p>Forge n’a pas de réponse sûre à cette question.{' '}
-              {x.route?.refusal ?? (!ai.provider() ? 'Aucun fournisseur d’IA n’est branché.' : !settings.allowAI ? 'Vous pouvez autoriser l’IA en dernier recours ci-dessous.' : '')}
+              {x.route?.refusal ?? (!ai.provider() ? 'Aucun fournisseur d’IA n’est branché.' : !settings.allowAI ? 'Tu peux autoriser l’IA en dernier recours ci-dessous.' : '')}
             </p>
           )}
         </Card>
@@ -105,7 +105,7 @@ export default function Assistant() {
         </label>
         <p className="muted">
           L’IA passe par l’Intelligence Hub : il choisit un modèle local d’abord, n’envoie jamais un secret, et ne laisse
-          sortir des données confidentielles qu’avec votre accord. Aucune clé d’API n’est placée dans l’interface.
+          sortir des données confidentielles qu’avec ton accord. Aucune clé d’API n’est placée dans l’interface.
         </p>
       </Card>
       {intel ? <HubPanel intel={intel} projectId={project?.id} /> : <p className="empty">Chargement de l’Intelligence Hub…</p>}

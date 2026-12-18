@@ -52,7 +52,7 @@ function ControlWeb() {
         <div>
           <h1>Contrôle</h1>
           <p className="lead">
-            Aucune action sensible (installer, supprimer, restaurer, publier…) ne se fait sans votre accord.
+            Aucune action sensible (installer, supprimer, restaurer, publier…) ne se fait sans ton accord.
             Chaque décision est enregistrée dans un journal infalsifiable.
           </p>
         </div>
@@ -72,7 +72,7 @@ function ControlWeb() {
         )}
       </Card>
 
-      <Card title="Règles pour vos propres actions" icon="📜">
+      <Card title="Règles pour tes propres actions" icon="📜">
         <table className="updates">
           <thead><tr><th>Action</th><th>Décision</th></tr></thead>
           <tbody>
@@ -115,7 +115,7 @@ function ControlWeb() {
                 <tr key={e.seq}>
                   <td className="muted">{new Date(e.at).toLocaleString('fr-FR')}</td>
                   <td>{AUDIT_LABELS[e.type] ?? e.type}{e.kind ? <span className="muted"> · {KIND_LABELS[e.kind]?.label ?? e.kind}</span> : null}</td>
-                  <td>{e.actor === 'humain:local' ? 'Vous' : e.actor}</td>
+                  <td>{e.actor === 'humain:local' ? 'Toi' : e.actor}</td>
                   <td>{e.note ?? e.target}</td>
                 </tr>
               ))}

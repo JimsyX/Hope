@@ -93,7 +93,7 @@ export interface JournalEntry {
 
 export interface ExportPreview {
   included: { id: string; label: string; sensitivity: Sensitivity }[];
-  /** Confidentiels : seulement avec votre accord. */
+  /** Confidentiels : seulement avec ton accord. */
   confidential: { id: string; label: string }[];
   excluded: { id: string; label: string; reason: string }[];
 }
@@ -172,7 +172,7 @@ export class SyncEngine {
 
   async rename(name: string): Promise<Device> {
     const clean = name.trim().slice(0, 60);
-    if (!clean) throw new SyncRefusedError('Donnez un nom à cet appareil.');
+    if (!clean) throw new SyncRefusedError('Donne un nom à cet appareil.');
     const s = await this.state.load();
     await this.state.set({ ...s, device: { ...s.device, name: clean } });
     return { ...s.device, name: clean };
@@ -224,7 +224,7 @@ export class SyncEngine {
     const out: ExportPreview = { included: [], confidential: [], excluded: [] };
     for (const item of [...local.values()].sort((a, b) => a.id.localeCompare(b.id))) {
       if (item.sensitivity === 'secret') out.excluded.push({ id: item.id, label: item.label, reason: 'marqué « secret » : ne quitte jamais cet appareil' });
-      else if (containsSecret(canonicalJson(item.content))) out.excluded.push({ id: item.id, label: item.label, reason: 'contient une valeur qui ressemble à un secret (clé, mot de passe, jeton) : rangez-la dans le coffre-fort' });
+      else if (containsSecret(canonicalJson(item.content))) out.excluded.push({ id: item.id, label: item.label, reason: 'contient une valeur qui ressemble à un secret (clé, mot de passe, jeton) : range-la dans le coffre-fort' });
       else if (item.sensitivity === 'confidential') out.confidential.push({ id: item.id, label: item.label });
       else out.included.push({ id: item.id, label: item.label, sensitivity: item.sensitivity });
     }
@@ -254,7 +254,7 @@ export class SyncEngine {
           details: { éléments: preview.confidential.map((c) => c.label), chiffré: options.password ? 'oui' : 'non' },
         });
         chosen.push(...preview.confidential.map((c) => ({ ...c, sensitivity: 'confidential' as const })));
-      } else excluded.push(...preview.confidential.map((c) => ({ ...c, reason: 'confidentiel : non inclus sans votre accord' })));
+      } else excluded.push(...preview.confidential.map((c) => ({ ...c, reason: 'confidentiel : non inclus sans ton accord' })));
     }
     const pkg: SyncPackage = {
       format: SYNC_FORMAT,
@@ -298,7 +298,7 @@ export class SyncEngine {
     }
     const pkg = parsed.data;
     if (pkg.brand !== this.options.brand) throw new SyncRefusedError(`Ce paquet appartient à « ${pkg.brand} » : les données des marques restent séparées.`);
-    if (pkg.device.id === (await this.device()).id) throw new SyncRefusedError('Ce paquet a été créé sur cet appareil : ouvrez-le sur l’autre appareil.');
+    if (pkg.device.id === (await this.device()).id) throw new SyncRefusedError('Ce paquet a été créé sur cet appareil : ouvre-le sur l’autre appareil.');
     if (new Set(pkg.items.map((i) => i.id)).size !== pkg.items.length) throw new SyncRefusedError('Paquet refusé : un élément y figure deux fois.');
     return pkg;
   }
@@ -383,10 +383,10 @@ export class SyncEngine {
   async apply(plan: SyncPlan, choices: Record<string, Choice> = {}): Promise<SyncReport> {
     const conflicts = plan.entries.filter((e) => e.action === 'conflict');
     const missing = conflicts.filter((c) => choices[c.id] !== 'local' && choices[c.id] !== 'remote');
-    if (missing.length) throw new SyncRefusedError(`Choisissez une version pour : ${missing.map((m) => m.label).join(', ')}.`);
+    if (missing.length) throw new SyncRefusedError(`Choisis une version pour : ${missing.map((m) => m.label).join(', ')}.`);
     const { state, local } = await this.scan();
     for (const [id, hash] of plan.internal.localHashes) {
-      if ((local.get(id)?.hash ?? null) !== hash) throw new SyncRefusedError(`« ${local.get(id)?.label ?? id} » a changé sur cet appareil depuis la préparation : relisez le paquet.`);
+      if ((local.get(id)?.hash ?? null) !== hash) throw new SyncRefusedError(`« ${local.get(id)?.label ?? id} » a changé sur cet appareil depuis la préparation : relis le paquet.`);
     }
     const me = state.device.id;
     const writes: { entry: PlanEntry; content: unknown; clock: VersionClock }[] = [];

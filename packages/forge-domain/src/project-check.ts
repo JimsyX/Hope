@@ -21,7 +21,7 @@ export function validateProject(value: unknown, expectedId?: string): string | n
   if (!isRecord(value.content)) return 'contenu du projet illisible';
   const bp = value.blueprint;
   if (!isRecord(bp)) return 'plan du projet illisible';
-  if (!PROJECT_TYPES.some((t) => t.id === bp.projectType)) return `type de projet inconnu ici : « ${String(bp.projectType).slice(0, 40)} » (mettez Forge à jour)`;
+  if (!PROJECT_TYPES.some((t) => t.id === bp.projectType)) return `type de projet inconnu ici : « ${String(bp.projectType).slice(0, 40)} » (mets Forge à jour)`;
   if (!isText(bp.questionnaireVersion, 50) || !isRecord(bp.answers) || !isRecord(bp.scores) || !isDate(bp.createdAt)) return 'plan du projet illisible';
   if (!Array.isArray(bp.tags) || !bp.tags.every((t) => isText(t, 100))) return 'plan du projet illisible';
   if (!['tools', 'technologies', 'modules', 'publishTargets'].every((k) => recommended(bp[k]))) return 'recommandations du projet illisibles';

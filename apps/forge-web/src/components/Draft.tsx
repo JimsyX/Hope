@@ -84,7 +84,7 @@ export function ProposeCard({ ws, project, after, defaultTitle, warning, onPropo
         <div className="notice" role="status">
           <p><Badge tone={proposed.report.ok ? 'ok' : 'danger'}>{proposed.report.ok ? 'Vérifiée' : 'À corriger'}</Badge> Proposition préparée : <strong>{proposed.change.title}</strong> ({proposed.report.diff.files.length} fichier(s))</p>
           {project ? (
-            <p className="muted">La version stable n’a pas changé. <a href={href({ name: 'projet', id: project.id, tab: 'blueprint' })}>Ouvrez l’onglet Blueprint</a> pour l’intégrer ou l’abandonner.</p>
+            <p className="muted">La version stable n’a pas changé. <a href={href({ name: 'projet', id: project.id, tab: 'blueprint' })}>Ouvre l’onglet Blueprint</a> pour l’intégrer ou l’abandonner.</p>
           ) : (
             after
           )}

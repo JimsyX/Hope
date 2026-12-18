@@ -64,7 +64,7 @@ export function withVersionBump(stable: FileTree, next: FileTree, author: string
 /**
  * Espace de travail du Code Studio : un brouillon au-dessus de la version stable.
  * Modifier ne touche jamais la version stable ; « Proposer » prépare une modification
- * dans Evolution, que vous intégrez (ou non) après vérification et approbation.
+ * dans Evolution, que tu intègres (ou non) après vérification et approbation.
  */
 export class CodeWorkspace {
   private stable!: { commit: string; tree: FileTree };
@@ -116,7 +116,7 @@ export class CodeWorkspace {
     return this.stable.commit;
   }
 
-  /** Fichiers dont la version stable a changé pendant que vous les modifiiez. */
+  /** Fichiers dont la version stable a changé pendant que tu les modifiais. */
   conflicts(): string[] {
     return Object.keys(this.draft.changes)
       .filter((p) => (this.stable.tree[p] ?? null) !== this.draft.original[p])
@@ -189,7 +189,7 @@ export class CodeWorkspace {
     await this.save();
   }
 
-  /** Conflit : garder votre version, en connaissance de cause (elle remplacera la nouvelle version stable). */
+  /** Conflit : garder ta version, en connaissance de cause (elle remplacera la nouvelle version stable). */
   async keepMine(path: string): Promise<void> {
     if (!(path in this.draft.changes)) return;
     this.draft.original[path] = this.stable.tree[path] ?? null;
@@ -232,10 +232,10 @@ export class CodeWorkspace {
 
   /** Prépare une proposition dans Evolution, puis vide le brouillon. La version stable ne change pas. */
   async propose(title: string, author: string): Promise<{ change: StagedChange; report: VerificationReport }> {
-    if (!title.trim()) throw new Error('Donnez un titre à la proposition.');
+    if (!title.trim()) throw new Error('Donne un titre à la proposition.');
     await this.refresh();
     const conflicts = this.conflicts();
-    if (conflicts.length) throw new Error(`La version stable a changé pour : ${conflicts.join(', ')}. Choisissez quelle version garder avant de proposer.`);
+    if (conflicts.length) throw new Error(`La version stable a changé pour : ${conflicts.join(', ')}. Choisis quelle version garder avant de proposer.`);
     if (!this.dirty) throw new Error('Aucun changement à proposer.');
     const next = this.proposal(author);
     const changes: Record<string, string | null> = {};

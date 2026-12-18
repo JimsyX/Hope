@@ -60,7 +60,7 @@ export default function NewProject() {
           <p className="lead">{core.questionnaire.description}</p>
         </div>
       </header>
-      <div className="progress" aria-label={`${progress.answered} questions sur ${progress.total}`}>
+      <div className="progress" role="progressbar" aria-label="Questions répondues" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.answered} aria-valuetext={`${progress.answered} sur ${progress.total}`}>
         <div style={{ width: `${Math.round(progress.ratio * 100)}%` }} />
       </div>
 

@@ -16,12 +16,12 @@ export const FORGE_QUESTIONNAIRE: QuestionnaireDefinition = {
   id: 'forge.start',
   version: '1.0.0',
   title: 'Nouveau projet',
-  description: 'Quelques questions pour que Forge choisisse les bons outils à votre place.',
+  description: 'Quelques questions pour que Forge choisisse les bons outils à ta place.',
   questions: [
     {
       id: 'type',
       section: 'Projet',
-      text: 'Que voulez-vous créer ?',
+      text: 'Que veux-tu créer ?',
       kind: 'single',
       options: PROJECT_TYPES.map((t) => ({
         value: t.id,
@@ -35,7 +35,7 @@ export const FORGE_QUESTIONNAIRE: QuestionnaireDefinition = {
     {
       id: 'pitch',
       section: 'Projet',
-      text: 'Décrivez votre idée en une phrase',
+      text: 'Décris ton idée en une phrase',
       help: 'Facultatif. Forge s’en sert pour rédiger la vision et la documentation.',
       kind: 'text',
       required: false,
@@ -56,7 +56,7 @@ export const FORGE_QUESTIONNAIRE: QuestionnaireDefinition = {
     {
       id: 'experience',
       section: 'Projet',
-      text: 'Quelle est votre expérience dans ce domaine ?',
+      text: 'Quelle est ton expérience dans ce domaine ?',
       kind: 'single',
       options: [
         { value: 'beginner', label: 'Débutant', icon: '🐣', tags: ['level:beginner'] },
@@ -69,7 +69,7 @@ export const FORGE_QUESTIONNAIRE: QuestionnaireDefinition = {
     {
       id: 'music_inputs',
       section: 'Musique',
-      text: 'Comment allez-vous produire le son ?',
+      text: 'Comment vas-tu produire le son ?',
       kind: 'multi',
       when: isType('music'),
       options: [
@@ -83,7 +83,7 @@ export const FORGE_QUESTIONNAIRE: QuestionnaireDefinition = {
     {
       id: 'music_output',
       section: 'Musique',
-      text: 'Que voulez-vous obtenir à la fin ?',
+      text: 'Que veux-tu obtenir à la fin ?',
       kind: 'multi',
       when: isType('music'),
       options: [
@@ -97,7 +97,7 @@ export const FORGE_QUESTIONNAIRE: QuestionnaireDefinition = {
     {
       id: 'video_needs',
       section: 'Vidéo',
-      text: 'De quoi aurez-vous besoin ?',
+      text: 'De quoi auras-tu besoin ?',
       kind: 'multi',
       when: isType('video'),
       options: [
@@ -114,7 +114,7 @@ export const FORGE_QUESTIONNAIRE: QuestionnaireDefinition = {
     {
       id: 'model_usage',
       section: '3D',
-      text: 'À quoi serviront vos modèles 3D ?',
+      text: 'À quoi serviront tes modèles 3D ?',
       kind: 'multi',
       when: isType('model3d'),
       options: [
@@ -130,7 +130,7 @@ export const FORGE_QUESTIONNAIRE: QuestionnaireDefinition = {
     {
       id: 'game_dimension',
       section: 'Jeu',
-      text: 'Votre jeu sera en…',
+      text: 'Ton jeu sera en…',
       kind: 'single',
       when: isType('game'),
       options: [
@@ -167,7 +167,7 @@ export const FORGE_QUESTIONNAIRE: QuestionnaireDefinition = {
     {
       id: 'engine_target',
       section: 'Moteur',
-      text: 'Quel type de rendu visez-vous ?',
+      text: 'Quel type de rendu vises-tu ?',
       kind: 'single',
       when: isType('engine'),
       options: [
@@ -210,7 +210,7 @@ export const FORGE_QUESTIONNAIRE: QuestionnaireDefinition = {
     {
       id: 'app_features',
       section: 'Fonctions',
-      text: 'De quelles fonctions avez-vous besoin ?',
+      text: 'De quelles fonctions as-tu besoin ?',
       kind: 'multi',
       required: false,
       when: isType(...APPS, 'website'),
@@ -299,7 +299,7 @@ export const FORGE_QUESTIONNAIRE: QuestionnaireDefinition = {
     {
       id: 'publish',
       section: 'Diffusion',
-      text: 'Voulez-vous publier le projet ?',
+      text: 'Veux-tu publier le projet ?',
       kind: 'boolean',
       when: { not: { q: 'audience', eq: 'me' } },
       tagsIfTrue: ['publish'],
@@ -309,7 +309,7 @@ export const FORGE_QUESTIONNAIRE: QuestionnaireDefinition = {
     {
       id: 'team',
       section: 'Organisation',
-      text: 'Travaillez-vous seul ou en équipe ?',
+      text: 'Travailles-tu seul ou en équipe ?',
       kind: 'single',
       options: [
         { value: 'solo', label: 'Seul', icon: '🧑' },
@@ -331,7 +331,7 @@ export const FORGE_QUESTIONNAIRE: QuestionnaireDefinition = {
     {
       id: 'timeline',
       section: 'Organisation',
-      text: 'En combien de temps aimeriez-vous un premier résultat ?',
+      text: 'En combien de temps aimerais-tu un premier résultat ?',
       kind: 'single',
       options: [
         { value: 'weekend', label: 'Un week-end', scores: { time: 1 } },

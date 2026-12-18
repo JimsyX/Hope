@@ -92,7 +92,7 @@ export function noSecretsCheck(): Check {
     run({ proposed, diff }) {
       return diff.files
         .filter((f) => f.status !== 'removed' && containsSecret(proposed[f.path] ?? ''))
-        .map((f): CheckIssue => ({ level: 'error', message: `${f.path} contient une valeur qui ressemble à un secret : rangez-la dans le coffre-fort et utilisez une référence secret://` }));
+        .map((f): CheckIssue => ({ level: 'error', message: `${f.path} contient une valeur qui ressemble à un secret : range-la dans le coffre-fort et utilise une référence secret://` }));
     },
   };
 }

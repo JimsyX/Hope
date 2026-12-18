@@ -161,7 +161,7 @@ test('Evolution : préparer → vérifier → intégrer → revenir en arrière'
   await expect(proposal.getByText('Vérifiée')).toBeVisible();
   await expect(proposal.getByLabel('Différences dans forge.blueprint.json')).toContainText('+   "name": "Luciole HD"');
 
-  // 3. Intégrer : modification ordinaire par vous → autorisée d'office et journalisée.
+  // 3. Intégrer : modification ordinaire par toi → autorisée d'office et journalisée.
   await proposal.getByRole('button', { name: 'Intégrer' }).click();
   await expect(content).toContainText('"version": "0.2.0"');
   await expect(proposal).toBeHidden();
@@ -303,12 +303,12 @@ test('création rapide : idée non reconnue, puis « Toutes les questions » rep
   await page.getByLabel('Ton idée').fill('un truc sympa');
   await page.getByRole('button', { name: /^Forger/ }).click();
   // Le type n'a pas été compris : c'est la première question.
-  await expect(page.getByRole('heading', { name: 'Que voulez-vous créer ?' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Que veux-tu créer ?' })).toBeVisible();
   await page.locator('.question').getByRole('button', { name: /Podcast/ }).click();
   await page.getByRole('button', { name: 'Toutes les questions' }).click();
   await expect(page.getByRole('heading', { name: 'Toutes les questions' })).toBeVisible();
   // Le questionnaire complet ne repose pas la question du type.
-  await expect(page.getByRole('heading', { name: 'Que voulez-vous créer ?' })).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Que veux-tu créer ?' })).toBeHidden();
   await expect(page.getByRole('link', { name: 'Créer', exact: true }).first()).toHaveAttribute('aria-current', 'page');
   expect(errors).toEqual([]);
 });
@@ -393,14 +393,43 @@ test('affichage mobile : onglets en bas et feuille « Plus »', async ({ page })
   await tabs.getByRole('link', { name: 'Projets' }).click();
   await expect(page.getByRole('heading', { name: 'Projets' })).toBeVisible();
   await expect(tabs.getByRole('link', { name: 'Projets' })).toHaveAttribute('aria-current', 'page');
-  await tabs.getByRole('button', { name: 'Plus' }).click();
+  const plus = tabs.getByRole('button', { name: 'Plus' });
+  await plus.click();
   const sheet = page.getByRole('navigation', { name: 'Plus' });
+  // Échap referme la feuille et rend le focus au bouton « Plus ».
+  await expect(sheet.getByRole('button', { name: 'Fermer' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+  await expect(plus).toBeFocused();
+  await expect(plus).toHaveAttribute('aria-expanded', 'false');
+  await plus.click();
   await sheet.getByRole('link', { name: /Coulisses/ }).click();
   await expect(page.getByRole('heading', { name: 'Coulisses' })).toBeVisible();
   await expect(sheet).toBeHidden();
   // Aucun élément ne dépasse en largeur (pas de défilement horizontal).
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   expect(errors).toEqual([]);
+});
+
+test('démarrage rapide, même sur un téléphone lent', async ({ browser }) => {
+  // Budget (ADR-101) : JavaScript chargé au démarrage et accueil visible sur un processeur 4 fois plus lent.
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await ctx.newPage();
+  const errors = watchErrors(page);
+  const cdp = await ctx.newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  const t0 = Date.now();
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: /Que veux-tu forger/ })).toBeVisible();
+  const shown = Date.now() - t0;
+  const scripts = await page.evaluate(() => (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).filter((r) => r.name.endsWith('.js')).map((r) => ({ name: r.name.split('/').pop()!, size: r.decodedBodySize })));
+  const total = scripts.reduce((a, r) => a + r.size, 0);
+  // Les éditeurs lourds ne se chargent qu'à leur ouverture.
+  expect(scripts.filter((r) => /monaco|codemirror|worker|CodeStudio|VisualStudio/i.test(r.name))).toEqual([]);
+  expect(total, `JavaScript au démarrage : ${Math.round(total / 1024)} Ko`).toBeLessThan(650 * 1024);
+  expect(shown, `accueil visible en ${shown} ms`).toBeLessThan(4000);
+  expect(errors).toEqual([]);
+  await ctx.close();
 });
 
 test('palette d’actions (Ctrl K) et polices intégrées', async ({ page }) => {
@@ -480,7 +509,7 @@ async function fakeOllama(page: Page, answer: (body: { format?: string; messages
   return seen;
 }
 
-test('Agents : l’Analyste lit, l’Architecte propose, vous décidez', async ({ page }) => {
+test('Agents : l’Analyste lit, l’Architecte propose, tu décides', async ({ page }) => {
   const errors = watchErrors(page);
   // Aucun moteur d'IA sur la machine.
   await page.route(LOCAL_AI, (route) => route.abort('connectionrefused'));
@@ -496,9 +525,9 @@ test('Agents : l’Analyste lit, l’Architecte propose, vous décidez', async (
 
   await page.getByRole('button', { name: 'Préparer' }).first().click();
   await expect(page.locator('.notice[role=status]')).toContainText('Proposition préparée');
-  await page.getByRole('link', { name: 'ouvrez l’onglet Blueprint' }).click();
+  await page.getByRole('link', { name: 'ouvre l’onglet Blueprint' }).click();
   await expect(page.getByText('Proposée par un agent')).toBeVisible();
-  // Rien n'est intégré tant que vous ne l'avez pas décidé.
+  // Rien n'est intégré tant que tu ne l'as pas décidé.
   await expect(page.getByText(/version stable/).first()).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -522,7 +551,7 @@ test('Intelligence Hub : un modèle local répond, et l’Architecte propose à 
   // Le journal ne garde jamais le contenu.
   await expect(page.getByRole('table', { name: 'Journal de l’IA' })).not.toContainText('poème');
 
-  // Mode « local uniquement » : quitter ce mode demanderait votre accord.
+  // Mode « local uniquement » : quitter ce mode demanderait ton accord.
   await page.getByLabel('Mode de l’IA').selectOption('local-only');
   await page.getByLabel('Mode de l’IA').selectOption('auto');
   await decide(page, 'Refuser', /IA distante/);
@@ -534,7 +563,7 @@ test('Intelligence Hub : un modèle local répond, et l’Architecte propose à 
   await click(page, 'Demander à l’Architecte');
   await expect(page.locator('.notice[role=status]')).toContainText('Lucioles cachées');
   expect(seen.at(-1)!.messages.map((m) => m.content).join('\n')).toContain('Donner envie d’explorer');
-  await page.getByRole('link', { name: 'ouvrez l’onglet Blueprint' }).click();
+  await page.getByRole('link', { name: 'ouvre l’onglet Blueprint' }).click();
   await expect(page.getByText('Proposition : Architecte : Lucioles cachées')).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -604,7 +633,7 @@ test('Code Studio : ouvrir, modifier, comparer, vérifier, proposer, intégrer',
   await page.getByRole('button', { name: 'Proposer' }).click();
   await expect(page.locator('.notice[role=status]')).toContainText('Proposition préparée : Vitesse du jeu');
   await expect(page.getByRole('link', { name: 'Modifications (0)' })).toBeVisible();
-  await page.getByRole('link', { name: 'Ouvrez l’onglet Blueprint' }).click();
+  await page.getByRole('link', { name: 'Ouvre l’onglet Blueprint' }).click();
   const card = page.locator('.card', { hasText: 'Proposition : Vitesse du jeu' });
   await expect(card).toContainText('src/jeu.ts');
   await card.getByRole('button', { name: 'Intégrer' }).click();
@@ -711,7 +740,7 @@ test('Runtime : tests exécutés hors de la page, avec approbation ; réseau abs
   await decide(page, 'Approuver', /src\/evasion\.ts/);
   await expect(panel.getByRole('button', { name: 'Arrêter' })).toBeVisible();
   await panel.getByRole('button', { name: 'Arrêter' }).click();
-  await expect(panel).toContainText('Arrêt forcé à votre demande');
+  await expect(panel).toContainText('Arrêt forcé à ta demande');
 
   // Le journal garde trace des exécutions (sans le code ni la sortie).
   await panel.getByText(/Historique des exécutions/).click();
@@ -795,7 +824,7 @@ test('Synchronisation entre deux appareils : paquet chiffré, conflit tranché p
   const fromB = await exportPackage(b);
   await openPackage(a, fromB);
   const planA = a.getByLabel('Plan de synchronisation');
-  await expect(planA).toContainText('Conflits : choisissez');
+  await expect(planA).toContainText('Conflits : choisis');
   await expect(planA).toContainText('Brouillon du Code Studio de « Luciole »');
   await expect(a.getByRole('button', { name: 'Appliquer la synchronisation' })).toBeDisabled();
   await planA.getByLabel('Prendre celle de « Portable »').check();
@@ -952,7 +981,7 @@ test('Visual Studio : graphe ↔ Blueprint ↔ code, vérifié par le validateur
   await page.getByLabel('Titre de la proposition').fill('Architecture du jeu');
   await page.getByRole('button', { name: 'Proposer' }).click();
   await expect(page.locator('.notice[role=status]')).toContainText('Proposition préparée : Architecture du jeu');
-  await page.getByRole('link', { name: 'Ouvrez l’onglet Blueprint' }).click();
+  await page.getByRole('link', { name: 'Ouvre l’onglet Blueprint' }).click();
   const card = page.locator('.card', { hasText: 'Proposition : Architecture du jeu' });
   await expect(card).toContainText('src/moteur-physique/index.ts');
   await card.getByRole('button', { name: 'Intégrer' }).click();
@@ -1047,14 +1076,14 @@ test('Améliorer Forge : le code de Forge s’ouvre dans Forge, Builder modifiab
   await page.getByRole('button', { name: 'Proposer' }).click();
   await expect(page.getByText(/Elle apparaît dans Forge Lab/)).toBeVisible();
 
-  // Forge Lab : les six étapes, puis votre décision.
+  // Forge Lab : les six étapes, puis ta décision.
   const proposal = page.getByRole('region', { name: 'Proposition : Titre de la page Projets' });
   await proposal.getByRole('button', { name: 'Éprouver dans Forge Lab' }).click();
   const report = proposal.getByLabel('Rapport de Forge Lab');
   await expect(report).toContainText('1. Copie de travail');
   await expect(report).toContainText('3. Contrôles');
-  await expect(report).toContainText('Prête pour votre autorisation');
-  await expect(report).toContainText('6. Votre autorisation');
+  await expect(report).toContainText('Prête pour ton autorisation');
+  await expect(report).toContainText('6. Ton autorisation');
 
   // Refusé : aucun fichier.
   await proposal.getByRole('button', { name: 'Autoriser et exporter le .patch' }).click();

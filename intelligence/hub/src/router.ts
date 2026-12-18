@@ -29,7 +29,7 @@ export interface RoutingDecision {
 }
 
 const NEEDED_QUALITY = { simple: 1, moyenne: 2, complexe: 4 } as const;
-const CONFIDENTIAL_STAYS_LOCAL = 'données confidentielles : elles restent sur votre machine';
+const CONFIDENTIAL_STAYS_LOCAL = 'données confidentielles : elles restent sur ta machine';
 
 /**
  * Routage en deux temps (docs/AI_ARCHITECTURE.md §5) :
@@ -46,7 +46,7 @@ export function route(input: RoutingInput): RoutingDecision {
       model: null,
       candidates: [],
       rejected: input.models.map((m) => ({ model: m.id, because: 'un secret ne part vers aucun moteur' })),
-      reason: 'La demande contient un secret (clé, mot de passe…) : elle n’est envoyée à aucune IA. Retirez-le puis réessayez.',
+      reason: 'La demande contient un secret (clé, mot de passe…) : elle n’est envoyée à aucune IA. Retire-le puis réessaie.',
       blocked: 'secret',
     };
   }
@@ -76,7 +76,7 @@ export function route(input: RoutingInput): RoutingDecision {
       blocked: 'no-model',
       reason: input.models.length
         ? `Aucun moteur ne convient : ${summarize(rejected)}.`
-        : 'Aucun moteur d’IA n’est disponible. Installez Ollama (ou lancez llama.cpp) pour une IA locale.',
+        : 'Aucun moteur d’IA n’est disponible. Installe Ollama (ou lance llama.cpp) pour une IA locale.',
     };
     // Données confidentielles et un moteur distant possible : seule une approbation explicite peut débloquer.
     if (blockedByConfidentiality && policy.mode !== 'local-only' && !input.cloudApproved) {
@@ -88,11 +88,11 @@ export function route(input: RoutingInput): RoutingDecision {
     return decision;
   }
 
-  const where = model.location === 'local' ? 'sur votre machine' : 'IA distante';
+  const where = model.location === 'local' ? 'sur ta machine' : 'IA distante';
   const why: string[] = [`données ${SENSITIVITY_LABELS[sensitivity]}`, `mode ${MODE_LABELS[policy.mode]}`];
   if (policy.preferredModels?.[profile.agent as keyof NonNullable<AIPolicy['preferredModels']>] === model.id) why.push('modèle préféré pour ce rôle');
   else if (model.location === 'local' && policy.mode === 'auto') why.push('IA locale privilégiée');
-  if (model.location === 'cloud' && sensitivity === 'confidential') why.push('envoi approuvé par vous');
+  if (model.location === 'cloud' && sensitivity === 'confidential') why.push('envoi approuvé par toi');
   return { model, candidates, rejected, reason: `${model.name} (${where}) : ${why.join(', ')}.` };
 }
 
@@ -107,12 +107,12 @@ function hardFilter(m: ModelInfo, input: RoutingInput): string | null {
     // Seule une autorisation explicite ouvre le distant à des données confidentielles ; jamais à un secret.
     if (!(profile.sensitivity === 'confidential' && input.cloudApproved)) return CONFIDENTIAL_STAYS_LOCAL;
   }
-  if (m.stability === 'preview' && !policy.allowPreview) return 'modèle en préversion (désactivé dans vos réglages)';
+  if (m.stability === 'preview' && !policy.allowPreview) return 'modèle en préversion (désactivé dans tes réglages)';
   const missing = profile.needs.filter((c) => !m.capabilities.includes(c));
   if (missing.length) return `capacité manquante : ${missing.join(', ')}`;
   if (m.contextTokens < profile.contextTokens) return 'contexte trop petit pour cette demande';
   if (m.location === 'local' && input.memoryGb !== undefined && (m.requirements?.memoryGb ?? 0) > input.memoryGb) return 'mémoire insuffisante';
-  if (policy.maxCostPerTaskUsd !== undefined && estimateCostUsd(m, profile) > policy.maxCostPerTaskUsd) return 'coût au-delà de votre plafond';
+  if (policy.maxCostPerTaskUsd !== undefined && estimateCostUsd(m, profile) > policy.maxCostPerTaskUsd) return 'coût au-delà de ton plafond';
   return null;
 }
 

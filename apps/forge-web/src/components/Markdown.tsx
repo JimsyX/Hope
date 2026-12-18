@@ -15,7 +15,7 @@ export function Markdown({ source }: { source: string }) {
       const body: string[] = [];
       for (i++; i < lines.length && !lines[i]!.startsWith('```'); i++) body.push(lines[i]!);
       i++;
-      out.push(<pre key={key++}><code>{body.join('\n')}</code></pre>);
+      out.push(<pre key={key++} tabIndex={0}><code>{body.join('\n')}</code></pre>);
       continue;
     }
     const h = /^(#{1,3}) (.*)$/.exec(line);
@@ -49,7 +49,7 @@ export function Markdown({ source }: { source: string }) {
         <List key={key++}>
           {items.map((it, j) => {
             const box = /^\[( |x)\] (.*)$/.exec(it);
-            return <li key={j} className={box ? 'check' : undefined}>{box ? <><input type="checkbox" defaultChecked={box[1] === 'x'} /> {inline(box[2]!)}</> : inline(it)}</li>;
+            return <li key={j} className={box ? 'check' : undefined}>{box ? <label><input type="checkbox" defaultChecked={box[1] === 'x'} /> <span>{inline(box[2]!)}</span></label> : inline(it)}</li>;
           })}
         </List>,
       );

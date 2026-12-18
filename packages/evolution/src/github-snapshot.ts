@@ -67,7 +67,7 @@ export async function gitBlobSha(bytes: Uint8Array): Promise<string> {
 
 async function getJson(t: SnapshotTransport, url: string, what: string): Promise<unknown> {
   const r = await t.get(url);
-  if (r.status === 403 || r.status === 429) throw new Error(`GitHub limite les requêtes pour le moment (${what}) : réessayez dans une heure.`);
+  if (r.status === 403 || r.status === 429) throw new Error(`GitHub limite les requêtes pour le moment (${what}) : réessaie dans une heure.`);
   if (r.status !== 200) throw new Error(`GitHub a répondu ${r.status} (${what}).`);
   try {
     return JSON.parse(r.text) as unknown;

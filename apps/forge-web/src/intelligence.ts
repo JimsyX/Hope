@@ -128,6 +128,6 @@ export const MODE_LABELS = {
 export const SENSITIVITY_TEXT = {
   public: 'Publiques',
   internal: 'Internes',
-  confidential: 'Confidentielles (restent sur votre machine sauf accord)',
+  confidential: 'Confidentielles (restent sur ta machine sauf accord)',
   secret: 'Secrètes (jamais envoyées)',
 } as const;

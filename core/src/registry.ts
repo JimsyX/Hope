@@ -121,7 +121,7 @@ export class ModuleRegistry {
     const m = source.manifest;
     if (!ID_RE.test(m.id)) throw new Error(`Identifiant de module invalide : « ${m.id} »`);
     if (!isValidVersion(m.version)) throw new Error(`Version invalide pour ${m.id} : « ${m.version} »`);
-    if (this.records.has(m.id)) throw new Error(`Module déjà enregistré : ${m.id} (utilisez replace)`);
+    if (this.records.has(m.id)) throw new Error(`Module déjà enregistré : ${m.id} (utiliser replace)`);
     this.records.set(m.id, { source, status: 'registered', disposers: [] });
     if (!this.bundled.has(m.id)) this.bundled.set(m.id, source);
     this.bus.emit('module:registered', { id: m.id, version: m.version });

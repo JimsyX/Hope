@@ -229,8 +229,8 @@ function Studio({ ws, project }: { ws: CodeWorkspace; project: Project }) {
       }>
         <p className="muted">
           Le graphe est dessiné à partir du <strong>Blueprint</strong> du brouillon : chaque modification visuelle le réécrit (visible dans l’onglet Code),
-          et le validateur revérifie le plan et le code à chaque fois. Glissez un composant dans une autre bande pour changer sa couche ;
-          tirez d’un point de connexion à un autre pour créer une relation. La version stable ne change qu’après « Proposer » puis intégration.
+          et le validateur revérifie le plan et le code à chaque fois. Glisse un composant dans une autre bande pour changer sa couche ;
+          tire d’un point de connexion à un autre pour créer une relation. La version stable ne change qu’après « Proposer » puis intégration.
         </p>
         {analysis.error ? (
           <div className="alert alert-danger" role="alert">
@@ -283,7 +283,7 @@ function Studio({ ws, project }: { ws: CodeWorkspace; project: Project }) {
                   {graph?.edges.map((e) => <option key={e.id} value={`edge:${e.id}`}>↗ {e.from} {RELATION_LABELS[e.kind]} {e.to}</option>)}
                 </select>
               </label>
-              {node && !visible?.nodes.some((n) => n.id === node.id) && <p className="muted">Cet élément est masqué dans le dessin (cochez « Tous les modules »).</p>}
+              {node && !visible?.nodes.some((n) => n.id === node.id) && <p className="muted">Cet élément est masqué dans le dessin (coche « Tous les modules »).</p>}
               {node && <NodeInspector key={node.id} node={node} layers={layers} nodes={graph!.nodes} edges={graph!.edges} issues={issuesFor.get(node.id) ?? []} busy={busy} run={run} onRemoved={() => setSelected({})} onSelectEdge={(id) => setSelected({ edge: id })} />}
               {edge && <EdgeInspector key={edge.id} edge={edge} issues={issuesFor.get(edge.id) ?? []} busy={busy} run={run} onRemoved={() => setSelected({})} />}
               {!node && !edge && (

@@ -34,7 +34,7 @@ export interface LabReport {
   files: PatchFile[];
   steps: LabStep[];
   impact: LabImpact;
-  /** Aucune étape bloquante : l'amélioration peut vous être soumise pour autorisation. */
+  /** Aucune étape bloquante : l'amélioration peut t’être soumise pour autorisation. */
   ready: boolean;
 }
 
@@ -95,7 +95,7 @@ export function impactOf(blueprintText: string | undefined, changed: string[]): 
   };
 }
 
-/** Éprouve une amélioration : les six étapes de Forge Lab, jusqu'à l'attente de votre autorisation. */
+/** Éprouve une amélioration : les six étapes de Forge Lab, jusqu'à l'attente de ton autorisation. */
 export function runLab(input: LabInput): LabReport {
   const short = input.base.commit.slice(0, 7);
   const steps: LabStep[] = [];
@@ -161,14 +161,14 @@ export function runLab(input: LabInput): LabReport {
     n: 5,
     title: 'Résultats',
     status: ready ? 'ok' : 'fail',
-    summary: ready ? 'Prête pour votre autorisation.' : `Bloquée à l’étape ${blocking.map((s) => s.n).join(', ')} : corrigez, proposez à nouveau, puis éprouvez.`,
+    summary: ready ? 'Prête pour ton autorisation.' : `Bloquée à l’étape ${blocking.map((s) => s.n).join(', ')} : corrige, propose à nouveau, puis éprouve.`,
     details: [],
   });
   steps.push({
     n: 6,
-    title: 'Votre autorisation',
+    title: 'Ton autorisation',
     status: ready ? 'waiting' : 'fail',
-    summary: ready ? 'En attente de votre décision. Sans votre accord, aucun fichier n’est produit.' : 'Impossible tant que l’amélioration est bloquée.',
+    summary: ready ? 'En attente de ta décision. Sans ton accord, aucun fichier n’est produit.' : 'Impossible tant que l’amélioration est bloquée.',
     details: [],
   });
 

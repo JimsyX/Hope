@@ -83,7 +83,7 @@ export function RunPanel({ projectId, files, path }: { projectId: string; files:
     <div aria-label="Exécution isolée">
       <p className="muted">
         Le code du brouillon s’exécute <strong>hors de Forge</strong>, dans un moteur isolé{isolation ? ` (${isolation})` : ''} : pas de réseau,
-        pas d’accès à vos fichiers ni à vos clés, et un arrêt forcé au-delà des limites. Chaque lancement vous est demandé.
+        pas d’accès à tes fichiers ni à tes clés, et un arrêt forcé au-delà des limites. Chaque lancement t’est demandé.
       </p>
       <p className="muted"><small>{LIMITS_TEXT}</small></p>
       <div className="row">
@@ -95,8 +95,8 @@ export function RunPanel({ projectId, files, path }: { projectId: string; files:
         </button>
         {running && <button className="btn btn-danger" onClick={() => handle.stop()}>■ Arrêter</button>}
       </div>
-      {!tests.length && <p className="muted"><small>Aucun fichier de tests : nommez-les <code>*.test.ts</code> ou déclarez une suite « unit » dans le Blueprint.</small></p>}
-      {waiting && <p className="muted" role="status">En attente de votre approbation…</p>}
+      {!tests.length && <p className="muted"><small>Aucun fichier de tests : nomme-les <code>*.test.ts</code> ou déclare une suite « unit » dans le Blueprint.</small></p>}
+      {waiting && <p className="muted" role="status">En attente de ton approbation…</p>}
       {message && <p className="muted" role="alert">{message}</p>}
 
       {handle && (

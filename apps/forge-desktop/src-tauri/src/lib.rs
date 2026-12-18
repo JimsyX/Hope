@@ -251,8 +251,8 @@ pub fn safe_file_name(name: &str) -> Result<String, Refusal> {
     }
 }
 
-/// Enregistre un fichier là où vous le choisissez (fenêtre « Enregistrer sous » du système).
-/// Renvoie le nom du fichier écrit, ou rien si vous avez annulé.
+/// Enregistre un fichier là où tu le choisis (fenêtre « Enregistrer sous » du système).
+/// Renvoie le nom du fichier écrit, ou rien si tu as annulé.
 #[tauri::command]
 async fn export_file(
     app: AppHandle,
@@ -329,7 +329,7 @@ async fn ai_cloud_remove(state: State<'_, Shared>, actor: Actor, id: String) -> 
     blocking(move || ai::cloud_remove(&b.store, &b.control, &actor, &id)).await
 }
 
-/// IA distante : le backend revérifie le contenu, demande votre accord si besoin et ajoute la clé.
+/// IA distante : le backend revérifie le contenu, demande ton accord si besoin et ajoute la clé.
 #[tauri::command]
 async fn ai_cloud_chat(
     state: State<'_, Shared>,

@@ -169,9 +169,9 @@ export function createSelfProject(deps: SelfDeps) {
       const step = report.steps[0]!;
       step.status = 'fail';
       step.summary = 'Cette proposition a été préparée sur une version antérieure du code de Forge.';
-      step.details = ['Reprenez vos changements dans le Code Studio et proposez à nouveau à partir de la version actuelle.'];
+      step.details = ['Reprends tes changements dans le Code Studio et propose à nouveau à partir de la version actuelle.'];
       report.ready = false;
-      report.steps[4] = { ...report.steps[4]!, status: 'fail', summary: 'Bloquée à l’étape 1 : proposez à nouveau à partir de la version actuelle.' };
+      report.steps[4] = { ...report.steps[4]!, status: 'fail', summary: 'Bloquée à l’étape 1 : propose à nouveau à partir de la version actuelle.' };
       report.steps[5] = { ...report.steps[5]!, status: 'fail', summary: 'Impossible tant que l’amélioration est bloquée.' };
     }
     const record: LabRecord = { change, report, status: 'tested' };
@@ -184,9 +184,9 @@ export function createSelfProject(deps: SelfDeps) {
     source,
 
     /**
-     * Télécharge le code de Forge (branche main), après votre accord « Télécharger depuis Internet ».
-     * La version de référence du projet « Forge » devient ce commit ; votre brouillon est conservé
-     * (un fichier changé des deux côtés vous est présenté comme un conflit).
+     * Télécharge le code de Forge (branche main), après ton accord « Télécharger depuis Internet ».
+     * La version de référence du projet « Forge » devient ce commit ; ton brouillon est conservé
+     * (un fichier changé des deux côtés t’est présenté comme un conflit).
      */
     async importSource(onProgress?: (done: number, total: number) => void): Promise<SelfSource> {
       const request = {
@@ -227,7 +227,7 @@ export function createSelfProject(deps: SelfDeps) {
       return info;
     },
 
-    /** Forge Lab, niveau 1 : éprouver, présenter, attendre votre autorisation, produire le .patch. */
+    /** Forge Lab, niveau 1 : éprouver, présenter, attendre ton autorisation, produire le .patch. */
     lab: {
       /** Propositions préparées dans le projet « Forge », avec leur dernier rapport s'il existe. */
       async list(): Promise<{ change: StagedChange; record: LabRecord | null }[]> {
@@ -236,7 +236,7 @@ export function createSelfProject(deps: SelfDeps) {
       },
       trial,
       /**
-       * Votre autorisation (« Approuver une amélioration de Forge », toujours demandée) sur le contenu
+       * Ton autorisation (« Approuver une amélioration de Forge », toujours demandée) sur le contenu
        * exact du patch, dont l'empreinte est montrée dans la demande ; puis le .patch est produit.
        * Rien n'est intégré ici : l'intégration se fait sur GitHub, par la fusion.
        */

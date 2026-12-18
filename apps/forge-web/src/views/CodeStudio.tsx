@@ -145,13 +145,13 @@ export function Studio({ ws, name, projectId, project, readOnly, canRun = true, 
       >
         {notice ?? (
           <p className="muted">
-            Vous modifiez un <strong>brouillon</strong> : la version stable de « {name} » ne change pas. Comparez, vérifiez, puis proposez ;
-            la proposition s’intègre (ou non) depuis l’onglet Blueprint, avec votre approbation si nécessaire. Le brouillon est conservé si vous fermez Forge.
+            Tu modifies un <strong>brouillon</strong> : la version stable de « {name} » ne change pas. Compare, vérifie, puis propose ;
+            la proposition s’intègre (ou non) depuis l’onglet Blueprint, avec ton approbation si nécessaire. Le brouillon est conservé si tu fermes Forge.
           </p>
         )}
         {conflicts.length > 0 && (
           <div className="alert alert-danger" role="alert">
-            <strong>La version stable a changé pendant votre travail.</strong> Pour chaque fichier, choisissez la version à garder :
+            <strong>La version stable a changé pendant ton travail.</strong> Pour chaque fichier, choisis la version à garder :
             <ul>
               {conflicts.map((c) => (
                 <li key={c}>
@@ -214,7 +214,7 @@ export function Studio({ ws, name, projectId, project, readOnly, canRun = true, 
                   </>
                 )
               ) : (
-                <span className="muted">Choisissez ou créez un fichier.</span>
+                <span className="muted">Choisis ou crée un fichier.</span>
               )}
             </div>
             <div ref={host} className="studio-editor" data-engine={engineId} />
@@ -240,7 +240,7 @@ export function Studio({ ws, name, projectId, project, readOnly, canRun = true, 
         {panel === 'changes' && (changes.files.length ? (
           <>
             <DiffView files={changes.files} open={changes.files.length <= 3} />
-            <div className="row"><button className="btn" disabled={busy} onClick={() => void act(() => ws.discardAll(), 'Brouillon vidé : vous êtes revenu à la version stable.')}>Tout annuler</button></div>
+            <div className="row"><button className="btn" disabled={busy} onClick={() => void act(() => ws.discardAll(), 'Brouillon vidé : tu es revenu à la version stable.')}>Tout annuler</button></div>
           </>
         ) : <p className="muted">Aucun changement par rapport à la version stable.</p>)}
 
@@ -249,7 +249,7 @@ export function Studio({ ws, name, projectId, project, readOnly, canRun = true, 
             {checksText ?? (
               <p className="muted">
                 Mêmes contrôles qu’avant une intégration : Blueprint valide, version, aucun secret, fichiers JSON lisibles, cohérence Blueprint ↔ fichiers.
-                L’éditeur signale aussi les erreurs de syntaxe. Ces contrôles n’exécutent rien : pour lancer les tests, utilisez l’onglet « Exécuter » (moteur isolé, avec votre approbation).
+                L’éditeur signale aussi les erreurs de syntaxe. Ces contrôles n’exécutent rien : pour lancer les tests, utilise l’onglet « Exécuter » (moteur isolé, avec ton approbation).
               </p>
             )}
             <button className="btn" disabled={busy} onClick={() => void act(async () => setReport(await ws.check(HUMAN_AUTHOR)))}>Vérifier le brouillon</button>
@@ -293,7 +293,7 @@ export function Studio({ ws, name, projectId, project, readOnly, canRun = true, 
         {panel === 'blueprint' && (
           <div aria-label="Lien avec le Blueprint">
             <p><strong>{path}</strong></p>
-            <p>Composant : {context.components.length ? context.components.map((c) => `${c.name} (${c.id})`).join(', ') : <span className="muted">aucun — déclarez-le dans le Blueprint (architecture.components[].paths) pour relier ce fichier au plan.</span>}</p>
+            <p>Composant : {context.components.length ? context.components.map((c) => `${c.name} (${c.id})`).join(', ') : <span className="muted">aucun — déclare-le dans le Blueprint (architecture.components[].paths) pour relier ce fichier au plan.</span>}</p>
             <p>Tests : {context.suites.length ? context.suites.map((s) => `${s.id} (${s.kind})`).join(', ') : <span className="muted">ce fichier ne fait partie d’aucune suite de tests.</span>}</p>
             {context.features.length > 0 && <p>Fonctionnalités couvertes : {context.features.map((f) => f.name).join(', ')}</p>}
           </div>
@@ -305,7 +305,7 @@ export function Studio({ ws, name, projectId, project, readOnly, canRun = true, 
         {...(project && { project })}
         {...(proposeAfter !== undefined && { after: proposeAfter })}
         defaultTitle="Modification depuis le Code Studio"
-        {...(syntaxErrors.length > 0 && { warning: `L’éditeur signale ${syntaxErrors.length} erreur(s) de syntaxe : corrigez-les avant de proposer.` })}
+        {...(syntaxErrors.length > 0 && { warning: `L’éditeur signale ${syntaxErrors.length} erreur(s) de syntaxe : corrige-les avant de proposer.` })}
         onProposed={() => setReport(undefined)}
       />
     </>

@@ -344,7 +344,7 @@ pub fn validate_provider(p: &CloudProvider, brand: &str) -> Result<(), Refusal> 
     }
     parse_ref(&p.secret_ref, brand).map_err(Refusal::Invalid)?;
     if p.models.is_empty() || p.models.len() > 50 {
-        return bad("déclarez entre 1 et 50 modèles");
+        return bad("déclare entre 1 et 50 modèles");
     }
     for m in &p.models {
         if m.name.trim().is_empty()
@@ -535,11 +535,11 @@ pub fn cloud_chat(
     }
     if level == "confidential" {
         match &input.grant {
-            // Autorisation déjà donnée par vous pour cet envoi (jeton à usage unique).
+            // Autorisation déjà donnée par toi pour cet envoi (jeton à usage unique).
             Some(token) => {
                 control.consume_kind(actor, token, "ai.cloud.sensitive")?;
             }
-            // Pas d'autorisation : on vous demande, dans une fenêtre du système.
+            // Pas d'autorisation : on te demande, dans une fenêtre du système.
             None => control.run(
                 actor,
                 &Request {
@@ -827,7 +827,7 @@ mod tests {
 
     #[test]
     fn la_page_ne_peut_pas_tricher_sur_la_sensibilite() {
-        // La page déclare « public », mais le texte contient un e-mail : on vous demande ; refusé → rien ne part.
+        // La page déclare « public », mais le texte contient un e-mail : on te demande ; refusé → rien ne part.
         let (control, approver, ..) = setup(&[false]);
         let store = Store::memory().unwrap();
         let vault = MemoryVault::default();

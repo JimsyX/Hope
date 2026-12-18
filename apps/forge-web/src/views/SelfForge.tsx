@@ -48,7 +48,7 @@ export default function SelfForge() {
         <div>
           <h1>Améliorer Forge</h1>
           <p className="lead">
-            Le code de Forge, ouvert dans Forge. Vous pouvez modifier <strong>Forge Builder</strong> (pages, composants, éditeurs, studios, agents, modules,
+            Le code de Forge, ouvert dans Forge. Tu peux modifier <strong>Forge Builder</strong> (pages, composants, éditeurs, studios, agents, modules,
             documentation). <strong>Forge Core</strong> (moteur, modules, sécurité, sauvegardes, versions) reste en lecture seule : Forge ne peut jamais le modifier.
           </p>
         </div>
@@ -67,7 +67,7 @@ export default function SelfForge() {
         {source === null && (
           <p className="muted">
             Le code de Forge n’est pas encore sur cet appareil. Le téléchargement lit seulement le dépôt public <code>{SELF_REPO}</code> (branche {SELF_REF}),
-            après votre accord « Télécharger depuis Internet ». Chaque fichier est vérifié par son empreinte Git.
+            après ton accord « Télécharger depuis Internet ». Chaque fichier est vérifié par son empreinte Git.
           </p>
         )}
         {source && (
@@ -115,7 +115,7 @@ export default function SelfForge() {
           canRun={false}
           notice={
             <p className="muted">
-              Vous modifiez un <strong>brouillon</strong> du code de Forge : cette application ne change pas. Seuls les fichiers de Forge Builder sont
+              Tu modifies un <strong>brouillon</strong> du code de Forge : cette application ne change pas. Seuls les fichiers de Forge Builder sont
               modifiables ; une proposition qui toucherait Forge Core est refusée par le contrôle « Zones », puis par la garde du noyau sur GitHub.
             </p>
           }
@@ -127,8 +127,8 @@ export default function SelfForge() {
           }
           proposeAfter={
             <p className="muted">
-              Proposition enregistrée : cette application n’a pas changé. Elle apparaît dans <strong>Forge Lab</strong>, plus haut : éprouvez-la, puis
-              décidez.
+              Proposition enregistrée : cette application n’a pas changé. Elle apparaît dans <strong>Forge Lab</strong>, plus haut : éprouve-la, puis
+              décide.
             </p>
           }
         />
@@ -178,11 +178,11 @@ function LabCard({ ws }: { ws: CodeWorkspace }) {
     <Card title="Forge Lab" icon="🧪">
       <p className="muted">
         Chaque proposition passe par six étapes : copie de travail, application, contrôles, fonctionnalités existantes, résultats, puis{' '}
-        <strong>votre autorisation</strong>. Rien du code proposé n’est exécuté sur cet appareil, et rien n’est intégré ici : une amélioration autorisée
-        devient un fichier <code>.patch</code> à transmettre à Claude Code, qui le vérifie et l’envoie sur GitHub, où vous décidez de la fusion.
+        <strong>ton autorisation</strong>. Rien du code proposé n’est exécuté sur cet appareil, et rien n’est intégré ici : une amélioration autorisée
+        devient un fichier <code>.patch</code> à transmettre à Claude Code, qui le vérifie et l’envoie sur GitHub, où tu décides de la fusion.
       </p>
       {items === undefined && <p className="muted">Chargement…</p>}
-      {items?.length === 0 && <p className="muted">Aucune proposition. Modifiez des fichiers de Forge Builder ci-dessous, puis « Proposer ».</p>}
+      {items?.length === 0 && <p className="muted">Aucune proposition. Modifie des fichiers de Forge Builder ci-dessous, puis « Proposer ».</p>}
       {message && <p className="notice" role="status">{message}</p>}
       {items?.map(({ change, record }) => (
         <section key={change.id} className="card" aria-label={`Proposition : ${change.title}`}>
@@ -228,7 +228,7 @@ function LabCard({ ws }: { ws: CodeWorkspace }) {
           {exported?.id === change.id && (
             <details>
               <summary>Voir le patch (empreinte {exported.sha256.slice(0, 16)}…)</summary>
-              <pre className="code" aria-label="Contenu du patch">{exported.text}</pre>
+              <pre className="code" tabIndex={0} aria-label="Contenu du patch">{exported.text}</pre>
             </details>
           )}
         </section>

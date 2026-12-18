@@ -28,7 +28,7 @@ export function migrateFormat(
   const version = doc.$blueprint;
   if (typeof version !== 'string' || !isValidVersion(version)) return { ok: false, error: 'champ « $blueprint » manquant ou invalide' };
   if (compareVersions(version, target) > 0) {
-    return { ok: false, error: `format ${version} plus récent que celui de cette version de Forge (${target}) : mettez Forge à jour` };
+    return { ok: false, error: `format ${version} plus récent que celui de cette version de Forge (${target}) : mets Forge à jour` };
   }
   const applied: FormatMigration[] = [];
   let current = version;

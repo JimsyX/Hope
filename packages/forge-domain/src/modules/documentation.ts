@@ -29,8 +29,8 @@ Ce qui est construit pour l’un profite aux autres.`,
     name: 'Créer sans code',
     section: 'Concepts',
     tags: ['no-code', 'questionnaire'],
-    body: `Vous décrivez votre projet en répondant à des questions ; Forge choisit les outils et technologies, puis vous guide outil par outil.
-Les technologies (three.js, WebGPU, Web Audio…) sont pilotées par Forge : vous ne les manipulez jamais directement.`,
+    body: `Tu décris ton projet en une phrase ou en répondant à quelques questions ; Forge choisit les outils et technologies, puis te guide outil par outil.
+Les technologies (three.js, WebGPU, Web Audio…) sont pilotées par Forge : tu ne les manipules jamais directement.`,
   },
   {
     id: 'concept.mises-a-jour',
@@ -49,7 +49,7 @@ Les technologies (three.js, WebGPU, Web Audio…) sont pilotées par Forge : vou
     section: 'Concepts',
     tags: ['ia', 'ai', 'regles'],
     body: `Forge répond d’abord avec des **règles** explicites, puis avec sa **base de connaissances**.
-L’IA générative n’est sollicitée que si rien d’autre ne suffit, **et** si vous l’avez autorisée, **et** si un fournisseur est branché.
+L’IA générative n’est sollicitée que si rien d’autre ne suffit, **et** si tu l’as autorisée, **et** si un fournisseur est branché.
 Ses réponses sont mises en cache : la même question ne coûte jamais deux fois.`,
   },
   {

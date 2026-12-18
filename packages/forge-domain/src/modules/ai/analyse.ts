@@ -49,7 +49,7 @@ export function analyze(bp: Blueprint): Analysis {
     if (cond) risks.push({ level, text, mitigation });
   };
   add(hasTag(bp, 'realtime-net'), 'élevé', 'La synchronisation en temps réel est difficile à fiabiliser.', 'Prototyper le réseau tôt, avec deux appareils, avant le reste.');
-  add(hasTag(bp, 'payments'), 'élevé', 'Les paiements engagent votre responsabilité.', 'Passer par un prestataire certifié ; ne jamais stocker de numéro de carte.');
+  add(hasTag(bp, 'payments'), 'élevé', 'Les paiements engagent ta responsabilité.', 'Passer par un prestataire certifié ; ne jamais stocker de numéro de carte.');
   add(hasTag(bp, 'personal-data'), 'moyen', 'Données personnelles soumises au RGPD.', 'Collecter le minimum, chiffrer, rédiger la politique de confidentialité.');
   add(hasTag(bp, 'vr'), 'moyen', 'La réalité virtuelle exige une fréquence d’image élevée et stable.', 'Budget de performance strict, tests réguliers sur casque.');
   add(hasTag(bp, 'pathtracing'), 'élevé', 'Le lancer de rayons est très coûteux en calcul.', 'Rendu progressif et mode de secours en rastérisation.');
@@ -59,9 +59,9 @@ export function analyze(bp: Blueprint): Analysis {
   add(hasTag(bp, 'goal:commercial') && hasTag(bp, 'budget:free'), 'faible', 'Ambition commerciale sans budget.', 'Commencer par une distribution gratuite (lien web, PWA).');
 
   const gaps: string[] = [];
-  if (hasTag(bp, 'auth') && !hasTag(bp, 'storage-cloud')) gaps.push('Des comptes utilisateurs supposent en général des données en ligne : vérifiez la réponse sur le stockage.');
+  if (hasTag(bp, 'auth') && !hasTag(bp, 'storage-cloud')) gaps.push('Des comptes utilisateurs supposent en général des données en ligne : vérifie la réponse sur le stockage.');
   if (hasTag(bp, 'payments') && !hasTag(bp, 'auth') && !hasTag(bp, 'type:website')) gaps.push('Des paiements sans comptes utilisateurs : comment retrouver les achats ?');
-  if (hasTag(bp, 'publish') && !bp.publishTargets.length) gaps.push('Publication souhaitée mais aucune plateforme déterminée : précisez les appareils ciblés.');
+  if (hasTag(bp, 'publish') && !bp.publishTargets.length) gaps.push('Publication souhaitée mais aucune plateforme déterminée : précise les appareils ciblés.');
   if (hasTag(bp, 'type:game') && !bp.answers.platforms) gaps.push('Aucune plateforme choisie pour le jeu.');
 
   const strengths: string[] = [];

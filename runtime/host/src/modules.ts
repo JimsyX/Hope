@@ -38,7 +38,7 @@ export function resolveModule(base: string, requested: string, files: Record<str
   if (/^[a-z][a-z0-9+.-]*:/i.test(requested)) {
     throw new ModuleRefused(`« ${requested} » : le Runtime n’a ni réseau ni accès au système.`);
   }
-  if (requested.startsWith('/')) throw new ModuleRefused(`« ${requested} » : utilisez un chemin relatif (./…) à l’intérieur du projet.`);
+  if (requested.startsWith('/')) throw new ModuleRefused(`« ${requested} » : utilise un chemin relatif (./…) à l’intérieur du projet.`);
   if (!requested.startsWith('./') && !requested.startsWith('../')) {
     throw new ModuleRefused(`« ${requested} » : paquet externe non disponible dans le Runtime (rien n’est installé ni téléchargé).`);
   }

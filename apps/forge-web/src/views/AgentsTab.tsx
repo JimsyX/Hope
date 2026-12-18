@@ -13,8 +13,8 @@ const explain = (e: unknown) => (e instanceof GateRefusedError ? 'Refusé : rien
 const LEVEL: Record<string, ['ok' | 'warn' | 'danger' | 'info', string]> = { info: ['info', 'Info'], warning: ['warn', 'À voir'], risk: ['danger', 'Risque'] };
 
 /**
- * Onglet Agents : l'Analyste (lecture seule) et l'Architecte (propose, vous décidez).
- * Les propositions arrivent dans l'onglet Blueprint, où vous les intégrez ou les abandonnez.
+ * Onglet Agents : l'Analyste (lecture seule) et l'Architecte (propose, tu décides).
+ * Les propositions arrivent dans l'onglet Blueprint, où tu les intègres ou les abandonnes.
  */
 export default function AgentsTab({ project }: { project: Project }) {
   const intel = useIntelligence();
@@ -83,7 +83,7 @@ export default function AgentsTab({ project }: { project: Project }) {
       <Card title="Agents" icon="🤖">
         <p className="muted">
           Des assistants spécialisés, chacun avec ses outils et ses limites. Ils lisent et proposent ; <strong>ils n’intègrent jamais</strong> :
-          chaque proposition attend votre décision dans l’onglet Blueprint. Les autres agents arriveront avec l’environnement d’exécution isolé.
+          chaque proposition attend ta décision dans l’onglet Blueprint. Les autres agents arriveront avec l’environnement d’exécution isolé.
         </p>
         <div className="agent-grid">
           {Object.values(AGENTS).map((a) => (
@@ -132,7 +132,7 @@ export default function AgentsTab({ project }: { project: Project }) {
         )}
       </Card>
 
-      <Card title="📐 Architecte" actions={<Badge tone="accent">propose, vous décidez</Badge>}>
+      <Card title="📐 Architecte" actions={<Badge tone="accent">propose, tu décides</Badge>}>
         <h3>Améliorations sûres (sans IA)</h3>
         {fixes.length === 0 ? (
           <p className="muted">Rien à proposer : le Blueprint suit déjà les conseils de base.</p>
@@ -171,7 +171,7 @@ export default function AgentsTab({ project }: { project: Project }) {
             </p>
             {proposal.note && <p className="muted">{proposal.note}</p>}
             <p className="muted">
-              {proposal.report.diff.files.length} fichier(s) modifié(s). Rien n’est intégré : <a href={href({ name: 'projet', id: project.id, tab: 'blueprint' })}>ouvrez l’onglet Blueprint</a> pour l’examiner, l’intégrer ou l’abandonner.
+              {proposal.report.diff.files.length} fichier(s) modifié(s). Rien n’est intégré : <a href={href({ name: 'projet', id: project.id, tab: 'blueprint' })}>ouvre l’onglet Blueprint</a> pour l’examiner, l’intégrer ou l’abandonner.
             </p>
           </div>
         )}

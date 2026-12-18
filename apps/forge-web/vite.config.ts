@@ -65,5 +65,15 @@ export default defineConfig({
     // Chaque module Forge est un fichier séparé, chargé à son activation.
     // Monaco (éditeur de code) est volontairement lourd : chargé seulement à l'ouverture du Code Studio.
     chunkSizeWarningLimit: 300,
+    rollupOptions: {
+      output: {
+        // React à part (ADR-100) : le point d'entrée passe sous la limite, et ce fichier, qui change
+        // rarement, reste en cache d'une version de Forge à l'autre.
+        manualChunks(id) {
+          if (/[\\/]node_modules[\\/](\.pnpm[\\/])?(react|react-dom|scheduler)[@\\/]/.test(id)) return 'react';
+          return undefined;
+        },
+      },
+    },
   },
 });

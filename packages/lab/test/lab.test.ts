@@ -168,7 +168,7 @@ describe('Forge Lab : les six étapes', () => {
   const lab = (proposed: Record<string, string>, report = checks(true)) =>
     runLab({ title: 'Essai', author: 'humain:local', repo: 'JimsyX/Projet-FORGE', base: { commit: BASE, tree }, proposed, checks: report, zones: ZONES, now: new Date('2026-12-18T12:00:00Z') });
 
-  it('une amélioration de Builder : prête, en attente de votre autorisation', () => {
+  it('une amélioration de Builder : prête, en attente de ton autorisation', () => {
     const r = lab({ ...tree, 'studio/code/src/workspace.ts': 'export const a = 2;\n' });
     expect(r.ready).toBe(true);
     expect(r.steps.map((s) => `${s.n}:${s.status}`)).toEqual(['1:ok', '2:ok', '3:ok', '4:warn', '5:ok', '6:waiting']);
