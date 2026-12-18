@@ -46,7 +46,8 @@ La carte est à la racine du dépôt ; elle fait elle-même partie du Core. Sa l
 ## 4. Limites connues (honnêtement)
 
 - **Dans la page web, tout le code partage le même contexte.** Un code Builder malveillant et habilement déguisé pourrait contourner la recherche d'appels privilégiés, qui n'est qu'un filet. Les vraies garanties restent : la Garde du noyau, la relecture humaine sur GitHub, et sur ordinateur et Android, Control appliqué en Rust (Core).
-- **Avant que Forge puisse pousser lui-même une branche (12d)** : une construction déclenchée par l'envoi d'une branche utilise le fichier de workflow **de cette branche**, avec accès aux secrets du dépôt. Les secrets de signature seront donc d'abord déplacés dans un **environnement GitHub réservé à `main`**, et les branches `forge/…` ne construiront que l'application séparée « Forge Lab », jamais signée avec la clé permanente (D-6). Tant que ce n'est pas fait, Forge ne reçoit aucun moyen d'écrire sur GitHub (D-5).
+- **Quand Forge pousse lui-même une branche (12d)** : une construction déclenchée par l'envoi d'une branche utilise le fichier de workflow **de cette branche**, avec les secrets du dépôt. Les clés de signature restent hors de portée **sans être déplacées** (N-2) : le jeton de Forge n'a pas le droit « Workflows » (GitHub refuse alors tout envoi qui modifie `.github/workflows/`), aucune construction qui utilise un secret ne se lance sur `forge/**` (vérifié par `tests/zones/workflows.test.ts`), et les branches `forge/lab/…` ne construisent que l'application séparée « Forge Lab », signée avec une clé temporaire. Un environnement GitHub réservé à `main` reste une protection en plus, possible plus tard.
+- **Les résultats des tests du niveau 2 viennent du code proposé lui-même** : une modification de Builder malveillante pourrait tenter de fausser ses propres résultats. Ce sont des indices, pas des preuves ; les garanties restent la Garde du noyau, ta relecture et ta fusion.
 - **Le Blueprint du dépôt** (`forge.blueprint.json`) reste Core : son numéro de version relève du gestionnaire des versions. Dans le projet « Forge », il est copié en **lecture seule** pour le contexte, et une proposition n'augmente jamais la version d'elle-même (12b). Décrire un ajout de Builder dans le Blueprint passera par Forge Lab (12c), qui le présentera avec la proposition.
 - **Stockage du navigateur** : Evolution garde l'arbre complet à chaque version. Sur ordinateur et Android (SQLite) c'est sans souci ; dans un navigateur, l'espace (`localStorage`, quelques Mo) limite le nombre de mises à jour conservées du code de Forge (environ 0,5 Mo chacune).
 
@@ -55,7 +56,7 @@ La carte est à la racine du dépôt ; elle fait elle-même partie du Core. Sa l
 1. Ouvrir « Forge » dans Forge (le code de `main` à un commit précis) — **12b ✅**.
 2. Modifier avec les outils de Builder ; le contrôle des zones s'applique — **12b ✅**.
 3. Forge Lab, niveau 1 : copie de travail, contrôles instantanés, analyse d'impact, rapport, autorisation, proposition exportée en `.patch` que tu transmets à Claude Code — **12c ✅**.
-4. Forge Lab, niveau 2 : branche `forge/lab/…`, suite complète sur GitHub (machines jetables et isolées : le code proposé ne s'exécute jamais chez toi), comparaison avec `main` (un test qui passait et échoue bloque ; un test supprimé ou désactivé est signalé), APK « Forge Lab » installé à côté de Forge — **12d**.
+4. Forge Lab, niveau 2 : branche `forge/lab/…`, suite complète sur GitHub (machines jetables et isolées : le code proposé ne s'exécute jamais chez toi), comparaison avec le commit de départ (un test qui passait et échoue bloque ; un test supprimé ou désactivé est signalé), APK « Forge Lab » installé à côté de Forge — **12d ✅** (voir §5 bis).
 5. Builder complet : création de modules dans `modules/`, agent Developer, préparation des mises à jour — **12e**.
 
 L'intégration finale reste la fusion sur GitHub, par toi : la Garde du noyau et les tests sont exigés.
@@ -96,6 +97,20 @@ Dans « Améliorer Forge », après « Proposer », la proposition apparaît dan
 5. Après la fusion, « Mettre à jour depuis GitHub » ramène la nouvelle version ; « Abandonner » retire la proposition.
 
 Le projet « Forge » n'a pas de bouton « Intégrer » : sa version de référence est `main` sur GitHub.
+
+## 5 bis. Forge Lab, niveau 2 : envoyer sur GitHub (12d)
+
+Dans l'application **pour ordinateur** (Linux, Windows). Sur Android et dans le navigateur, le niveau 1 (`.patch`) reste disponible : le jeton doit vivre dans le trousseau du système.
+
+1. **Une fois : le jeton.** Sur GitHub : *Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token*.
+   - *Repository access* : **Only select repositories** → `JimsyX/Projet-FORGE`.
+   - *Permissions* : **Contents** (Read and write), **Pull requests** (Read and write). Rien d'autre, et surtout **pas « Workflows »**.
+   - *Expiration* : 90 jours.
+   Dans « Améliorer Forge », carte **GitHub (Forge Lab, niveau 2)** : colle-le, puis « Enregistrer le jeton ». Il part dans le trousseau du système ; l'interface ne peut jamais le relire. Forge vérifie qu'il permet d'écrire dans le dépôt.
+2. **Autoriser** l'amélioration (niveau 1), puis **« Envoyer sur GitHub »**. La fenêtre de Forge Control « Envoyer une amélioration sur GitHub » montre la branche, le commit de départ, les fichiers et l'**empreinte** de l'envoi. Cette permission est toujours demandée, et seul toi peux la donner. Le backend recalcule l'empreinte : il refuse d'envoyer autre chose que ce que tu as vu.
+3. Le backend crée seulement : les fichiers, un commit sur le commit de départ, la branche `forge/lab/<titre>-<empreinte>` (jamais une branche existante, jamais `main`), puis la demande de fusion vers `main`. Tout est journalisé, sans le jeton.
+4. Sur GitHub, la construction **Forge Lab** (`forge-lab.yml`, aucun secret, lecture seule) lance les tests unitaires et les parcours complets **sur l'amélioration et sur son commit de départ**, puis les compare avec le script de `main` : un test qui passait et échoue, ou un nouveau test en échec, **bloque** ; un test supprimé ou désactivé est **signalé**. Elle construit aussi l'**APK « Forge Lab »** (`app.ecosysteme.forge.lab`) : une application séparée, avec ses propres données, signée avec une clé temporaire, à télécharger dans « Artifacts ».
+5. Dans Forge, le **suivi** (bouton « Actualiser ») montre : Garde du noyau, tests et parcours, comparaison, APK, puis **ta décision**. Toi seul fusionnes, sur GitHub, sans fusion automatique.
 
 ## 6. Version
 

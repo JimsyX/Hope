@@ -51,7 +51,7 @@ describe('politique', () => {
     const c = await make();
     expect(c.check(LOCAL_USER, 'project.edit', scope())).toBe('allow');
     expect(c.check(agent, 'project.edit', scope())).toBe('ask');
-    for (const k of ['deps.install', 'fs.delete', 'data.migrate', 'system.exec', 'deploy', 'ai.cloud.sensitive', 'net.download', 'lab.approve']) {
+    for (const k of ['deps.install', 'fs.delete', 'data.migrate', 'system.exec', 'deploy', 'ai.cloud.sensitive', 'net.download', 'lab.approve', 'github.push']) {
       expect(c.check(LOCAL_USER, k, scope())).toBe('ask');
     }
   });
@@ -69,6 +69,12 @@ describe('politique', () => {
     await c.setRule(LOCAL_USER, { kind: 'lab.approve', decision: 'ask', actorKind: 'agent' });
     expect(c.check(agent, 'lab.approve', scope())).toBe('deny');
     expect(c.check(LOCAL_USER, 'lab.approve', scope())).toBe('ask');
+  });
+  it('envoyer une amélioration sur GitHub : toujours demandé, et seulement par l’humain', async () => {
+    const c = await make();
+    await expect(c.setRule(LOCAL_USER, { kind: 'github.push', decision: 'allow' })).rejects.toThrow(ControlError);
+    expect(c.check(agent, 'github.push', scope())).toBe('deny');
+    expect(c.check(LOCAL_USER, 'github.push', scope())).toBe('ask');
   });
   it('les règles sont conservées, mais une règle interdite écrite directement dans le stockage est ignorée', async () => {
     const storage = new MemoryStorage();

@@ -539,3 +539,8 @@ textarea.code { max-height: none; white-space: pre; }
 @media (prefers-reduced-motion: reduce) {
   .spaces a, .spaces-more, .ring-value { transition: none; }
 }
+
+/* ── 12d · Forge Lab niveau 2 ─────────────────────────────────────────────── */
+.grow { flex: 1 1 16rem; min-width: 0; }
+.track { margin-top: 0.75rem; padding: 0.75rem 0.9rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
+.track .issues { margin: 0.5rem 0; }

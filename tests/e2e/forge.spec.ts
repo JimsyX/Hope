@@ -1106,6 +1106,10 @@ test('Améliorer Forge : le code de Forge s’ouvre dans Forge, Builder modifiab
   expect(checked).toMatchObject({ ok: true, paths: ['apps/forge-web/src/views/Projects.tsx'], header: { base: '1'.repeat(40) } });
   expect(patch).toContain('+export const titre = "Mes projets";');
   await expect(proposal).toContainText('Autorisée');
+  // Dans le navigateur : pas d'envoi direct sur GitHub (le jeton doit rester dans le trousseau d'un ordinateur).
+  await expect(proposal.getByRole('button', { name: 'Envoyer sur GitHub' })).toHaveCount(0);
+  await expect(page.getByText(/L’envoi direct sur GitHub \(niveau 2\) est disponible dans Forge pour ordinateur/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: /GitHub \(Forge Lab, niveau 2\)/ })).toHaveCount(0);
 
   // Après un rechargement : le code, la version téléchargée et le rapport sont toujours là.
   await page.reload();

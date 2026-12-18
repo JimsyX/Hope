@@ -405,7 +405,8 @@
               "deploy",
               "ai.cloud.sensitive",
               "net.download",
-              "lab.approve"
+              "lab.approve",
+              "github.push"
             ]
           },
           "reason": {

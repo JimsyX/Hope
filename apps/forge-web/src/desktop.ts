@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { GateRefusedError, type Gate, type GateRequest, type StorageAdapter } from '@eco/core';
 import type { Actor, AuditEntry, Decision, PermissionKind } from '@eco/contracts';
 import type { HttpResponse, HttpTransport } from '@eco/ai-providers';
+import type { LabGitHubStatus, PushRequest, PushResult } from '@eco/lab';
 
 /** Entrée du journal tenu par le backend (il ajoute quelques événements : secrets, exports). */
 export type DesktopAuditEntry = Omit<AuditEntry, 'type'> & { type: string };
@@ -147,6 +148,15 @@ export const exportFile = (name: string, contents: string) => call<string | null
 export const forgeSourceOpen = (token: string, actor: Actor = LOCAL_USER) => call<void>('forge_source_open', { actor, token });
 export const forgeSourceGet = (url: string) => call<{ status: number; text: string }>('forge_source_get', { url });
 export const forgeSourceClose = () => call<void>('forge_source_close');
+
+/**
+ * Forge Lab, niveau 2 : le backend envoie l'amélioration sur GitHub avec le jeton rangé dans le trousseau
+ * (référence `GITHUB_TOKEN_REF`) ; la page ne le lit jamais. `grant` : l'autorisation « github.push ».
+ */
+export const GITHUB_TOKEN_REF = 'secret://forge/forge-lab/github';
+export const githubPush = (grant: string, request: PushRequest, actor: Actor = LOCAL_USER) => call<PushResult>('github_push', { actor, token: grant, request });
+export const githubStatus = (branch: string) => call<LabGitHubStatus>('github_status', { branch });
+export const githubTokenStatus = () => call<{ configured: boolean; canPush: boolean; problem?: string }>('github_token_status');
 
 /** Signale au backend que l'interface a démarré (sert au test de fumée du desktop). */
 export async function reportReady(report: Record<string, unknown>): Promise<void> {

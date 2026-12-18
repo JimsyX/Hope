@@ -1,10 +1,10 @@
 import type { CodeWorkspace } from '@eco/code-studio';
 import type { StagedChange } from '@eco/evolution';
-import type { LabStep } from '@eco/lab';
+import type { LabStep, LabTrack, TrackState } from '@eco/lab';
 import { useCallback, useEffect, useState } from 'react';
 import { explain } from '../components/Draft.tsx';
 import { Badge, Card } from '../components/ui.tsx';
-import { saveFile } from '../platform.ts';
+import { loadDesktop, saveFile } from '../platform.ts';
 import { selfProject } from '../self.ts';
 import { SELF_ID, SELF_REF, SELF_REPO, zoneOfPath, type LabExport, type LabRecord, type SelfSource } from '../self-project.ts';
 import { Studio } from './CodeStudio.tsx';
@@ -105,6 +105,7 @@ export default function SelfForge() {
       </Card>
 
       {ws && <LabCard ws={ws} />}
+      {ws && selfProject().lab.canSend && <GitHubCard />}
 
       {ws && (
         <Studio
@@ -138,6 +139,123 @@ export default function SelfForge() {
 }
 
 const ICON: Record<LabStep['status'], string> = { ok: '✅', warn: '⚠️', fail: '❌', waiting: '⏳' };
+const TRACK_ICON: Record<TrackState, string> = { ok: '✅', fail: '❌', running: '🔄', waiting: '⏳' };
+const PHASE: Record<LabTrack['phase'], string> = {
+  'en-cours': 'Vérifications en cours sur GitHub',
+  bloquee: 'Bloquée : ne pas fusionner en l’état',
+  prete: 'Tout est vert : à toi de relire et de fusionner sur GitHub',
+  fusionnee: 'Fusionnée dans main',
+  fermee: 'Fermée sans fusion',
+};
+
+/**
+ * Forge Lab, niveau 2 : le jeton GitHub. Il part dans le trousseau du système et n'en revient jamais :
+ * seul le backend s'en sert, pour envoyer une amélioration autorisée et lire ses résultats.
+ */
+function GitHubCard() {
+  const [state, setState] = useState<{ configured: boolean; canPush: boolean; problem?: string }>();
+  const [value, setValue] = useState('');
+  const [message, setMessage] = useState<string>();
+
+  const reload = useCallback(async () => {
+    const d = await loadDesktop();
+    setState(await d.githubTokenStatus());
+  }, []);
+  useEffect(() => {
+    reload().catch((e: unknown) => setMessage(explain(e)));
+  }, [reload]);
+
+  async function act(fn: () => Promise<void>, done: string) {
+    setMessage(undefined);
+    try {
+      await fn();
+      setMessage(done);
+    } catch (e) {
+      setMessage(explain(e));
+    } finally {
+      await reload().catch(() => undefined);
+    }
+  }
+
+  return (
+    <Card title="GitHub (Forge Lab, niveau 2)" icon="🚀">
+      <p className="muted">
+        Pour envoyer une amélioration autorisée sur GitHub, Forge a besoin d’un <strong>jeton à accès limité</strong> que tu crées sur GitHub
+        (Settings → Developer settings → Fine-grained tokens) : <strong>seulement le dépôt {SELF_REPO}</strong>, droits « Contents » et « Pull requests »
+        en lecture et écriture, <strong>sans</strong> le droit « Workflows », expiration 90 jours. Il est rangé dans le trousseau de ton système :
+        l’interface ne peut jamais le relire.
+      </p>
+      {state === undefined && !message && <p className="muted">Vérification…</p>}
+      {state && (
+        <p role="status">
+          {!state.configured
+            ? 'Aucun jeton enregistré.'
+            : state.canPush
+              ? '✅ Jeton enregistré : il permet d’envoyer une amélioration sur une branche forge/lab/….'
+              : `⚠️ Jeton enregistré, mais il ne permet pas d’écrire dans ${SELF_REPO}${state.problem ? ` (${state.problem})` : ''}.`}
+        </p>
+      )}
+      <form
+        className="row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const token = value.trim();
+          setValue('');
+          void act(async () => (await loadDesktop()).saveSecret((await loadDesktop()).GITHUB_TOKEN_REF, token), 'Jeton rangé dans le trousseau du système.');
+        }}
+      >
+        <label className="field grow">
+          <span>Jeton GitHub</span>
+          <input type="password" autoComplete="off" spellCheck={false} value={value} onChange={(e) => setValue(e.target.value)} placeholder="github_pat_…" />
+        </label>
+        <button className="btn btn-primary" type="submit" disabled={!value.trim()}>
+          {state?.configured ? 'Remplacer le jeton' : 'Enregistrer le jeton'}
+        </button>
+        {state?.configured && (
+          <button className="btn" type="button" onClick={() => void act(async () => (await loadDesktop()).deleteSecret((await loadDesktop()).GITHUB_TOKEN_REF), 'Jeton retiré du trousseau.')}>
+            Retirer
+          </button>
+        )}
+      </form>
+      {message && <p className="notice" role="status">{message}</p>}
+    </Card>
+  );
+}
+
+/** Suivi d'une amélioration envoyée : Garde du noyau, tests, comparaison, APK, puis ta décision. */
+function Track({ record }: { record: LabRecord }) {
+  const [track, setTrack] = useState<LabTrack>();
+  const [error, setError] = useState<string>();
+  const refresh = useCallback(() => {
+    setError(undefined);
+    selfProject()
+      .lab.track(record)
+      .then(setTrack, (e: unknown) => setError(explain(e)));
+  }, [record]);
+  useEffect(refresh, [refresh]);
+  const sent = record.sent!;
+  return (
+    <div className="track" aria-label="Suivi sur GitHub">
+      <p>
+        Envoyée le {date(sent.sentAt)} sur la branche <code>{sent.branch}</code> :{' '}
+        <a href={sent.url} target="_blank" rel="noreferrer">demande de fusion n°{sent.pr}</a>
+      </p>
+      {track && <p><strong>{PHASE[track.phase]}</strong></p>}
+      {track && (
+        <ol className="issues">
+          {track.steps.map((s) => (
+            <li key={s.id}>
+              <span aria-hidden>{TRACK_ICON[s.state]}</span> <strong>{s.title}</strong> : {s.summary}{' '}
+              {s.url && <a href={s.url} target="_blank" rel="noreferrer">Voir</a>}
+            </li>
+          ))}
+        </ol>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+      <button className="btn" onClick={refresh}>Actualiser</button>
+    </div>
+  );
+}
 
 /** Forge Lab, niveau 1 : éprouver une proposition, voir le rapport, autoriser et exporter le .patch. */
 function LabCard({ ws }: { ws: CodeWorkspace }) {
@@ -178,8 +296,16 @@ function LabCard({ ws }: { ws: CodeWorkspace }) {
     <Card title="Forge Lab" icon="🧪">
       <p className="muted">
         Chaque proposition passe par six étapes : copie de travail, application, contrôles, fonctionnalités existantes, résultats, puis{' '}
-        <strong>ton autorisation</strong>. Rien du code proposé n’est exécuté sur cet appareil, et rien n’est intégré ici : une amélioration autorisée
-        devient un fichier <code>.patch</code> à transmettre à Claude Code, qui le vérifie et l’envoie sur GitHub, où tu décides de la fusion.
+        <strong>ton autorisation</strong>. Rien du code proposé n’est exécuté sur cet appareil, et rien n’est intégré ici. Une amélioration autorisée
+        devient un fichier <code>.patch</code>.{' '}
+        {selfProject().lab.canSend ? (
+          <>
+            Avec <strong>« Envoyer sur GitHub »</strong> (niveau 2), Forge la place sur une branche <code>forge/lab/…</code> : tous les tests tournent sur
+            les machines jetables de GitHub, sont comparés avec le départ, et un APK « Forge Lab » est construit. Tu décides ensuite de la fusion, sur GitHub.
+          </>
+        ) : (
+          <>Transmets-le à Claude Code, qui le vérifie et l’envoie sur GitHub, où tu décides de la fusion. L’envoi direct sur GitHub (niveau 2) est disponible dans Forge pour ordinateur.</>
+        )}
       </p>
       {items === undefined && <p className="muted">Chargement…</p>}
       {items?.length === 0 && <p className="muted">Aucune proposition. Modifie des fichiers de Forge Builder ci-dessous, puis « Proposer ».</p>}
@@ -221,10 +347,25 @@ function LabCard({ ws }: { ws: CodeWorkspace }) {
                 Autoriser et exporter le .patch
               </button>
             )}
+            {record?.status === 'approved' && !record.sent && selfProject().lab.canSend && (
+              <button
+                className="btn btn-primary"
+                disabled={!!busy}
+                onClick={() =>
+                  void act(change.id, async () => {
+                    const out = await selfProject().lab.send(change);
+                    setMessage(`Envoyée : demande de fusion n°${out.pr} sur GitHub. Les vérifications démarrent.`);
+                  })
+                }
+              >
+                Envoyer sur GitHub
+              </button>
+            )}
             <button className="btn" disabled={!!busy} onClick={() => void act(change.id, () => selfProject().lab.discard(change))}>
               Abandonner
             </button>
           </div>
+          {record?.sent && <Track record={record} />}
           {exported?.id === change.id && (
             <details>
               <summary>Voir le patch (empreinte {exported.sha256.slice(0, 16)}…)</summary>

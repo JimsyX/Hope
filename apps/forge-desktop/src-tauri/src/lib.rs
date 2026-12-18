@@ -5,6 +5,7 @@
 pub mod ai;
 pub mod control;
 pub mod forge_source;
+pub mod github;
 pub mod secrets;
 pub mod storage;
 
@@ -372,6 +373,45 @@ fn forge_source_close(state: State<'_, Shared>) {
     state.downloads.close();
 }
 
+// ---------------------------------------------------------------- Forge Lab, niveau 2 (GitHub)
+
+/// Envoie une amélioration autorisée sur GitHub (branche `forge/lab/…` et demande de fusion).
+/// `token` : l'autorisation « github.push » donnée pour l'empreinte exacte de la demande.
+#[tauri::command]
+async fn github_push(
+    state: State<'_, Shared>,
+    actor: Actor,
+    token: String,
+    request: github::PushRequest,
+) -> CmdResult<github::PushResult> {
+    let b = state.inner().clone();
+    blocking(move || {
+        github::push(
+            &b.control,
+            b.vault.as_ref(),
+            b.http.as_ref(),
+            &actor,
+            &token,
+            &request,
+        )
+    })
+    .await
+}
+
+/// État d'une branche de Forge Lab sur GitHub (lecture seule).
+#[tauri::command]
+async fn github_status(state: State<'_, Shared>, branch: String) -> CmdResult<Value> {
+    let b = state.inner().clone();
+    blocking(move || github::status(b.vault.as_ref(), b.http.as_ref(), &branch)).await
+}
+
+/// Le jeton GitHub est-il enregistré, et permet-il d'écrire dans le dépôt de Forge ? (jamais sa valeur)
+#[tauri::command]
+async fn github_token_status(state: State<'_, Shared>) -> CmdResult<Value> {
+    let b = state.inner().clone();
+    blocking(move || github::token_status(b.vault.as_ref(), b.http.as_ref())).await
+}
+
 // ---------------------------------------------------------------- Démarrage
 
 /// L'interface signale qu'elle a démarré. En mode vérification (FORGE_SMOKE=1), l'application
@@ -540,6 +580,9 @@ pub fn run() {
             forge_source_open,
             forge_source_get,
             forge_source_close,
+            github_push,
+            github_status,
+            github_token_status,
             app_ready
         ])
         .run(tauri::generate_context!())

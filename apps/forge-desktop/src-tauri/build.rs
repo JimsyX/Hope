@@ -21,6 +21,12 @@ fn main() {
             "ai_cloud_save",
             "ai_cloud_remove",
             "ai_cloud_chat",
+            "forge_source_open",
+            "forge_source_get",
+            "forge_source_close",
+            "github_push",
+            "github_status",
+            "github_token_status",
             "app_ready",
         ]),
     ))
