@@ -421,7 +421,12 @@ fn statuses_of(v: &Value) -> Vec<Value> {
 
 /// Lit l'état d'une branche de Forge Lab : sa demande de fusion, les vérifications et la Garde du noyau.
 /// Lecture seule ; le jeton sert seulement à ne pas être limité par GitHub.
-pub fn status(vault: &dyn Vault, http: &dyn Http, branch: &str) -> Result<Value, Refusal> {
+pub fn status(
+    vault: &dyn Vault,
+    http: &dyn Http,
+    branch: &str,
+    installed: Option<&str>,
+) -> Result<Value, Refusal> {
     if !valid_branch(branch) {
         return Err(Refusal::Invalid(
             "nom de branche refusé : seulement forge/lab/…".into(),
@@ -461,17 +466,60 @@ pub fn status(vault: &dyn Vault, http: &dyn Http, branch: &str) -> Result<Value,
         "Lecture de la Garde du noyau",
         &[200],
     )?;
+    let merged = pr.get("merged_at").is_some_and(|m| !m.is_null());
+    let merge_commit = pr
+        .get("merge_commit_sha")
+        .and_then(Value::as_str)
+        .filter(|s| merged && is_hex(s, 40));
+    // 12e : après ta fusion, la construction de la nouvelle version (sur le commit de fusion),
+    // puis : cette application contient-elle ce commit ? (comparaison avec le commit embarqué)
+    let release = match merge_commit {
+        None => Value::Null,
+        Some(sha) => {
+            let built = call(
+                http,
+                t,
+                "GET",
+                &format!("commits/{sha}/check-runs?per_page=100"),
+                None,
+                "Lecture de la construction",
+                &[200],
+            )?;
+            let contains = match installed.filter(|c| is_hex(c, 40)) {
+                None => Value::Null,
+                Some(app) => {
+                    let cmp = call(
+                        http,
+                        t,
+                        "GET",
+                        &format!("compare/{sha}...{app}"),
+                        None,
+                        "Comparaison avec cette application",
+                        &[200, 404],
+                    )?;
+                    match cmp.get("status").and_then(Value::as_str) {
+                        Some("identical") | Some("ahead") => Value::Bool(true),
+                        Some("behind") | Some("diverged") => Value::Bool(false),
+                        // Commit inconnu de GitHub (construction locale non envoyée) : on ne sait pas.
+                        _ => Value::Null,
+                    }
+                }
+            };
+            json!({ "commit": sha, "checks": checks_of(&built), "installed": contains })
+        }
+    };
     Ok(json!({
         "pr": {
             "number": pr.get("number").and_then(Value::as_u64).unwrap_or(0),
             "url": pr.get("html_url").and_then(Value::as_str).unwrap_or(""),
             "state": pr.get("state").and_then(Value::as_str).unwrap_or("open"),
-            "merged": pr.get("merged_at").is_some_and(|m| !m.is_null()),
-            "mergeCommit": pr.get("merge_commit_sha").and_then(Value::as_str).filter(|_| pr.get("merged_at").is_some_and(|m| !m.is_null())),
+            "merged": merged,
+            "mergeCommit": merge_commit,
             "head": head,
         },
         "checks": checks_of(&checks),
         "statuses": statuses_of(&statuses),
+        "release": release,
     }))
 }
 
@@ -527,6 +575,7 @@ mod tests {
     struct FakeGitHub {
         calls: Mutex<Vec<(String, String, Option<String>, Option<String>)>>,
         refuse_ref: bool,
+        merged: bool,
     }
     impl Http for FakeGitHub {
         fn send(
@@ -559,8 +608,16 @@ mod tests {
                 ("POST", "pulls") => (201, json!({ "number": 42 })),
                 ("GET", p) if p.starts_with("pulls?") => (
                     200,
-                    json!([{ "number": 42, "html_url": "https://github.com/x/pull/42", "state": "open", "merged_at": null, "merge_commit_sha": "e".repeat(40), "head": { "sha": "d".repeat(40) } }]),
+                    json!([{ "number": 42, "html_url": "https://github.com/x/pull/42", "state": if self.merged { "closed" } else { "open" }, "merged_at": if self.merged { json!("2026-12-19T10:00:00Z") } else { Value::Null }, "merge_commit_sha": "e".repeat(40), "head": { "sha": "d".repeat(40) } }]),
                 ),
+                ("GET", p) if p.starts_with("compare/") => {
+                    let app = p.rsplit("...").next().unwrap_or_default();
+                    match app.chars().next() {
+                        Some('a') => (200, json!({ "status": "ahead" })),
+                        Some('b') => (200, json!({ "status": "behind" })),
+                        _ => (404, json!({ "message": "Not Found" })),
+                    }
+                }
                 ("GET", p) if p.ends_with("/check-runs?per_page=100") => (
                     200,
                     json!({ "check_runs": [{ "name": "Forge Lab · comparaison", "status": "completed", "conclusion": "success", "html_url": "https://github.com/x/runs/1", "output": { "text": "beaucoup de texte" } }] }),
@@ -799,7 +856,7 @@ mod tests {
     #[test]
     fn suivi_resume_sans_details_inutiles() {
         let (v, http) = (vault(), FakeGitHub::default());
-        let s = status(&v, &http, "forge/lab/titre-plus-clair-0a1b2c3d").unwrap();
+        let s = status(&v, &http, "forge/lab/titre-plus-clair-0a1b2c3d", None).unwrap();
         assert_eq!(s["pr"]["number"], 42);
         assert_eq!(s["pr"]["merged"], false);
         assert_eq!(s["pr"]["mergeCommit"], Value::Null);
@@ -808,7 +865,8 @@ mod tests {
             json!({ "name": "Forge Lab · comparaison", "status": "completed", "conclusion": "success", "url": "https://github.com/x/runs/1" })
         );
         assert_eq!(s["statuses"][0]["context"], "Garde du noyau");
-        assert!(status(&v, &http, "main").is_err());
+        assert_eq!(s["release"], Value::Null);
+        assert!(status(&v, &http, "main", None).is_err());
         assert_eq!(
             token_status(&v, &http).unwrap(),
             json!({ "configured": true, "canPush": true })
@@ -817,5 +875,33 @@ mod tests {
             token_status(&MemoryVault::default(), &http).unwrap(),
             json!({ "configured": false, "canPush": false })
         );
+    }
+
+    #[test]
+    fn apres_la_fusion_construite_puis_contenue_dans_cette_application() {
+        let v = vault();
+        let http = FakeGitHub {
+            merged: true,
+            ..Default::default()
+        };
+        let branch = "forge/lab/titre-plus-clair-0a1b2c3d";
+        let merge = "e".repeat(40);
+        let s = status(&v, &http, branch, Some(&"a".repeat(40))).unwrap();
+        assert_eq!(s["pr"]["mergeCommit"], json!(merge));
+        assert_eq!(s["release"]["commit"], json!(merge));
+        assert_eq!(s["release"]["installed"], json!(true));
+        assert_eq!(s["release"]["checks"][0]["name"], "Forge Lab · comparaison");
+        let s = status(&v, &http, branch, Some(&"b".repeat(40))).unwrap();
+        assert_eq!(s["release"]["installed"], json!(false));
+        // Commit inconnu de GitHub, ou absent : « on ne sait pas », sans erreur.
+        let s = status(&v, &http, branch, Some(&"c".repeat(40))).unwrap();
+        assert_eq!(s["release"]["installed"], Value::Null);
+        let s = status(&v, &http, branch, Some("pas-un-commit")).unwrap();
+        assert_eq!(s["release"]["installed"], Value::Null);
+        let calls = http.calls.lock().unwrap();
+        assert!(calls
+            .iter()
+            .any(|(_, u, ..)| u.ends_with(&format!("commits/{merge}/check-runs?per_page=100"))));
+        assert!(calls.iter().all(|(m, ..)| m == "GET"));
     }
 }

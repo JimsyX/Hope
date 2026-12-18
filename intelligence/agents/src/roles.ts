@@ -5,6 +5,8 @@ export const AGENT_TOOLS = {
   'blueprint.read': 'Lire le Blueprint du projet',
   'ai.ask': 'Interroger un modèle via l’Intelligence Hub (politique et confidentialité appliquées)',
   'evolution.prepare': 'Préparer une proposition de modification (espace à part, jamais la version stable)',
+  'code.read': 'Lire les fichiers du brouillon que tu lui montres',
+  'draft.write': 'Écrire dans le brouillon du Code Studio, après ton clic (jamais la version stable, jamais Forge Core ni les dépendances)',
 } as const;
 export type AgentTool = keyof typeof AGENT_TOOLS;
 
@@ -51,11 +53,14 @@ export const AGENTS: Record<AgentRole, AgentDefinition> = {
     role: 'developer',
     label: 'Développeur',
     icon: '🛠️',
-    mission: 'Écrire et modifier le code, dans un espace temporaire.',
-    status: 'planned',
-    tools: ['blueprint.read', 'ai.ask', 'evolution.prepare'],
-    maxPermissions: ['project.edit', 'deps.install'],
-    instructions: `${COMMON} Tu es le Développeur.`,
+    mission: 'Proposer des modifications du code, dans le brouillon : tu relis, tu proposes, tu intègres.',
+    status: 'active',
+    tools: ['blueprint.read', 'ai.ask', 'code.read', 'draft.write'],
+    // Jamais « deps.install » (12e, ADR-109) : une dépendance passe par la voie de développement habituelle.
+    maxPermissions: ['project.edit'],
+    instructions:
+      `${COMMON} Tu es le Développeur. Tu modifies seulement les fichiers qu’on te montre, ou tu en crées de nouveaux à côté. ` +
+      'Tu ne supprimes rien, tu n’ajoutes aucune dépendance, tu n’écris aucun secret, et tu gardes le style du code existant.',
   },
   tester: {
     role: 'tester',

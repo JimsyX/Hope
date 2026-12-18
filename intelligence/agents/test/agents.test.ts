@@ -67,9 +67,12 @@ async function deps(extra: Partial<AgentDeps> = {}): Promise<AgentDeps & { stabl
 }
 
 describe('Rôles et outils', () => {
-  it('six rôles déclarés ; seuls l’Analyste et l’Architecte sont actifs', () => {
+  it('six rôles déclarés ; l’Analyste, l’Architecte et le Développeur sont actifs', () => {
     expect(Object.keys(AGENTS)).toHaveLength(6);
-    expect(Object.values(AGENTS).filter((a) => a.status === 'active').map((a) => a.role).sort()).toEqual(['analyst', 'architect']);
+    expect(Object.values(AGENTS).filter((a) => a.status === 'active').map((a) => a.role).sort()).toEqual(['analyst', 'architect', 'developer']);
+    // Le Développeur ne peut jamais demander d'installer une dépendance, ni préparer seul une proposition.
+    expect(AGENTS.developer.maxPermissions).toEqual(['project.edit']);
+    expect(AGENTS.developer.tools).not.toContain('evolution.prepare');
     expect(AGENTS.analyst.maxPermissions).toEqual([]);
     expect(AGENTS.analyst.tools).not.toContain('evolution.prepare');
   });
@@ -78,7 +81,9 @@ describe('Rôles et outils', () => {
     const d = await deps();
     const analyst = toolbox('analyst', d);
     await expect(analyst.proposeBlueprint('x', '{}')).rejects.toBeInstanceOf(AgentToolDenied);
-    await expect(toolbox('developer', d).readBlueprint()).rejects.toBeInstanceOf(AgentToolDenied);
+    await expect(toolbox('tester', d).readBlueprint()).rejects.toBeInstanceOf(AgentToolDenied);
+    expect(() => toolbox('architect', d).readFiles(['a.ts'])).toThrow(AgentToolDenied);
+    await expect(toolbox('architect', d).writeDraft({ 'a.ts': 'x' })).rejects.toBeInstanceOf(AgentToolDenied);
     expect('integrate' in toolbox('architect', d)).toBe(false);
   });
 

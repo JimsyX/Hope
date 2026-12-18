@@ -3,3 +3,4 @@ export * from './roles.ts';
 export * from './toolbox.ts';
 export * from './analyst.ts';
 export * from './architect.ts';
+export * from './developer.ts';

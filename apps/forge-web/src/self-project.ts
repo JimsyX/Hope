@@ -2,8 +2,9 @@
 // Ce fichier est Forge Core (voir forge.zones.json) : il décide ce qui est copié, ce qui est
 // modifiable et quels contrôles s'appliquent. Il ne dépend pas du navigateur (testé dans tests/integration).
 import { namespaced, parseZoneMap, zoneOf, type Gate, type StorageAdapter, type Zone } from '@eco/core';
+import { BUILDER_MODULES_DIR, checkBuilderModule, newBuilderModule, type NewBuilderModuleInput } from '@eco/contracts';
 import { CodeWorkspace, normalizePath } from '@eco/code-studio';
-import { downloadSnapshot, Evolution, MemoryRepository, noSecretsCheck, syntaxCheck, zonesCheck, type FileTree, type Snapshot, type SnapshotTransport, type StagedChange } from '@eco/evolution';
+import { downloadSnapshot, Evolution, MemoryRepository, noSecretsCheck, syntaxCheck, zonesCheck, type Check, type FileTree, type Snapshot, type SnapshotTransport, type StagedChange } from '@eco/evolution';
 import { buildPatch, changedFiles, labBranch, prBody, pushDigest, pushProblems, pushTarget, reportSummary, runLab, trackLab, type LabGitHubStatus, type LabReport, type LabTrack, type PushRequest, type PushResult } from '@eco/lab';
 import zonesText from '../../../forge.zones.json?raw';
 import { SPACES } from './project-spaces.ts';
@@ -124,6 +125,25 @@ export interface SelfDeps {
   now?: () => Date;
 }
 
+/** Contrôle « Modules de Builder » : chaque dossier `modules/<nom>/` touché doit respecter sa fiche (ADR-108). */
+export function builderModulesCheck(): Check {
+  const MODULE = /^modules\/([^/]+)\/(.+)$/;
+  return {
+    name: 'Modules de Builder',
+    run({ proposed, diff }) {
+      const folders = new Set(diff.files.map((f) => MODULE.exec(f.path)?.[1]).filter((x): x is string => !!x));
+      const issues = [];
+      for (const folder of [...folders].sort()) {
+        const prefix = `${BUILDER_MODULES_DIR}/${folder}/`;
+        const files = Object.fromEntries(Object.entries(proposed).filter(([p]) => p.startsWith(prefix)).map(([p, c]) => [p.slice(prefix.length), c]));
+        if (Object.keys(files).length === 0) continue; // module supprimé
+        for (const p of checkBuilderModule(folder, files).problems) issues.push({ level: 'error' as const, message: `${p.path} : ${p.message}` });
+      }
+      return issues;
+    },
+  };
+}
+
 const sameTree = (a: FileTree, b: FileTree) => {
   const ka = Object.keys(a);
   return ka.length === Object.keys(b).length && ka.every((k) => a[k] === b[k]);
@@ -139,7 +159,7 @@ export function createSelfProject(deps: SelfDeps) {
     target: SELF_ID,
     label: 'Forge (code de Forge)',
     // Le Blueprint du dépôt décrit tout l'écosystème : ici, seuls comptent les zones, les secrets et la syntaxe.
-    checks: [zonesCheck(ZONES), noSecretsCheck(), syntaxCheck()],
+    checks: [zonesCheck(ZONES), noSecretsCheck(), syntaxCheck(), builderModulesCheck()],
     now,
   });
   let workspace: Promise<CodeWorkspace> | null = null;
@@ -187,6 +207,18 @@ export function createSelfProject(deps: SelfDeps) {
     const record: LabRecord = { change, report, status: 'tested' };
     await saveRecord(record);
     return record;
+  }
+
+  function openWorkspace(): Promise<CodeWorkspace> {
+    if (!workspace) {
+      workspace = (async () => {
+        if (!(await repo.resolve('main'))) throw new Error('Le code de Forge n’est pas encore téléchargé.');
+        // Sans augmentation automatique de version : forge.blueprint.json est Core (gestionnaire des versions).
+        return lockCore(await CodeWorkspace.open({ evolution, storage: namespaced(deps.storage, SPACES.code(SELF_ID)), versionBump: false }));
+      })();
+      workspace.catch(() => (workspace = null));
+    }
+    return workspace;
   }
 
   return {
@@ -336,16 +368,20 @@ export function createSelfProject(deps: SelfDeps) {
     },
 
     /** Brouillon du Code Studio sur le code de Forge : seuls les fichiers Builder sont modifiables. */
-    workspace(): Promise<CodeWorkspace> {
-      if (!workspace) {
-        workspace = (async () => {
-          if (!(await repo.resolve('main'))) throw new Error('Le code de Forge n’est pas encore téléchargé.');
-          // Sans augmentation automatique de version : forge.blueprint.json est Core (gestionnaire des versions).
-          return lockCore(await CodeWorkspace.open({ evolution, storage: namespaced(deps.storage, SPACES.code(SELF_ID)), versionBump: false }));
-        })();
-        workspace.catch(() => (workspace = null));
-      }
-      return workspace;
+    workspace: openWorkspace,
+
+    /**
+     * Assistant « Nouveau module » (12e) : met dans le brouillon les fichiers d'un module créé avec
+     * Forge Builder (fiche, code, notice, test). Rien n'est activé : le module passe par Forge Lab,
+     * ta fusion, puis ton accord « Activer un module créé avec Forge ».
+     */
+    async newModule(input: NewBuilderModuleInput): Promise<string[]> {
+      const files = newBuilderModule(input);
+      const ws = await openWorkspace();
+      const dir = `${BUILDER_MODULES_DIR}/${input.folder.trim()}/`;
+      if (ws.files().some((p) => p.startsWith(dir))) throw new Error(`Un module « ${input.folder.trim()} » existe déjà dans le brouillon.`);
+      for (const [path, content] of Object.entries(files)) await ws.create(path, content);
+      return Object.keys(files);
     },
   };
 }

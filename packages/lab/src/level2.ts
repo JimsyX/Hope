@@ -15,6 +15,8 @@ export const CHECKS = {
   web: 'Web · types, tests, build, parcours complets',
   compare: 'Forge Lab · comparaison',
   apk: 'Forge Lab · APK',
+  /** La nouvelle version de Forge, construite sur main après ta fusion (android.yml). */
+  release: 'APK Android (téléphones ARM 64 et 32 bits)',
 } as const;
 
 const slug = (title: string) =>
@@ -127,12 +129,17 @@ export interface LabGitHubStatus {
   pr: { number: number; url: string; state: 'open' | 'closed'; merged: boolean; mergeCommit: string | null; head: string } | null;
   checks: { name: string; status: string; conclusion: string | null; url: string }[];
   statuses: { context: string; state: string; description: string }[];
+  /**
+   * Après ta fusion (12e) : les constructions sur le commit de fusion, et si CETTE application
+   * le contient (comparaison avec le commit embarqué à sa construction ; null : impossible à savoir).
+   */
+  release?: { commit: string; checks: LabGitHubStatus['checks']; installed: boolean | null } | null;
 }
 
 export type TrackState = 'ok' | 'fail' | 'running' | 'waiting';
 
 export interface TrackStep {
-  id: 'guard' | 'web' | 'compare' | 'apk' | 'merge';
+  id: 'guard' | 'web' | 'compare' | 'apk' | 'merge' | 'built' | 'installed';
   title: string;
   state: TrackState;
   summary: string;
@@ -141,7 +148,7 @@ export interface TrackStep {
 
 export interface LabTrack {
   /** Où en est l'amélioration. */
-  phase: 'en-cours' | 'bloquee' | 'prete' | 'fusionnee' | 'fermee';
+  phase: 'en-cours' | 'bloquee' | 'prete' | 'fusionnee' | 'construite' | 'installee' | 'fermee';
   steps: TrackStep[];
 }
 
@@ -182,8 +189,32 @@ export function trackLab(status: LabGitHubStatus): LabTrack {
         : { id: 'merge', title: 'Ta décision', state: 'waiting', summary: 'En attente de ta relecture et de ta fusion sur GitHub.', url: pr.url };
   steps.push(merge);
   const checks = steps.slice(0, 4);
+
+  // Jusqu'à la nouvelle version : construite sur main, puis installée (cette application la contient).
+  const release = pr?.merged ? status.release : null;
+  const built: TrackStep = !pr?.merged
+    ? { id: 'built', title: 'Nouvelle version construite', state: 'waiting', summary: 'Après ta fusion.' }
+    : !release
+      ? { id: 'built', title: 'Nouvelle version construite', state: 'waiting', summary: 'Construction pas encore visible.' }
+      : checkStep('built', 'Nouvelle version construite', { ...status, checks: release.checks }, CHECKS.release, {
+          ok: 'Le nouvel APK de Forge est prêt (page « Actions » › Android sur GitHub).',
+          fail: 'La construction de la nouvelle version a échoué.',
+        });
+  const installed: TrackStep = !pr?.merged
+    ? { id: 'installed', title: 'Installée', state: 'waiting', summary: 'Après la construction.' }
+    : release?.installed === true
+      ? { id: 'installed', title: 'Installée', state: 'ok', summary: 'Cette application contient l’amélioration.' }
+      : release?.installed === false
+        ? { id: 'installed', title: 'Installée', state: 'waiting', summary: 'Pas encore sur cet appareil : installe la nouvelle version.' }
+        : { id: 'installed', title: 'Installée', state: 'waiting', summary: 'Impossible à savoir pour cette application (construite à partir d’un commit inconnu de GitHub).' };
+  steps.push(built, installed);
+
   const phase: LabTrack['phase'] = pr?.merged
-    ? 'fusionnee'
+    ? installed.state === 'ok'
+      ? 'installee'
+      : built.state === 'ok'
+        ? 'construite'
+        : 'fusionnee'
     : pr?.state === 'closed'
       ? 'fermee'
       : checks.some((s) => s.state === 'fail')

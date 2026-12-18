@@ -99,6 +99,28 @@ test('les Coulisses montrent les 17 modules actifs', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('module créé avec Forge : désactivé, activé seulement avec ton accord, puis réactivé au démarrage', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/#/coulisses');
+  const card = page.locator('[data-module="builder.exemple"]');
+  await expect(card).toContainText('désactivé');
+  // Un refus n'active rien.
+  await card.getByRole('button', { name: /Activer/ }).click();
+  await decide(page, 'Refuser', /Activer un module créé avec Forge[\s\S]*builder\.exemple@0\.1\.0#[0-9a-f]{64}/);
+  await expect(page.getByRole('alert')).toContainText(/refus/i);
+  await expect(card).toContainText('désactivé');
+  await card.getByRole('button', { name: /Activer/ }).click();
+  await decide(page, 'Approuver', /ni réseau, ni fichiers/);
+  await expect(card).toContainText('actif');
+  // Au prochain démarrage, son contenu n'ayant pas changé, il est réactivé sans redemander.
+  await page.reload();
+  await expect(page.locator('[data-module="builder.exemple"]')).toContainText('actif');
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await page.locator('[data-module="builder.exemple"]').getByRole('button', { name: 'Désactiver' }).click();
+  await expect(page.locator('[data-module="builder.exemple"]')).toContainText('désactivé');
+  expect(errors).toEqual([]);
+});
+
 test('questionnaire → projet → versions → retour arrière → export', async ({ page }) => {
   const errors = watchErrors(page);
   await createProject(page);
@@ -535,7 +557,9 @@ test('Agents : l’Analyste lit, l’Architecte propose, tu décides', async ({ 
 test('Intelligence Hub : un modèle local répond, et l’Architecte propose à partir d’un objectif', async ({ page }) => {
   const errors = watchErrors(page);
   const seen = await fakeOllama(page, (body) =>
-    body.format === 'json'
+    body.format === 'json' && body.messages.some((m) => m.content.includes('Modification demandée'))
+      ? JSON.stringify({ summary: 'Une fonction pour vider la liste, dans un nouveau fichier.', files: [{ path: 'src/vider.ts', content: 'export const vider = (liste: string[]) => liste.splice(0);\n' }] })
+      : body.format === 'json'
       ? JSON.stringify({ title: 'Lucioles cachées', explanation: 'Donner envie d’explorer.', features: [{ name: 'Lucioles à collectionner', description: 'Des lucioles cachées dans chaque niveau' }] })
       : 'Une luciole veille, la forêt s’éclaire doucement.',
   );
@@ -565,6 +589,23 @@ test('Intelligence Hub : un modèle local répond, et l’Architecte propose à 
   expect(seen.at(-1)!.messages.map((m) => m.content).join('\n')).toContain('Donner envie d’explorer');
   await page.getByRole('link', { name: 'ouvre l’onglet Blueprint' }).click();
   await expect(page.getByText('Proposition : Architecte : Lucioles cachées')).toBeVisible();
+
+  // Le Développeur (12e) : il propose, tu relis, et rien ne va dans le brouillon sans ton clic.
+  await openSection(page, 'Code');
+  await page.getByLabel('Nouveau fichier').fill('src/liste.ts');
+  await page.getByRole('button', { name: 'Créer' }).click();
+  await expect(page.locator('.studio-bar')).toContainText('src/liste.ts');
+  await openSection(page, 'Agents');
+  await page.getByLabel('Modification demandée').fill('Ajouter une fonction pour vider la liste');
+  await page.getByLabel('Chercher un fichier à montrer au Développeur').fill('liste');
+  await page.getByRole('checkbox', { name: /src\/liste\.ts/ }).check();
+  await click(page, 'Demander au Développeur');
+  const proposal = page.getByRole('region', { name: 'Proposition du Développeur' });
+  await expect(proposal).toContainText('Vérifiée');
+  await expect(proposal.getByLabel('Différences dans src/vider.ts')).toContainText('+ export const vider');
+  expect(seen.at(-1)!.messages.map((m) => m.content).join('\n')).toContain('--- src/liste.ts');
+  await click(page, 'Mettre dans le brouillon');
+  await expect(page.getByText('1 fichier(s) dans le brouillon')).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -1116,5 +1157,14 @@ test('Améliorer Forge : le code de Forge s’ouvre dans Forge, Builder modifiab
   await expect(page.getByText('3 fichiers copiés')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Mettre à jour depuis GitHub' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Proposition : Titre de la page Projets' }).getByLabel('Rapport de Forge Lab')).toContainText('Prête');
+
+  // Assistant « Nouveau module » (12e) : les fichiers du module arrivent dans le brouillon, rien n'est activé.
+  await page.getByLabel('Nom du dossier').fill('minuteur');
+  await page.getByLabel('Titre', { exact: true }).fill('Minuteur de concentration');
+  await page.getByLabel('Ce qu’il fait').fill('Compte le temps passé sur un projet.');
+  await click(page, 'Préparer le module');
+  await expect(page.getByRole('status').filter({ hasText: 'Ajouté au brouillon' })).toContainText('modules/minuteur/module.json');
+  // Le Développeur est là aussi, pour Forge lui-même.
+  await expect(page.getByRole('heading', { name: '🛠️ Développeur' })).toBeVisible();
   expect(errors).toEqual([]);
 });

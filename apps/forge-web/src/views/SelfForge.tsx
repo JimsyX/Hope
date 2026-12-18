@@ -3,6 +3,8 @@ import type { StagedChange } from '@eco/evolution';
 import type { LabStep, LabTrack, TrackState } from '@eco/lab';
 import { useCallback, useEffect, useState } from 'react';
 import { explain } from '../components/Draft.tsx';
+import { DeveloperPanel } from '../components/DeveloperPanel.tsx';
+import { NewModule } from '../components/NewModule.tsx';
 import { Badge, Card } from '../components/ui.tsx';
 import { loadDesktop, saveFile } from '../platform.ts';
 import { selfProject } from '../self.ts';
@@ -11,6 +13,7 @@ import { Studio } from './CodeStudio.tsx';
 
 const date = (iso: string) => (iso ? new Date(iso).toLocaleString('fr-CA', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
 const locked = (path: string) => zoneOfPath(path) !== 'builder';
+const writable = (path: string) => zoneOfPath(path) === 'builder';
 
 /** Page « Améliorer Forge » : le code de Forge ouvert dans Forge (Forge Builder modifiable, Forge Core en lecture seule). */
 export default function SelfForge() {
@@ -106,6 +109,8 @@ export default function SelfForge() {
 
       {ws && <LabCard ws={ws} />}
       {ws && selfProject().lab.canSend && <GitHubCard />}
+      {ws && <NewModule />}
+      {ws && <DeveloperPanel ws={ws} projectId={SELF_ID} canWrite={writable} />}
 
       {ws && (
         <Studio
@@ -145,6 +150,8 @@ const PHASE: Record<LabTrack['phase'], string> = {
   bloquee: 'Bloquée : ne pas fusionner en l’état',
   prete: 'Tout est vert : à toi de relire et de fusionner sur GitHub',
   fusionnee: 'Fusionnée dans main',
+  construite: 'Fusionnée, et la nouvelle version de Forge est construite : installe-la',
+  installee: 'Installée : cette application contient l’amélioration',
   fermee: 'Fermée sans fusion',
 };
 

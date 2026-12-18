@@ -1,5 +1,7 @@
 import type { ModuleInfo } from '@eco/core';
 import { FORGE_MODULES as M } from '@eco/forge';
+import { BUILD_COMMIT } from '../build-info.ts';
+import { BuilderModules } from '../components/BuilderModules.tsx';
 import { Badge, maturityTone } from '../components/ui.tsx';
 import { forge, useAsync, useForgeTick } from '../forge.ts';
 import { href } from '../router.ts';
@@ -68,6 +70,9 @@ export default function Coulisses() {
         <div className="stat"><strong>{tools.length}</strong><span>outils</span></div>
         <div className="stat"><strong>{projects.data?.length ?? '…'}</strong><span>projets</span></div>
         <a className="stat" href="#/mises-a-jour"><strong>{updates.data?.length ?? '…'}</strong><span>mises à jour disponibles</span></a>
+        <div className="stat" title="Le commit de Forge à partir duquel cette application a été construite">
+          <strong><code>{BUILD_COMMIT ? BUILD_COMMIT.slice(0, 7) : '—'}</code></strong><span>version du code</span>
+        </div>
       </div>
 
       {problems.length > 0 && (
@@ -88,6 +93,8 @@ export default function Coulisses() {
           </div>
         )}
       </div>
+
+      <BuilderModules />
 
       <h2>Outils</h2>
       <p className="muted">Les studios avec lesquels tu crées. « Prévu » signifie conçu et planifié, pas encore construit.</p>

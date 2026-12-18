@@ -30,13 +30,14 @@ export const DEFAULT_POLICY: Record<PermissionKind, Record<ActorKind, Decision>>
   'net.download': { human: 'ask', module: 'ask', system: 'ask', agent: 'ask' },
   'lab.approve': { human: 'ask', module: 'deny', system: 'deny', agent: 'deny' },
   'github.push': { human: 'ask', module: 'deny', system: 'deny', agent: 'deny' },
+  'module.enable': { human: 'ask', module: 'deny', system: 'deny', agent: 'deny' },
 };
 
 /** Ces permissions demandent toujours une approbation : aucune règle ne peut les autoriser d'office. */
-export const ALWAYS_ASK: readonly PermissionKind[] = ['deploy', 'ai.cloud.sensitive', 'lab.approve', 'github.push'];
+export const ALWAYS_ASK: readonly PermissionKind[] = ['deploy', 'ai.cloud.sensitive', 'lab.approve', 'github.push', 'module.enable'];
 
 /** Ces permissions ne peuvent être demandées que par l'humain lui-même (jamais par un agent ou un module). */
-export const HUMAN_ONLY: readonly PermissionKind[] = ['lab.approve', 'github.push'];
+export const HUMAN_ONLY: readonly PermissionKind[] = ['lab.approve', 'github.push', 'module.enable'];
 
 export const isPermissionKind = (k: string): k is PermissionKind => (PERMISSION_KINDS as readonly string[]).includes(k);
 

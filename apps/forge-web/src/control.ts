@@ -73,6 +73,7 @@ export const KIND_LABELS: Record<string, { label: string; icon: string }> = {
   'net.download': { label: 'Télécharger depuis Internet', icon: '⬇️' },
   'lab.approve': { label: 'Approuver une amélioration de Forge', icon: '🧪' },
   'github.push': { label: 'Envoyer une amélioration sur GitHub', icon: '🚀' },
+  'module.enable': { label: 'Activer un module créé avec Forge', icon: '🧩' },
 };
 
 export const AUDIT_LABELS: Record<string, string> = {

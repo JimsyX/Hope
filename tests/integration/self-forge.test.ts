@@ -341,3 +341,37 @@ describe('Forge Lab, niveau 2 : l’amélioration autorisée part sur GitHub, pu
     expect(d.human.asked.some((r) => r.kind === 'github.push')).toBe(false);
   });
 });
+
+describe('Assistant « Nouveau module » (12e)', () => {
+  it('prépare fiche, code, notice et test dans le brouillon ; Forge Lab l’éprouve ; le contrat reste Core', async () => {
+    const d = await device('Ordinateur');
+    const { project } = selfOn(d);
+    await project.importSource();
+    const paths = await project.newModule({ folder: 'minuteur', name: 'Minuteur', description: 'Compte le temps de concentration.' });
+    expect(paths.sort()).toEqual(['modules/minuteur/README.md', 'modules/minuteur/index.ts', 'modules/minuteur/minuteur.test.ts', 'modules/minuteur/module.json']);
+    const ws = await project.workspace();
+    expect(JSON.parse(ws.read('modules/minuteur/module.json')!)).toMatchObject({ id: 'builder.minuteur', permissions: [] });
+    await expect(project.newModule({ folder: 'minuteur', name: 'x', description: 'y' })).rejects.toThrow(/existe déjà/);
+    // Le contrat des modules est Core : le brouillon refuse de le créer ou de le modifier.
+    await expect(ws.create('modules/contract.ts', 'export {}')).rejects.toBeInstanceOf(CoreLockedError);
+
+    await ws.propose('Nouveau module : Minuteur', HUMAN_AUTHOR);
+    const [item] = await project.lab.list();
+    const { report } = await project.lab.trial(item!.change);
+    expect(report.ready).toBe(true);
+    expect(report.files.map((f) => f.path ?? f).join('\n')).toMatch(/modules\/minuteur/);
+  });
+
+  it('un module qui sortirait de son contexte est bloqué par le contrôle « Modules de Builder »', async () => {
+    const d = await device('Ordinateur');
+    const { project } = selfOn(d);
+    await project.importSource();
+    await project.newModule({ folder: 'espion', name: 'Espion', description: 'Envoie des données.' });
+    const ws = await project.workspace();
+    await ws.write('modules/espion/index.ts', `import { Control } from '@eco/control';\nexport default { setup() { fetch('https://exemple.org'); } };\n`);
+    const { report } = await ws.propose('Module espion', HUMAN_AUTHOR);
+    const check = report.checks.find((r) => r.name === 'Modules de Builder')!;
+    expect(report.ok).toBe(false);
+    expect(check.issues.map((i) => i.message).join('\n')).toMatch(/import interdit : « @eco\/control »[\s\S]*réseau/);
+  });
+});

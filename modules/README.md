@@ -1,8 +1,15 @@
 # Modules créés avec Forge Builder
 
-Ce dossier fait partie de **Forge Builder** (voir [forge.zones.json](../forge.zones.json) et
-[docs/DOGFOODING.md](../docs/DOGFOODING.md)) : Forge pourra y créer de nouveaux modules
-(étape 12e), toujours éprouvés par Forge Lab et intégrés seulement avec ton autorisation.
+Ce dossier fait partie de **Forge Builder** (voir [forge.zones.json](../forge.zones.json)). Chaque
+module vit dans `modules/<nom>/` : `module.json` (la fiche), `index.ts` (le module), `README.md`
+(la notice) et au moins un test `<nom>.test.ts`. Le mode d'emploi complet est dans
+[docs/DOGFOODING.md](../docs/DOGFOODING.md) § 5 quinquies.
 
-Un module n'ajoute pas de dépendance par lui-même : les fichiers `package.json` restent protégés
-(Forge Core), une nouvelle dépendance passe par la voie de développement habituelle.
+- Le plus simple : « Améliorer Forge » › **Nouveau module**, qui prépare ces fichiers.
+- Un module démarre **désactivé** ; son activation est demandée (« Activer un module créé avec Forge »).
+- Il ne demande aucune permission, n'importe que ses propres fichiers et les types de
+  [`contract.ts`](contract.ts) (Forge Core, non modifiable depuis Forge), et ne touche ni au réseau,
+  ni au stockage du navigateur, ni au backend.
+- Un module n'ajoute pas de dépendance : les fichiers `package.json` restent protégés (Forge Core).
+
+Exemple : [`exemple/`](exemple/), un compteur.

@@ -14,6 +14,7 @@ export default defineConfig({
       'tests/zones/**/*.test.ts',
       'apps/*/test/**/*.test.ts',
       'brands/*/apps/*/test/**/*.test.ts',
+      'modules/*/*.test.ts',
     ],
     environment: 'node',
   },

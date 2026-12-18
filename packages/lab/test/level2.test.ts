@@ -108,7 +108,7 @@ describe('Forge Lab niveau 2 : suivre l’amélioration envoyée', () => {
   it('tout est vert : prête, en attente de ta fusion', () => {
     const t = trackLab(status());
     expect(t.phase).toBe('prete');
-    expect(t.steps.map((s) => [s.id, s.state])).toEqual([['guard', 'ok'], ['web', 'ok'], ['compare', 'ok'], ['apk', 'ok'], ['merge', 'waiting']]);
+    expect(t.steps.map((s) => [s.id, s.state])).toEqual([['guard', 'ok'], ['web', 'ok'], ['compare', 'ok'], ['apk', 'ok'], ['merge', 'waiting'], ['built', 'waiting'], ['installed', 'waiting']]);
   });
 
   it('une vérification échoue ou la Garde refuse : bloquée', () => {
@@ -125,5 +125,24 @@ describe('Forge Lab niveau 2 : suivre l’amélioration envoyée', () => {
     expect(trackLab(running).phase).toBe('en-cours');
     expect(trackLab(status({ pr: { number: 42, url: 'u', state: 'closed', merged: true, mergeCommit: 'e'.repeat(40), head: 'd'.repeat(40) } })).phase).toBe('fusionnee');
     expect(trackLab(status({ pr: { number: 42, url: 'u', state: 'closed', merged: false, mergeCommit: null, head: 'd'.repeat(40) } })).phase).toBe('fermee');
+  });
+
+  it('après ta fusion : construite sur main, puis installée (cette application contient le commit de fusion)', () => {
+    const merged = { number: 42, url: 'u', state: 'closed' as const, merged: true, mergeCommit: 'e'.repeat(40), head: 'd'.repeat(40) };
+    const release = (conclusion: string | null, installed: boolean | null) => ({
+      commit: 'e'.repeat(40),
+      checks: [{ name: CHECKS.release, status: conclusion ? 'completed' : 'in_progress', conclusion, url: 'r1' }],
+      installed,
+    });
+    expect(trackLab(status({ pr: merged, release: null })).phase).toBe('fusionnee');
+    expect(trackLab(status({ pr: merged, release: release(null, false) })).steps.find((s) => s.id === 'built')!.state).toBe('running');
+    const built = trackLab(status({ pr: merged, release: release('success', false) }));
+    expect(built.phase).toBe('construite');
+    expect(built.steps.find((s) => s.id === 'installed')).toMatchObject({ state: 'waiting', summary: expect.stringMatching(/Pas encore/) });
+    expect(trackLab(status({ pr: merged, release: release('failure', null) })).steps.find((s) => s.id === 'built')!.state).toBe('fail');
+    expect(trackLab(status({ pr: merged, release: release('success', null) })).steps.find((s) => s.id === 'installed')!.summary).toMatch(/Impossible à savoir/);
+    const done = trackLab(status({ pr: merged, release: release('success', true) }));
+    expect(done.phase).toBe('installee');
+    expect(done.steps.map((s) => s.state).slice(-3)).toEqual(['ok', 'ok', 'ok']);
   });
 });

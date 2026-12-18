@@ -1,4 +1,5 @@
 import react from '@vitejs/plugin-react';
+import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { defineConfig, type Plugin } from 'vite';
 
@@ -43,8 +44,24 @@ function frozenPrototype(): Plugin {
   };
 }
 
+/**
+ * Commit de cette construction (12e, ADR-110) : sur GitHub, celui de la construction ; ailleurs, celui
+ * du dépôt local. Il permet de savoir si une amélioration fusionnée est « installée ». Jamais de secret.
+ */
+function buildCommit(): string {
+  const fromEnv = process.env.FORGE_COMMIT ?? process.env.GITHUB_SHA ?? '';
+  if (/^[0-9a-f]{40}$/.test(fromEnv)) return fromEnv;
+  try {
+    const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return /^[0-9a-f]{40}$/.test(head) ? head : '';
+  } catch {
+    return '';
+  }
+}
+
 export default defineConfig({
   plugins: [react(), frozenPrototype()],
+  define: { __FORGE_COMMIT__: JSON.stringify(buildCommit()) },
   server: { port: 3001, host: '0.0.0.0' },
   optimizeDeps: {
     esbuildOptions: {
