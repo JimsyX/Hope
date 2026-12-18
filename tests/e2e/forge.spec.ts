@@ -29,9 +29,9 @@ async function decide(page: Page, verdict: 'Approuver' | 'Refuser', expected: Re
   await expect(dialog).toBeHidden();
 }
 
-/** Crée le projet « Luciole » via le questionnaire. */
+/** Crée le projet « Luciole » via le questionnaire complet (« Toutes les questions »). */
 async function createProject(page: Page) {
-  await page.goto('/#/nouveau');
+  await page.goto('/#/questions');
   await click(page, 'Jeu vidéo');
   await page.locator('textarea').fill('Un jeu de plateforme où une luciole éclaire la forêt');
   await click(page, 'Continuer');
@@ -190,11 +190,103 @@ test('l’assistant répond sans erreur', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('création rapide : une phrase, trois questions au plus, projet prêt', async ({ page }) => {
+  const errors = watchErrors(page);
+  let clicks = 0;
+  const tap = async (name: string | RegExp) => {
+    clicks++;
+    await page.getByRole('button', { name }).first().click();
+  };
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: /Que veux-tu forger/ })).toBeVisible();
+  const started = Date.now();
+  await page.getByLabel('Ton idée').fill('une appli pour suivre mes plantes');
+  await page.keyboard.press('Enter');
+
+  // Forge montre ce qu'il a compris, et chaque élément se corrige.
+  const understood = page.getByRole('region', { name: 'Forge a compris' });
+  await expect(understood.getByRole('button', { name: /Application mobile/ })).toBeVisible();
+  await expect(understood.getByRole('button', { name: /Listes, fiches, tableaux/ })).toBeVisible();
+
+  // Au plus trois questions, une par écran.
+  let asked = 0;
+  while (await page.getByText(/Question \d sur 3 au plus/).isVisible()) {
+    asked++;
+    expect(asked).toBeLessThanOrEqual(3);
+    const question = page.locator('.question');
+    const multi = await question.getByRole('button', { name: /Continuer/ }).count();
+    if (multi) {
+      if (await question.getByRole('button', { name: /Continuer/ }).isDisabled()) {
+        clicks++;
+        await question.locator('.choice').first().click();
+      }
+      clicks++;
+      await question.getByRole('button', { name: /Continuer/ }).click();
+    } else {
+      clicks++;
+      await question.locator('.choice').first().click();
+    }
+  }
+  expect(asked).toBeGreaterThan(0);
+
+  // Nom proposé à partir de l'idée, réglages par défaut visibles.
+  await expect(page.getByLabel('Nom du projet')).toHaveValue('Mes plantes');
+  await expect(page.getByText(/Choisi pour toi/)).toBeVisible();
+  await tap(/^Forger/);
+  await expect(page.getByRole('heading', { name: 'Ton projet est prêt' })).toBeVisible({ timeout: 5_000 });
+  for (const step of ['Idée comprise', 'Outils choisis', 'Plan préparé', 'Contrôles', 'Projet enregistré']) await expect(page.getByText(step, { exact: true })).toBeVisible();
+  clicks++;
+  await page.getByRole('link', { name: /Ouvrir mon projet/ }).click();
+  await expect(page.getByRole('heading', { name: /Mes plantes/ })).toBeVisible();
+
+  // Moins d'une minute, et peu de gestes : la phrase, au plus 6 clics de questions, Forger, Ouvrir.
+  expect(Date.now() - started).toBeLessThan(60_000);
+  expect(clicks).toBeLessThanOrEqual(8);
+  expect(errors).toEqual([]);
+});
+
+test('création rapide : un modèle, puis correction d’un choix', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: /Plateforme 2D/ }).click();
+  // Un modèle ne pose aucune question : on arrive directement au nom.
+  await expect(page.getByLabel('Nom du projet')).toHaveValue('Mon jeu de plateforme');
+  // Corriger un élément compris : passer le jeu en 3D.
+  await page.getByRole('region', { name: 'Forge a compris' }).getByRole('button', { name: /^2D/ }).click();
+  await page.locator('.question').getByRole('button', { name: '3D' }).click();
+  await expect(page.getByRole('region', { name: 'Forge a compris' }).getByRole('button', { name: /^3D/ })).toBeVisible();
+  await page.getByLabel('Nom du projet').fill('Saut de braise');
+  await page.getByRole('button', { name: /^Forger/ }).click();
+  await page.getByRole('link', { name: /Ouvrir mon projet/ }).click();
+  await expect(page.getByRole('heading', { name: /Saut de braise/ })).toBeVisible();
+  // Le projet apparaît ensuite dans « Reprendre ».
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Reprendre' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Saut de braise/ })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('création rapide : idée non reconnue, puis « Toutes les questions » reprend ce qui est compris', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/');
+  await page.getByLabel('Ton idée').fill('un truc sympa');
+  await page.getByRole('button', { name: /^Forger/ }).click();
+  // Le type n'a pas été compris : c'est la première question.
+  await expect(page.getByRole('heading', { name: 'Que voulez-vous créer ?' })).toBeVisible();
+  await page.locator('.question').getByRole('button', { name: /Podcast/ }).click();
+  await page.getByRole('button', { name: 'Toutes les questions' }).click();
+  await expect(page.getByRole('heading', { name: 'Toutes les questions' })).toBeVisible();
+  // Le questionnaire complet ne repose pas la question du type.
+  await expect(page.getByRole('heading', { name: 'Que voulez-vous créer ?' })).toBeHidden();
+  await expect(page.getByRole('link', { name: 'Créer', exact: true }).first()).toHaveAttribute('aria-current', 'page');
+  expect(errors).toEqual([]);
+});
+
 test('affichage mobile : onglets en bas et feuille « Plus »', async ({ page }) => {
   const errors = watchErrors(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Que voulez-vous créer ?' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Que veux-tu forger/ })).toBeVisible();
   const tabs = page.getByRole('navigation', { name: 'Navigation (téléphone)' });
   await expect(page.getByRole('navigation', { name: 'Navigation principale' })).toBeHidden();
   // La barre d'onglets reste collée en bas de l'écran.
@@ -221,7 +313,7 @@ test('palette d’actions (Ctrl K) et polices intégrées', async ({ page }) => 
     if (!['localhost', '127.0.0.1'].includes(url.hostname) && url.protocol.startsWith('http')) external.push(r.url());
   });
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Que voulez-vous créer ?' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Que veux-tu forger/ })).toBeVisible();
   await page.keyboard.press('Control+k');
   const palette = page.getByRole('dialog', { name: 'Palette d’actions' });
   await expect(palette).toBeVisible();

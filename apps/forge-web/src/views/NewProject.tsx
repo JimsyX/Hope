@@ -1,11 +1,15 @@
 import type { AnswerValue, Question, QuestionnaireSession } from '@eco/core';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { QuestionStep } from '../components/QuestionStep.tsx';
+import { clearHandOff, peekHandOff } from '../handoff.ts';
 import { forge } from '../forge.ts';
 import { navigate } from '../router.ts';
 
 export default function NewProject() {
   const core = forge.core();
-  const session = useMemo<QuestionnaireSession>(() => core.startQuestionnaire(), [core]);
+  // Reprend ce que la création rapide a déjà compris, s'il y en a.
+  const session = useMemo<QuestionnaireSession>(() => core.startQuestionnaire(peekHandOff()), [core]);
+  useEffect(clearHandOff, []);
   const [, setRev] = useState(0);
   const [history, setHistory] = useState<string[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
@@ -51,7 +55,8 @@ export default function NewProject() {
     <div className="page page-narrow">
       <header className="page-head">
         <div>
-          <h1>Nouveau projet</h1>
+          <p className="eyebrow"><a href="#/">← Création rapide</a></p>
+          <h1>Toutes les questions</h1>
           <p className="lead">{core.questionnaire.description}</p>
         </div>
       </header>
@@ -60,7 +65,7 @@ export default function NewProject() {
       </div>
 
       {shown ? (
-        <QuestionStep key={shown.id} question={shown} initial={session.getAnswer(shown.id)} onSubmit={(v) => submit(shown, v)} onBack={history.length ? back : undefined} />
+        <QuestionStep key={shown.id} question={shown} initial={session.getAnswer(shown.id)} onSubmit={(v) => submit(shown, v)} onBack={history.length ? back : undefined} placeholder="Ex. : un jeu de plateforme où l’on joue une luciole qui éclaire la forêt" />
       ) : (
         <div className="card">
           <h2>Dernière étape</h2>
@@ -74,74 +79,6 @@ export default function NewProject() {
             <button className="btn btn-primary" disabled={saving} onClick={create}>🔥 Créer le projet</button>
           </div>
         </div>
-      )}
-    </div>
-  );
-}
-
-function QuestionStep({ question: q, initial, onSubmit, onBack }: { question: Question; initial?: AnswerValue; onSubmit: (v: AnswerValue | undefined) => void; onBack?: () => void }) {
-  const [multi, setMulti] = useState<string[]>(Array.isArray(initial) ? initial : []);
-  const [text, setText] = useState(typeof initial === 'string' ? initial : '');
-  const pick = (v: AnswerValue) => onSubmit(v);
-
-  return (
-    <div className="card question">
-      {q.section && <p className="eyebrow">{q.section}</p>}
-      <h2>{q.text}</h2>
-      {q.help && <p className="muted">{q.help}</p>}
-
-      {q.kind === 'single' && (
-        <div className="choices">
-          {q.options?.map((o) => (
-            <button key={o.value} className={`choice ${initial === o.value ? 'selected' : ''}`} onClick={() => pick(o.value)}>
-              {o.icon && <span className="choice-icon" aria-hidden>{o.icon}</span>}
-              <span><strong>{o.label}</strong>{o.description && <small>{o.description}</small>}</span>
-            </button>
-          ))}
-        </div>
-      )}
-
-      {q.kind === 'multi' && (
-        <>
-          <div className="choices">
-            {q.options?.map((o) => {
-              const on = multi.includes(o.value);
-              return (
-                <button key={o.value} aria-pressed={on} className={`choice ${on ? 'selected' : ''}`} onClick={() => setMulti((m) => (on ? m.filter((x) => x !== o.value) : [...m, o.value]))}>
-                  {o.icon && <span className="choice-icon" aria-hidden>{o.icon}</span>}
-                  <span><strong>{o.label}</strong></span>
-                  <span className="tick" aria-hidden>{on ? '✓' : ''}</span>
-                </button>
-              );
-            })}
-          </div>
-          <div className="row">
-            {onBack && <button className="btn" onClick={onBack}>← Retour</button>}
-            <button className="btn btn-primary" disabled={q.required !== false && !multi.length} onClick={() => onSubmit(multi)}>Continuer →</button>
-          </div>
-        </>
-      )}
-
-      {q.kind === 'boolean' && (
-        <div className="choices choices-2">
-          <button className={`choice ${initial === true ? 'selected' : ''}`} onClick={() => pick(true)}><strong>Oui</strong></button>
-          <button className={`choice ${initial === false ? 'selected' : ''}`} onClick={() => pick(false)}><strong>Non</strong></button>
-        </div>
-      )}
-
-      {q.kind === 'text' && (
-        <>
-          <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} maxLength={500} placeholder="Ex. : un jeu de plateforme où l’on joue une luciole qui éclaire la forêt" />
-          <div className="row">
-            {onBack && <button className="btn" onClick={onBack}>← Retour</button>}
-            <button className="btn" onClick={() => onSubmit(undefined)}>Passer</button>
-            <button className="btn btn-primary" disabled={!text.trim()} onClick={() => onSubmit(text)}>Continuer →</button>
-          </div>
-        </>
-      )}
-
-      {(q.kind === 'single' || q.kind === 'boolean') && onBack && (
-        <div className="row"><button className="btn" onClick={onBack}>← Retour</button></div>
       )}
     </div>
   );

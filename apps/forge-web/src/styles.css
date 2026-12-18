@@ -419,3 +419,76 @@ textarea.code { max-height: none; white-space: pre; }
 .sheet-links a.active .icon { color: var(--accent-2); }
 .sheet-links .nav-count { top: 50%; right: 1rem; transform: translateY(-50%); }
 @keyframes sheet-up { from { transform: translateY(100%); } }
+
+/* Phase 13b : « Créer » en moins d'une minute */
+.btn-ghost { background: transparent; }
+.btn-forge { min-height: 48px; padding: 0.7rem 1.3rem; font-size: 1rem; border-radius: 14px; }
+.section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap; }
+.create-home { display: flex; flex-direction: column; gap: 2.6rem; max-width: 1080px; }
+.create-home h2 { margin: 0 0 1rem; font-size: 1.45rem; }
+.create-hero { display: flex; flex-direction: column; gap: 1.1rem; padding-top: 1rem; }
+.create-hero h1 { margin: 0; font-size: clamp(2.2rem, 1.2rem + 3.6vw, 4rem); line-height: 1.04; letter-spacing: -0.03em; font-weight: 700; }
+.create-hero .lead { font-size: 1.1rem; max-width: 640px; }
+.grad { background: linear-gradient(90deg, #ffd08a, var(--accent)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.idea-form { display: flex; gap: 0.6rem; align-items: center; padding: 0.55rem 0.55rem 0.55rem 1.2rem; border-radius: 20px; background: rgba(23, 26, 33, 0.85); border: 1px solid rgba(255, 179, 71, 0.35); box-shadow: 0 0 0 6px rgba(255, 122, 26, 0.07), 0 24px 60px rgba(0, 0, 0, 0.45); transition: box-shadow var(--fast) var(--ease), border-color var(--fast) var(--ease); }
+.idea-form:focus-within { border-color: var(--accent-2); box-shadow: 0 0 0 6px rgba(255, 122, 26, 0.16), 0 24px 60px rgba(0, 0, 0, 0.45); }
+.idea-form input { flex: 1; min-width: 0; border: 0; background: transparent; box-shadow: none; font-size: 1.08rem; min-height: 48px; padding: 0; }
+.idea-form input:focus { box-shadow: none; outline: none; }
+.idea-chips { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.idea-chips .chip { padding: 0.45rem 0.9rem; min-height: 36px; }
+.starters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+.starter { --tint: var(--forge); position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: flex-start; gap: 0.45rem; min-height: 150px; padding: 1.2rem; text-align: left; border-radius: 18px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; transition: transform var(--fast) var(--ease), border-color var(--fast) var(--ease); }
+.starter::before { content: ''; position: absolute; right: -40px; top: -40px; width: 150px; height: 150px; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--tint) 32%, transparent), transparent); pointer-events: none; }
+.starter:hover { transform: translateY(-4px); border-color: color-mix(in srgb, var(--tint) 60%, transparent); }
+.starter:active { transform: scale(0.98); }
+.starter.tint-hope { --tint: var(--hope); }
+.starter.tint-boreal { --tint: var(--boreal); }
+.starter-kind { font-size: 0.75rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: color-mix(in srgb, var(--tint) 70%, white); }
+.starter strong { font-family: var(--font-display); font-size: 1.25rem; font-weight: 600; }
+.starter-desc { color: var(--muted); font-size: 0.9rem; }
+.resume { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.8rem; }
+
+.create-idea { font-style: italic; overflow-wrap: anywhere; }
+.create h1:focus { outline: none; }
+.understood { margin: 0 0 1rem; }
+.understood-title { margin: 0 0 0.45rem; color: var(--muted); font-size: 0.88rem; }
+.understood ul { display: flex; flex-wrap: wrap; gap: 0.45rem; list-style: none; margin: 0; padding: 0; }
+.chip-edit { min-height: 36px; padding: 0.4rem 0.8rem; border-color: rgba(255, 179, 71, 0.35); background: var(--accent-soft); animation: pop var(--fast) var(--ease) both; }
+.chip-edit.active { border-color: var(--accent-2); box-shadow: 0 0 0 3px rgba(255, 179, 71, 0.18); }
+.chip-pen { color: var(--accent-2); font-size: 0.8rem; }
+.create-count { margin: 0 0 0.4rem; font-size: 0.85rem; }
+.defaults { margin-top: 0.4rem; }
+.defaults summary { cursor: pointer; color: var(--muted); font-size: 0.9rem; }
+.create-foot { justify-content: space-between; align-items: center; }
+
+.forge-steps { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: 0.55rem; }
+.forge-step { display: flex; gap: 0.8rem; align-items: flex-start; animation: step-in var(--slow) var(--ease) both; }
+.forge-step strong { display: block; }
+.forge-step small { color: var(--muted); }
+.forge-dot { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-2); font-size: 0.8rem; font-weight: 700; border: 1px solid rgba(255, 179, 71, 0.4); }
+.forge-step.pending .forge-dot { border-color: var(--accent-2); border-right-color: transparent; background: transparent; animation: spin 0.9s linear infinite; }
+.forge-step.pending strong { color: var(--muted); font-weight: 500; }
+@keyframes step-in { from { opacity: 0; transform: translateX(-8px); } }
+@keyframes spin { to { transform: rotate(1turn); } }
+.project-card { transition: border-color var(--slow) var(--ease), box-shadow var(--slow) var(--ease); }
+.project-card.complete { border-color: rgba(255, 179, 71, 0.45); box-shadow: var(--shadow), 0 0 40px rgba(255, 122, 26, 0.14); }
+.project-card-head { display: flex; gap: 0.9rem; align-items: center; }
+.project-card-head h2 { margin: 0; }
+.tool-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; list-style: none; margin: 0.8rem 0 0; padding: 0; }
+.tool-chips .chip { cursor: default; animation: pop var(--fast) var(--ease) both; }
+[data-motion='still'] .forge-step, [data-motion='still'] .chip-edit, [data-motion='still'] .tool-chips .chip { animation: none; }
+[data-motion='still'] .forge-step.pending .forge-dot { animation: none; }
+
+@media (max-width: 900px) {
+  .starters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .create-home { gap: 2rem; }
+  .starters, .resume { grid-template-columns: 1fr; }
+  .starter { min-height: 0; }
+  .idea-form { flex-direction: column; align-items: stretch; padding: 0.7rem; }
+  .idea-form input { padding: 0 0.4rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .starter, .forge-step, .chip-edit, .tool-chips .chip, .forge-step.pending .forge-dot { animation: none; transition: none; }
+}

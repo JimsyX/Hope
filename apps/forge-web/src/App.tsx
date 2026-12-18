@@ -8,9 +8,10 @@ import { useMotionMode } from './motion.ts';
 import { isCurrent, PRIMARY, SECONDARY, type Destination } from './nav.ts';
 import { isDesktop, loadDesktop } from './platform.ts';
 import { href, useRoute, type Route } from './router.ts';
-import NewProject from './views/NewProject.tsx';
+import Create from './views/Create.tsx';
 
 // Les vues secondaires sont chargées à la demande.
+const NewProject = lazy(() => import('./views/NewProject.tsx'));
 const Coulisses = lazy(() => import('./views/Coulisses.tsx'));
 const Projects = lazy(() => import('./views/Projects.tsx'));
 const ProjectView = lazy(() => import('./views/ProjectView.tsx'));
@@ -112,7 +113,8 @@ export default function App() {
         {status === 'ready' && (
           <div key={pageKey(route)} className="page-enter">
             <Suspense fallback={<p className="empty">Chargement…</p>}>
-              {route.name === 'creer' && <NewProject />}
+              {route.name === 'creer' && <Create />}
+              {route.name === 'questions' && <NewProject />}
               {route.name === 'coulisses' && <Coulisses />}
               {route.name === 'projets' && <Projects />}
               {route.name === 'projet' && <ProjectView id={route.id} tab={route.tab} />}

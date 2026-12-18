@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react';
 /** Routeur minimal par ancre (#/…) : liens partageables, aucune dépendance. */
 export type Route =
   | { name: 'creer' }
+  | { name: 'questions' }
   | { name: 'coulisses' }
   | { name: 'projets' }
   | { name: 'projet'; id: string; tab?: string }
@@ -16,8 +17,9 @@ export type Route =
 export function parse(hash: string): Route {
   const [, a, b, c] = hash.replace(/^#/, '').split('/');
   switch (a) {
-    case 'nouveau': // ancienne adresse de « Nouveau projet »
-      return { name: 'creer' };
+    case 'questions':
+    case 'nouveau': // ancienne adresse du questionnaire complet
+      return { name: 'questions' };
     case 'coulisses':
     case 'atelier': // ancienne adresse des Coulisses
       return { name: 'coulisses' };
