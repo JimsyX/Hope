@@ -47,6 +47,8 @@ l'ordinateur, voulues et expliquées dans l'interface :
 - pas de moteur d'IA local ;
 - éditeur de code CodeMirror (écran tactile) ;
 - « Enregistrer » ouvre le sélecteur de documents d'Android (le fichier est écrit par le backend).
+- l'application ne passe jamais sous la barre d'état (heure, batterie, réseau), la barre de navigation,
+  l'encoche ni le clavier : `MainActivity.kt` réduit sa zone d'autant, et les bandes prennent le fond de Forge.
 
 ```bash
 export ANDROID_HOME=/chemin/vers/android-sdk NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358
