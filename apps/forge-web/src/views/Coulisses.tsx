@@ -32,7 +32,7 @@ function ModuleCard({ info, compact }: { info: ModuleInfo; compact?: boolean }) 
   );
 }
 
-export default function Atelier() {
+export default function Coulisses() {
   useForgeTick();
   const registry = forge.kernel.registry;
   const modules = registry.list((m) => m.apps?.includes('forge') ?? false);
@@ -48,10 +48,10 @@ export default function Atelier() {
     <div className="page">
       <header className="page-head">
         <div>
-          <h1>Atelier</h1>
-          <p className="lead">Tout ce qui compose Forge. Chaque module se met à jour séparément, sans rien casser.</p>
+          <h1>Coulisses</h1>
+          <p className="lead">Ce qui fait tourner Forge : modules, outils et mises à jour. Rien à régler ici pour créer ; chaque module se met à jour séparément, sans rien casser.</p>
         </div>
-        <a className="btn btn-primary" href="#/nouveau">✨ Nouveau projet</a>
+        <a className="btn btn-primary" href="#/">Créer un projet</a>
       </header>
 
       <div className="stats">

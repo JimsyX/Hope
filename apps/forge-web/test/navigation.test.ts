@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest';
+import { motionMode } from '../src/motion.ts';
+import { ALL, destinationCommands, isCurrent, normalize, PRIMARY, searchCommands, SECONDARY } from '../src/nav.ts';
+import { href, parse } from '../src/router.ts';
+
+describe('adresses (phase 13a)', () => {
+  it('l’accueil est « Créer » ; les anciennes adresses mènent toujours au bon endroit', () => {
+    expect(parse('')).toEqual({ name: 'creer' });
+    expect(parse('#/')).toEqual({ name: 'creer' });
+    expect(parse('#/nouveau')).toEqual({ name: 'creer' });
+    expect(parse('#/atelier')).toEqual({ name: 'coulisses' });
+    expect(parse('#/coulisses')).toEqual({ name: 'coulisses' });
+    expect(href({ name: 'creer' })).toBe('#/');
+    expect(href({ name: 'coulisses' })).toBe('#/coulisses');
+  });
+  it('chaque destination a une adresse qui revient sur elle-même', () => {
+    for (const d of ALL) expect(parse(href(d.route))).toEqual(d.route);
+  });
+});
+
+describe('navigation', () => {
+  it('quatre destinations principales, les autres rangées à part, aucune en double', () => {
+    expect(PRIMARY.map((d) => d.label)).toEqual(['Créer', 'Projets', 'Forge AI', 'Coulisses']);
+    expect(SECONDARY.map((d) => d.label)).toContain('Contrôle');
+    expect(new Set(ALL.map((d) => d.route.name)).size).toBe(ALL.length);
+  });
+  it('un projet ouvert compte comme « Projets »', () => {
+    const projets = PRIMARY[1]!;
+    expect(isCurrent(projets, { name: 'projet', id: 'p1' })).toBe(true);
+    expect(isCurrent(PRIMARY[0]!, { name: 'projet', id: 'p1' })).toBe(false);
+  });
+});
+
+describe('palette d’actions', () => {
+  const commands = destinationCommands();
+  const labels = (q: string) => searchCommands(commands, q).map((c) => c.label);
+
+  it('sans accents ni majuscules', () => {
+    expect(normalize('  Éditeur  DE Code ')).toBe('editeur de code');
+    expect(labels('controle')[0]).toBe('Contrôle');
+    expect(labels('MISES')[0]).toBe('Mises à jour');
+  });
+  it('par mot-clé, par début de mot, ou par lettres dans l’ordre', () => {
+    expect(labels('sécurité')).toContain('Contrôle');
+    expect(labels('atelier')[0]).toBe('Coulisses');
+    expect(labels('jour')[0]).toBe('Mises à jour');
+    expect(labels('mjr')).toEqual(['Mises à jour']);
+  });
+  it('sans recherche, toutes les destinations dans l’ordre ; une recherche sans résultat ne propose rien', () => {
+    expect(labels('')).toEqual(ALL.map((d) => d.label));
+    expect(labels('zzzz')).toEqual([]);
+  });
+  it('le nom qui commence par la recherche passe devant', () => {
+    const list = [...commands, { id: 'projet:1', label: 'Contes de fées', hint: 'Ouvrir le projet', icon: 'projects' as const, route: { name: 'projet' as const, id: '1' } }];
+    expect(searchCommands(list, 'con').map((c) => c.label).slice(0, 2)).toEqual(['Contrôle', 'Contes de fées']);
+  });
+});
+
+describe('animations d’ambiance', () => {
+  const base = { reducedMotion: false, hidden: false };
+  it('animées par défaut', () => expect(motionMode(base)).toBe('live'));
+  it('arrêtées si l’appareil demande moins d’animations, si la fenêtre est cachée ou en économie de données', () => {
+    expect(motionMode({ ...base, reducedMotion: true })).toBe('still');
+    expect(motionMode({ ...base, hidden: true })).toBe('still');
+    expect(motionMode({ ...base, saveData: true })).toBe('still');
+  });
+  it('arrêtées si la batterie est faible et ne charge pas', () => {
+    expect(motionMode({ ...base, battery: { level: 0.15, charging: false } })).toBe('still');
+    expect(motionMode({ ...base, battery: { level: 0.15, charging: true } })).toBe('live');
+    expect(motionMode({ ...base, battery: { level: 0.8, charging: false } })).toBe('live');
+  });
+});

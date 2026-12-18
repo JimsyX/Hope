@@ -1,13 +1,17 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { ApprovalDialog } from './components/ApprovalDialog.tsx';
+import { CommandPalette, usePaletteShortcut } from './components/CommandPalette.tsx';
+import { ForgeMark, Icon } from './components/Icon.tsx';
 import { useControl } from './control.ts';
 import { forge, startForge } from './forge.ts';
+import { useMotionMode } from './motion.ts';
+import { isCurrent, PRIMARY, SECONDARY, type Destination } from './nav.ts';
 import { isDesktop, loadDesktop } from './platform.ts';
 import { href, useRoute, type Route } from './router.ts';
-import Atelier from './views/Atelier.tsx';
+import NewProject from './views/NewProject.tsx';
 
 // Les vues secondaires sont chargées à la demande.
-const NewProject = lazy(() => import('./views/NewProject.tsx'));
+const Coulisses = lazy(() => import('./views/Coulisses.tsx'));
 const Projects = lazy(() => import('./views/Projects.tsx'));
 const ProjectView = lazy(() => import('./views/ProjectView.tsx'));
 const Updates = lazy(() => import('./views/Updates.tsx'));
@@ -17,22 +21,21 @@ const ControlView = lazy(() => import('./views/Control.tsx'));
 const SyncView = lazy(() => import('./views/Sync.tsx'));
 const SelfForge = lazy(() => import('./views/SelfForge.tsx'));
 
-const NAV: { route: Route; label: string; icon: string }[] = [
-  { route: { name: 'atelier' }, label: 'Atelier', icon: '🔥' },
-  { route: { name: 'nouveau' }, label: 'Nouveau projet', icon: '✨' },
-  { route: { name: 'projets' }, label: 'Projets', icon: '🗂️' },
-  { route: { name: 'assistant' }, label: 'Forge AI', icon: '🧠' },
-  { route: { name: 'mises-a-jour' }, label: 'Mises à jour', icon: '🔄' },
-  { route: { name: 'synchronisation' }, label: 'Synchronisation', icon: '📲' },
-  { route: { name: 'forge' }, label: 'Améliorer Forge', icon: '🛠️' },
-  { route: { name: 'controle' }, label: 'Contrôle', icon: '🛡️' },
-  { route: { name: 'documentation' }, label: 'Documentation', icon: '📖' },
-];
+/** Clé d'une page : change quand on change de page (pas d'onglet), pour rejouer l'entrée en douceur. */
+const pageKey = (r: Route) => (r.name === 'projet' ? `projet:${r.id}` : r.name);
 
 export default function App() {
   const route = useRoute();
   const { pending } = useControl();
   const [status, setStatus] = useState<'loading' | 'ready' | string>('loading');
+  const [palette, setPalette] = useState(false);
+  const [more, setMore] = useState(false);
+  const openPalette = useCallback(() => {
+    setMore(false);
+    setPalette(true);
+  }, []);
+  useMotionMode();
+  usePaletteShortcut(openPalette);
 
   useEffect(() => {
     startForge().then(
@@ -47,54 +50,112 @@ export default function App() {
     );
   }, []);
 
-  const active = (r: Route) => r.name === route.name || (r.name === 'projets' && route.name === 'projet');
+  // Changer de page referme la feuille « Plus » (la route est comparée par son adresse).
+  const where = href(route);
+  useEffect(() => setMore(false), [where]);
+
+  const count = pending.length;
+  const link = (d: Destination, variant: 'rail' | 'sheet') => (
+    <a key={d.label} href={href(d.route)} className={isCurrent(d, route) ? 'active' : undefined} aria-current={isCurrent(d, route) ? 'page' : undefined}>
+      <Icon name={d.icon} size={variant === 'rail' ? 22 : 24} />
+      <span className="nav-label">{d.label}</span>
+      {variant === 'sheet' && <small>{d.hint}</small>}
+      {d.route.name === 'controle' && count > 0 && <span className="nav-count" aria-label={`${count} demande(s) en attente`}>{count}</span>}
+    </a>
+  );
 
   return (
     <div className="shell">
-      <aside className="sidebar">
-        <a className="brand" href="#/">
-          <img src="/favicon.svg" alt="" width={32} height={32} />
-          <span>
-            <strong>Forge</strong>
-            <small>Créer sans coder</small>
-          </span>
+      <div className="ambient" aria-hidden>
+        <span className="aura aura-forge" />
+        <span className="aura aura-hope" />
+        <span className="aura aura-boreal" />
+        <span className="ember" />
+        <span className="ember" />
+        <span className="ember" />
+      </div>
+
+      <aside className="rail">
+        <a className="brand" href="#/" aria-label="Forge, créer sans coder">
+          <ForgeMark size={42} />
+          <span className="brand-name">Forge</span>
         </a>
-        <nav aria-label="Navigation principale">
-          {NAV.map((n) => (
-            <a key={n.label} href={href(n.route)} className={active(n.route) ? 'active' : undefined} aria-current={active(n.route) ? 'page' : undefined}>
-              <span aria-hidden>{n.icon}</span>
-              {n.label}
-              {n.route.name === 'controle' && pending.length > 0 && (
-                <span className="nav-count" aria-label={`${pending.length} demande(s) en attente`}>{pending.length}</span>
-              )}
-            </a>
-          ))}
+        <nav aria-label="Navigation principale" className="rail-nav">
+          {PRIMARY.map((d) => link(d, 'rail'))}
+          <hr />
+          {SECONDARY.map((d) => link(d, 'rail'))}
         </nav>
-        <footer className="eco">
-          <span className="eco-item eco-on">Forge</span>
-          <span className="eco-item" title="Bien-être — application existante, branchement au cerveau à venir">Hope</span>
-          <span className="eco-item" title="Divertissement et jeux — à venir">Boreal</span>
-        </footer>
+        <button className="rail-search" onClick={openPalette} aria-label="Rechercher (Ctrl K)" title="Rechercher (Ctrl K)">
+          <Icon name="search" size={20} />
+          <kbd>Ctrl K</kbd>
+        </button>
+        <ul className="eco" aria-label="Écosystème">
+          <li className="eco-forge" aria-current="true" title="Forge : créer sans coder">Forge</li>
+          <li className="eco-hope" title="Hope : bien-être (application à part)">Hope</li>
+          <li className="eco-boreal" title="Boreal : divertissement et jeux (application à part)">Boreal</li>
+        </ul>
       </aside>
+
+      <header className="topbar">
+        <a className="brand" href="#/" aria-label="Forge, créer sans coder">
+          <ForgeMark size={34} />
+          <span className="brand-name">Forge</span>
+        </a>
+        <button className="icon-btn" onClick={openPalette} aria-label="Rechercher">
+          <Icon name="search" size={22} />
+        </button>
+      </header>
 
       <main className="content">
         {status === 'loading' && <p className="empty">Démarrage du cerveau…</p>}
         {status !== 'loading' && status !== 'ready' && <p className="error">Forge n’a pas pu démarrer : {status}</p>}
         {status === 'ready' && (
-          <Suspense fallback={<p className="empty">Chargement…</p>}>
-            {route.name === 'atelier' && <Atelier />}
-            {route.name === 'nouveau' && <NewProject />}
-            {route.name === 'projets' && <Projects />}
-            {route.name === 'projet' && <ProjectView id={route.id} tab={route.tab} />}
-            {route.name === 'mises-a-jour' && <Updates />}
-            {route.name === 'documentation' && <Docs page={route.page} />}
-            {route.name === 'assistant' && <Assistant />}
-            {route.name === 'controle' && <ControlView />}
-            {route.name === 'synchronisation' && <SyncView />}
-            {route.name === 'forge' && <SelfForge />}
-          </Suspense>
+          <div key={pageKey(route)} className="page-enter">
+            <Suspense fallback={<p className="empty">Chargement…</p>}>
+              {route.name === 'creer' && <NewProject />}
+              {route.name === 'coulisses' && <Coulisses />}
+              {route.name === 'projets' && <Projects />}
+              {route.name === 'projet' && <ProjectView id={route.id} tab={route.tab} />}
+              {route.name === 'mises-a-jour' && <Updates />}
+              {route.name === 'documentation' && <Docs page={route.page} />}
+              {route.name === 'assistant' && <Assistant />}
+              {route.name === 'controle' && <ControlView />}
+              {route.name === 'synchronisation' && <SyncView />}
+              {route.name === 'forge' && <SelfForge />}
+            </Suspense>
+          </div>
         )}
       </main>
+
+      <nav className="tabbar" aria-label="Navigation (téléphone)">
+        {PRIMARY.slice(0, 3).map((d) => link(d, 'rail'))}
+        <button className={`tab-more ${more ? 'active' : ''}`} aria-expanded={more} aria-controls="feuille-plus" onClick={() => setMore((m) => !m)}>
+          <Icon name="more" size={22} />
+          <span className="nav-label">Plus</span>
+          {count > 0 && <span className="nav-count" aria-label={`${count} demande(s) en attente`}>{count}</span>}
+        </button>
+      </nav>
+
+      {more && (
+        <div className="sheet-backdrop" onClick={(e) => e.target === e.currentTarget && setMore(false)}>
+          <nav id="feuille-plus" className="sheet" aria-label="Plus">
+            <div className="sheet-head">
+              <strong>Plus</strong>
+              <button className="icon-btn" onClick={() => setMore(false)} aria-label="Fermer">
+                <Icon name="close" size={22} />
+              </button>
+            </div>
+            <div className="sheet-links">{[PRIMARY[3]!, ...SECONDARY].map((d) => link(d, 'sheet'))}</div>
+            <ul className="eco eco-row" aria-label="Écosystème">
+              <li className="eco-forge" aria-current="true">Forge</li>
+              <li className="eco-hope">Hope</li>
+              <li className="eco-boreal">Boreal</li>
+            </ul>
+          </nav>
+        </div>
+      )}
+
+      <CommandPalette open={palette} onClose={() => setPalette(false)} />
       <ApprovalDialog />
     </div>
   );

@@ -60,10 +60,10 @@ test.beforeEach(async ({ page }) => {
   await page.evaluate(() => localStorage.clear());
 });
 
-test('l’Atelier démarre avec les 17 modules actifs', async ({ page }) => {
+test('les Coulisses montrent les 17 modules actifs', async ({ page }) => {
   const errors = watchErrors(page);
-  await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Atelier' })).toBeVisible();
+  await page.goto('/#/coulisses');
+  await expect(page.getByRole('heading', { name: 'Coulisses' })).toBeVisible();
   await expect(page.locator('.stat').first()).toContainText('17/17');
   expect(errors).toEqual([]);
 });
@@ -190,11 +190,53 @@ test('l’assistant répond sans erreur', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test('affichage mobile', async ({ page }) => {
+test('affichage mobile : onglets en bas et feuille « Plus »', async ({ page }) => {
   const errors = watchErrors(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Atelier' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Que voulez-vous créer ?' })).toBeVisible();
+  const tabs = page.getByRole('navigation', { name: 'Navigation (téléphone)' });
+  await expect(page.getByRole('navigation', { name: 'Navigation principale' })).toBeHidden();
+  // La barre d'onglets reste collée en bas de l'écran.
+  const box = await tabs.boundingBox();
+  expect(box && Math.round(box.y + box.height)).toBe(844);
+  await tabs.getByRole('link', { name: 'Projets' }).click();
+  await expect(page.getByRole('heading', { name: 'Projets' })).toBeVisible();
+  await expect(tabs.getByRole('link', { name: 'Projets' })).toHaveAttribute('aria-current', 'page');
+  await tabs.getByRole('button', { name: 'Plus' }).click();
+  const sheet = page.getByRole('navigation', { name: 'Plus' });
+  await sheet.getByRole('link', { name: /Coulisses/ }).click();
+  await expect(page.getByRole('heading', { name: 'Coulisses' })).toBeVisible();
+  await expect(sheet).toBeHidden();
+  // Aucun élément ne dépasse en largeur (pas de défilement horizontal).
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect(errors).toEqual([]);
+});
+
+test('palette d’actions (Ctrl K) et polices intégrées', async ({ page }) => {
+  const errors = watchErrors(page);
+  const external: string[] = [];
+  page.on('request', (r) => {
+    const url = new URL(r.url());
+    if (!['localhost', '127.0.0.1'].includes(url.hostname) && url.protocol.startsWith('http')) external.push(r.url());
+  });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Que voulez-vous créer ?' })).toBeVisible();
+  await page.keyboard.press('Control+k');
+  const palette = page.getByRole('dialog', { name: 'Palette d’actions' });
+  await expect(palette).toBeVisible();
+  await page.keyboard.type('mjr');
+  await expect(palette.getByRole('option')).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await expect(palette).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Mises à jour' })).toBeVisible();
+  await page.keyboard.press('Control+k');
+  await page.keyboard.press('Escape');
+  await expect(palette).toBeHidden();
+  // Les polices viennent de l'application elle-même, jamais d'Internet.
+  await page.evaluate(() => document.fonts.ready);
+  expect(await page.evaluate(() => document.fonts.check('16px "Inter Variable"'))).toBe(true);
+  expect(external).toEqual([]);
   expect(errors).toEqual([]);
 });
 

@@ -135,3 +135,9 @@ Détail : [DOGFOODING](DOGFOODING.md) · ADR-076 à ADR-089.
 - **Forge Lab (12c)** : une amélioration de Forge passe six étapes sans qu'aucun code proposé ne s'exécute sur l'appareil. Seule l'autorisation « Approuver une amélioration de Forge » (`lab.approve`, toujours demandée, humaine seulement, TS et Rust) produit un `.patch` ; son empreinte SHA-256 couvre l'en-tête et les différences, et `verify-lab-patch.ts` refuse un patch modifié, un fichier hors Builder, un renommage, un changement de mode ou un binaire. Le patch part sur une branche `forge/lab/…`, jugée par la Garde du noyau ; l'humain seul fusionne.
 - **Limite** : dans la page web, tout le code partage le même contexte ; la recherche d'appels privilégiés est un filet, pas une garantie. Les garanties sont la Garde du noyau, la relecture humaine et Control en Rust.
 - **Avant que Forge puisse écrire sur GitHub (12d)** : secrets de signature dans un environnement réservé à `main` ; les branches `forge/…` ne produisent qu'un APK « Forge Lab » séparé, jamais signé avec la clé permanente.
+
+## 13. Interface (phase 13)
+
+- **Fenêtre d'autorisation** : elle reste opaque, sobre et au-dessus de tout (y compris de la palette d’actions et de la feuille « Plus »). Aucune animation d’ambiance ne la traverse (ADR-091, ADR-092).
+- **Palette d'actions (Ctrl K)** : elle ne fait que naviguer (pages et projets) ; elle ne déclenche aucune action sensible et ne s'ouvre pas pendant une demande d'autorisation.
+- **Aucune ressource externe** : les polices sont embarquées dans l'application ; un parcours complet vérifie qu'aucune requête ne sort vers Internet (ADR-093).
