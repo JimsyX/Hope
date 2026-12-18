@@ -22,6 +22,12 @@
     "allow-ai-cloud-save",
     "allow-ai-cloud-remove",
     "allow-ai-cloud-chat",
+    "allow-forge-source-open",
+    "allow-forge-source-get",
+    "allow-forge-source-close",
+    "allow-github-push",
+    "allow-github-status",
+    "allow-github-token-status",
     "allow-app-ready"
   ]
 }

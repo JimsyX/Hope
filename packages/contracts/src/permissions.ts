@@ -14,6 +14,7 @@ export const PERMISSION_KINDS = [
   'ai.cloud.sensitive',
   'net.download',
   'lab.approve',
+  'github.push',
 ] as const;
 export const PermissionKindSchema = z.enum(PERMISSION_KINDS);
 export type PermissionKind = z.infer<typeof PermissionKindSchema>;

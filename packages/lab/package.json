@@ -6,7 +6,8 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./patch": "./src/patch.ts"
+    "./patch": "./src/patch.ts",
+    "./compare": "./src/compare.ts"
   },
   "dependencies": {
     "@eco/blueprint": "workspace:^",

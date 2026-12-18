@@ -1,0 +1,186 @@
+# Forge Lab, niveau 2 (phase 12d, voir docs/DOGFOODING.md).
+#
+# Se lance quand Forge envoie une amélioration sur une branche « forge/lab/… » (application pour
+# ordinateur, après ton autorisation « Envoyer une amélioration sur GitHub »). Aussi à la main depuis
+# l'onglet « Actions » (« Run workflow » sur main) : compare alors main avec son commit précédent.
+#
+# - Les tests tournent sur des machines jetables de GitHub : le code proposé ne s'exécute jamais chez toi.
+# - Aucun secret, accès en lecture seule. Les clés de signature d'Android ne sont jamais disponibles ici
+#   (android.yml ne se lance pas sur forge/**, et le jeton de Forge n'a pas le droit de modifier les workflows).
+# - Tests unitaires et parcours complets lancés sur l'amélioration ET sur son commit de départ, puis comparés
+#   avec le script de main : un test qui passait et échoue bloque ; un test supprimé ou désactivé est signalé.
+# - APK « Forge Lab » : une application séparée (app.ecosysteme.forge.lab), installée à côté de Forge avec
+#   ses propres données, signée avec une clé temporaire (jamais la clé permanente), jamais publiée en lien public.
+name: Forge Lab
+
+on:
+  push:
+    branches: ['forge/lab/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forge-lab-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Forge Lab · tests (${{ matrix.side == 'head' && 'amélioration' || 'départ' }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [head, base]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      # Forge crée un seul commit sur le commit de départ : le départ est son parent.
+      - name: Commit de départ
+        if: matrix.side == 'base'
+        run: git checkout --detach HEAD^
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+
+      # Un échec ne s'arrête pas ici : c'est la comparaison qui décide.
+      - name: Tests unitaires
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/lab-results"
+          echo "$GITHUB_WORKSPACE" > "$GITHUB_WORKSPACE/lab-results/root.txt"
+          pnpm exec vitest run --reporter=json --outputFile="$GITHUB_WORKSPACE/lab-results/unit.json" || true
+      - name: Parcours complets
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/lab-results/e2e.json
+        run: pnpm exec playwright test --trace off --reporter=json || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lab-results-${{ matrix.side }}
+          path: lab-results/
+          retention-days: 14
+          if-no-files-found: error
+
+  compare:
+    name: Forge Lab · comparaison
+    needs: tests
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # Le script de comparaison vient de main : l'amélioration ne peut pas changer la façon dont elle est jugée.
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            packages/lab/src
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: lab-results-*
+          path: results
+      - run: node .github/scripts/lab-compare.ts results/lab-results-base results/lab-results-head
+
+  apk:
+    name: Forge Lab · APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      NDK_VERSION: 28.2.13676358
+      BUILD_TOOLS_VERSION: 36.0.0
+      PLATFORM: android-37.0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/forge-desktop/src-tauri
+          key: android-lab
+
+      - name: Outils Android (NDK, build-tools, plateforme)
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$sdkmanager" --licenses > /dev/null
+          "$sdkmanager" --install "ndk;$NDK_VERSION" "build-tools;$BUILD_TOOLS_VERSION" "platforms;$PLATFORM" > /dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "ANDROID_BUILD_TOOLS=$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION" >> "$GITHUB_ENV"
+
+      - run: pnpm install --frozen-lockfile
+
+      # Une autre application que Forge : autre identifiant (données séparées), autre nom sur le téléphone.
+      - name: Application séparée « Forge Lab »
+        working-directory: apps/forge-desktop/src-tauri/gen/android/app
+        run: |
+          sed -i 's/applicationId = "app.ecosysteme.forge"/applicationId = "app.ecosysteme.forge.lab"/' build.gradle.kts
+          grep -q 'applicationId = "app.ecosysteme.forge.lab"' build.gradle.kts
+          sed -i 's|<string name="app_name">"Forge"</string>|<string name="app_name">"Forge Lab"</string>|' src/main/res/values/strings.xml
+          grep -q '"Forge Lab"' src/main/res/values/strings.xml
+
+      - name: Construction (interface web + Rust + Gradle)
+        working-directory: apps/forge-desktop
+        run: |
+          for attempt in 1 2 3; do
+            if pnpm tauri android build --apk --target aarch64 --target armv7 --ci --config "{\"bundle\":{\"android\":{\"versionCode\":$GITHUB_RUN_NUMBER}}}"; then
+              exit 0
+            fi
+            echo "::warning::Essai $attempt échoué ; nouvel essai dans 60 s."
+            sleep 60
+          done
+          exit 1
+
+      # Aucune variable de clé : le script crée une clé temporaire, pour cette construction seulement.
+      - name: Signature (clé temporaire)
+        run: |
+          mkdir -p dist
+          bash apps/forge-desktop/scripts/sign-android.sh \
+            apps/forge-desktop/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk \
+            dist/forge-lab-android.apk
+          cd dist && sha256sum forge-lab-android.apk > forge-lab-android.apk.sha256
+
+      - name: Vérification de l'APK
+        run: |
+          "$ANDROID_BUILD_TOOLS/aapt2" dump badging dist/forge-lab-android.apk | grep -E "^package: name='app.ecosysteme.forge.lab' "
+          {
+            echo "## Forge Lab pour Android"
+            echo
+            echo "- Fichier : **forge-lab-android.apk**, dans « Artifacts » en bas de cette page."
+            echo "- Application **séparée** de Forge (app.ecosysteme.forge.lab) : elle s'installe à côté, avec ses propres données."
+            echo "- Signée avec une clé temporaire : pour une nouvelle version de Forge Lab, désinstalle d'abord l'ancienne."
+            echo "- Empreinte SHA-256 : \`$(cut -d' ' -f1 dist/forge-lab-android.apk.sha256)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forge-lab-android
+          path: |
+            dist/forge-lab-android.apk
+            dist/forge-lab-android.apk.sha256
+          retention-days: 14
+          if-no-files-found: error

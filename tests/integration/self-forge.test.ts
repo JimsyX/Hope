@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { GateRefusedError, zoneOf } from '@eco/core';
-import { verifyPatch } from '@eco/lab';
+import { pushDigest, pushTarget, verifyPatch, type LabGitHubStatus, type PushRequest } from '@eco/lab';
 import { commitUrl, gitBlobSha, rawUrl, treeUrl, type SnapshotTransport } from '@eco/evolution';
 import { CoreLockedError, createSelfProject, SELF_REPO, ZONES, type SelfDeps } from '@eco/forge-app/src/self-project.ts';
 import { HUMAN_AUTHOR, device, type Device } from './device.ts';
@@ -249,5 +249,95 @@ describe('Forge Lab éprouve une amélioration de Forge', () => {
     expect(report.ready).toBe(false);
     await newer.project.lab.discard(change);
     expect(await newer.project.lab.list()).toEqual([]);
+  });
+});
+
+describe('Forge Lab, niveau 2 : l’amélioration autorisée part sur GitHub, puis on suit ses résultats', () => {
+  /** Le backend Rust, simulé : il vérifie l'autorisation (pour l'empreinte exacte) comme github.rs. */
+  function fakeBackend() {
+    const pushed: PushRequest[] = [];
+    let status: LabGitHubStatus = { pr: null, checks: [], statuses: [] };
+    return {
+      pushed,
+      setStatus: (s: LabGitHubStatus) => void (status = s),
+      github: {
+        async push(grant: string, request: PushRequest) {
+          if (grant !== `accord:${pushTarget(SELF_REPO, await pushDigest(request))}`) throw new Error('autorisation donnée pour une autre action');
+          pushed.push(request);
+          return { branch: request.branch, commit: 'd'.repeat(40), pr: 42, url: `https://github.com/${SELF_REPO}/pull/42` };
+        },
+        async status() {
+          return status;
+        },
+      },
+    };
+  }
+
+  async function approved(d: Device, backend = fakeBackend()) {
+    // Comme sur ordinateur : la porte rend une autorisation à usage unique, consommée par le backend.
+    const gate = { authorize: async (r: Parameters<Device['gate']['authorize']>[0]) => (await d.gate.authorize(r), r.consumeLater ? `accord:${r.target}` : undefined) };
+    const self = selfOn(d, { gate, github: backend.github });
+    await self.project.importSource();
+    const ws = await self.project.workspace();
+    await ws.write('apps/forge-web/src/views/Projects.tsx', 'export const titre = "Mes projets";\n');
+    await ws.propose('Titre de la page Projets', HUMAN_AUTHOR);
+    const [item] = await self.project.lab.list();
+    const out = await self.project.lab.approve(item!.change);
+    return { ...self, backend, change: item!.change, sha256: out.sha256 };
+  }
+
+  it('une seconde autorisation, pour l’empreinte exacte de l’envoi ; refusée, rien ne part', async () => {
+    const d = await device('Ordinateur');
+    const { project, backend, change, sha256 } = await approved(d);
+    expect(project.lab.canSend).toBe(true);
+    d.human.answer = (r) => (r.kind === 'github.push' ? 'reject' : 'approve');
+    await expect(project.lab.send(change)).rejects.toBeInstanceOf(GateRefusedError);
+    expect(backend.pushed).toEqual([]);
+    const asked = d.human.asked.find((r) => r.kind === 'github.push')!;
+    expect(asked.scope.target).toMatch(new RegExp(`^github:${SELF_REPO}#[0-9a-f]{64}$`));
+    expect(asked.details).toMatchObject({ branche: `forge/lab/titre-de-la-page-projets-${sha256.slice(0, 8)}`, commit: '1'.repeat(40), fichiers: ['envoyé apps/forge-web/src/views/Projects.tsx'] });
+  });
+
+  it('autorisée : seulement le fichier Builder, sur une branche forge/lab/…, puis le suivi jusqu’à ta fusion', async () => {
+    const d = await device('Ordinateur');
+    const { project, backend, change, sha256 } = await approved(d);
+    const result = await project.lab.send(change);
+    expect(result).toMatchObject({ pr: 42, branch: `forge/lab/titre-de-la-page-projets-${sha256.slice(0, 8)}` });
+    expect(backend.pushed).toHaveLength(1);
+    expect(backend.pushed[0]).toMatchObject({ base: '1'.repeat(40), sha256, files: [{ path: 'apps/forge-web/src/views/Projects.tsx', content: 'export const titre = "Mes projets";\n' }] });
+    expect(backend.pushed[0]!.body).toContain(sha256);
+    const record = (await project.lab.list())[0]!.record!;
+    expect(record.sent).toMatchObject({ pr: 42, branch: result.branch });
+    // Une seule fois : un second envoi est refusé.
+    await expect(project.lab.send(change)).rejects.toThrow(/Déjà envoyée/);
+
+    backend.setStatus({
+      pr: { number: 42, url: result.url, state: 'open', merged: false, mergeCommit: null, head: 'd'.repeat(40) },
+      checks: [{ name: 'Forge Lab · comparaison', status: 'in_progress', conclusion: null, url: 'u' }],
+      statuses: [{ context: 'Garde du noyau', state: 'success', description: 'Acceptée' }],
+    });
+    expect((await project.lab.track(record)).phase).toBe('en-cours');
+    backend.setStatus({
+      pr: { number: 42, url: result.url, state: 'closed', merged: true, mergeCommit: 'e'.repeat(40), head: 'd'.repeat(40) },
+      checks: [],
+      statuses: [],
+    });
+    expect((await project.lab.track(record)).phase).toBe('fusionnee');
+  });
+
+  it('pas encore autorisée, ou sans backend (web, Android) : rien n’est envoyé', async () => {
+    const d = await device('Ordinateur');
+    const { project } = selfOn(d, { github: fakeBackend().github });
+    await project.importSource();
+    const ws = await project.workspace();
+    await ws.write('studio/code/src/workspace.ts', 'export const brouillon = 2;\n');
+    await ws.propose('Brouillon', HUMAN_AUTHOR);
+    const [item] = await project.lab.list();
+    await expect(project.lab.send(item!.change)).rejects.toThrow(/Autorise d’abord/);
+
+    const web = selfOn(await device('Navigateur'));
+    expect(web.project.lab.canSend).toBe(false);
+    await expect(web.project.lab.send(item!.change)).rejects.toThrow(/ordinateur/);
+    expect(d.human.asked.some((r) => r.kind === 'github.push')).toBe(false);
   });
 });

@@ -4,7 +4,7 @@
 import { namespaced, parseZoneMap, zoneOf, type Gate, type StorageAdapter, type Zone } from '@eco/core';
 import { CodeWorkspace, normalizePath } from '@eco/code-studio';
 import { downloadSnapshot, Evolution, MemoryRepository, noSecretsCheck, syntaxCheck, zonesCheck, type FileTree, type Snapshot, type SnapshotTransport, type StagedChange } from '@eco/evolution';
-import { buildPatch, reportSummary, runLab, type LabReport } from '@eco/lab';
+import { buildPatch, changedFiles, labBranch, prBody, pushDigest, pushProblems, pushTarget, reportSummary, runLab, trackLab, type LabGitHubStatus, type LabReport, type LabTrack, type PushRequest, type PushResult } from '@eco/lab';
 import zonesText from '../../../forge.zones.json?raw';
 import { SPACES } from './project-spaces.ts';
 
@@ -46,6 +46,8 @@ export interface LabRecord {
   /** Empreinte SHA-256 des différences du .patch autorisé. */
   sha256?: string;
   approvedAt?: string;
+  /** Envoyée sur GitHub (Forge Lab, niveau 2). */
+  sent?: PushResult & { sentAt: string; digest: string };
 }
 
 export interface LabExport {
@@ -111,6 +113,14 @@ export interface SelfDeps {
   backendConsumes: boolean;
   /** Qui autorise (l'humain de cet appareil). */
   approver?: string;
+  /**
+   * Forge Lab, niveau 2 : envoi sur GitHub par le backend Rust, qui garde le jeton dans le trousseau
+   * du système (ordinateur seulement). Absent : seul le niveau 1 (.patch) est proposé.
+   */
+  github?: {
+    push(grant: string, request: PushRequest): Promise<PushResult>;
+    status(branch: string): Promise<LabGitHubStatus>;
+  };
   now?: () => Date;
 }
 
@@ -265,6 +275,58 @@ export function createSelfProject(deps: SelfDeps) {
         );
         await saveRecord({ ...record, status: 'approved', sha256: patch.sha256, approvedAt });
         return { filename: `forge-lab-${approvedAt.slice(0, 10)}-${slug(change.title)}.patch`, text: patch.text, sha256: patch.sha256 };
+      },
+      /** Le niveau 2 (envoi sur GitHub) est-il disponible sur cet appareil ? */
+      canSend: !!deps.github,
+      /**
+       * Forge Lab, niveau 2 : envoie l'amélioration déjà autorisée sur GitHub (branche `forge/lab/…` et
+       * demande de fusion vers main). Une seconde autorisation, « Envoyer une amélioration sur GitHub »
+       * (toujours demandée, humaine seulement), est donnée pour l'empreinte exacte de l'envoi ; le backend
+       * la recalcule. Rien n'est fusionné : c'est toi qui fusionnes, sur GitHub.
+       */
+      async send(change: StagedChange): Promise<PushResult> {
+        if (!deps.github) throw new Error('L’envoi sur GitHub est disponible dans l’application Forge pour ordinateur. Ici, exporte le .patch.');
+        const previous = (await records()).find((r) => r.change.id === change.id);
+        if (previous?.status !== 'approved' || !previous.sha256 || !previous.approvedAt) throw new Error('Autorise d’abord cette amélioration (« Autoriser et exporter le .patch »).');
+        if (previous.sent) throw new Error(`Déjà envoyée : demande de fusion n°${previous.sent.pr}.`);
+        // Éprouvée à nouveau : le code de Forge n'a pas changé depuis, et rien n'est bloquant.
+        const record = await trial(change);
+        if (!record.report.ready) throw new Error('Cette amélioration est bloquée : elle ne peut pas être envoyée.');
+        const src = (await source())!;
+        const [baseTree, proposed] = await Promise.all([repo.readTree(change.base), repo.readTree(change.commit)]);
+        const files = changedFiles(baseTree, proposed);
+        const request: PushRequest = {
+          base: src.commit,
+          branch: labBranch(change.title, previous.sha256),
+          title: change.title,
+          body: prBody({ report: reportSummary(record.report), sha256: previous.sha256, base: src.commit, files, approvedAt: previous.approvedAt }),
+          sha256: previous.sha256,
+          files,
+        };
+        const problems = pushProblems(request, (p) => zoneOfPath(p) === 'builder');
+        if (problems.length) throw new Error(`Envoi refusé : ${problems.join(' ; ')}.`);
+        const digest = await pushDigest(request);
+        const grant = await deps.gate.authorize({
+          kind: 'github.push',
+          target: pushTarget(SELF_REPO, digest),
+          reason: `Envoyer l’amélioration « ${change.title} » sur GitHub : nouvelle branche ${request.branch} et demande de fusion vers main (${files.length} fichier${files.length > 1 ? 's' : ''} de Forge Builder). Rien n’est fusionné : c’est toi qui décides, sur GitHub.`,
+          details: {
+            branche: request.branch,
+            commit: request.base,
+            fichiers: files.map((f) => `${f.content === null ? 'supprimé' : 'envoyé'} ${f.path}`),
+            empreinte: digest,
+          },
+          consumeLater: true,
+        });
+        if (typeof grant !== 'string') throw new Error('Autorisation manquante.');
+        const result = await deps.github.push(grant, request);
+        await saveRecord({ ...previous, report: record.report, sent: { ...result, sentAt: now().toISOString(), digest } });
+        return result;
+      },
+      /** Où en est une amélioration envoyée : Garde du noyau, tests, comparaison, APK, ta décision. */
+      async track(record: LabRecord): Promise<LabTrack> {
+        if (!deps.github || !record.sent) throw new Error('Cette amélioration n’a pas été envoyée sur GitHub.');
+        return trackLab(await deps.github.status(record.sent.branch));
       },
       /** Abandonner une proposition (la version de référence ne change pas). */
       async discard(change: StagedChange): Promise<void> {

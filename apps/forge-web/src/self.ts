@@ -1,9 +1,10 @@
 // Branchement du projet « Forge » dans l'application (Forge Core) : stockage, Forge Control et
 // accès réseau de la plateforme. Sur ordinateur et Android, c'est le backend Rust qui télécharge
 // (la page n'a pas accès à Internet) ; sur le web, la page lit seulement le dépôt de Forge.
+// Sur ordinateur, le backend envoie aussi les améliorations sur GitHub (Forge Lab, niveau 2).
 import { API_BASE, RAW_BASE, type SnapshotTransport } from '@eco/evolution';
 import { localUserGate } from './control.ts';
-import { appStorage, isDesktop, loadDesktop } from './platform.ts';
+import { appStorage, isDesktop, isMobileApp, loadDesktop } from './platform.ts';
 import { createSelfProject, SELF_REPO, type SelfProject } from './self-project.ts';
 
 const webTransport: SnapshotTransport = {
@@ -38,5 +39,13 @@ export function selfProject(): SelfProject {
       await d.forgeSourceOpen(token ?? '');
       return { transport: { get: (url) => d.forgeSourceGet(url) }, close: () => d.forgeSourceClose() };
     },
+    // Forge Lab niveau 2 : sur ordinateur seulement (le jeton GitHub vit dans le trousseau du système).
+    ...(isDesktop &&
+      !isMobileApp && {
+        github: {
+          push: async (grant, request) => (await loadDesktop()).githubPush(grant, request),
+          status: async (branch) => (await loadDesktop()).githubStatus(branch),
+        },
+      }),
   }));
 }
