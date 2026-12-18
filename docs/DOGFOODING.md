@@ -126,9 +126,11 @@ Les vérifications « Desktop » peuvent être ajoutées aussi (plus longues) ; 
 
 Résultat (demande n°6) : ni la garde ni le témoin n'ont démarré. GitHub refuse donc le déclencheur `pull_request_target` lui-même dans ce dépôt.
 
-**Plan B (approuvé le 18/12/2026, ADR-089)** : la garde se lance quand la CI d'une demande démarre (`workflow_run`). GitHub prend alors toujours le fichier de la garde sur `main`. Elle récupère depuis `main` la carte, la logique et le script, retrouve la demande par son dernier commit, lit la liste des fichiers modifiés et publie son verdict sur ce commit (statut « Garde du noyau » : en cours, puis réussite ou échec). Le témoin passe au même déclencheur. Si un nouvel envoi a remplacé le commit, la garde ne juge rien : la CI du nouvel envoi la relancera.
+**Plan B (approuvé le 18/12/2026, ADR-089)** : la garde se lance quand la CI d'une demande démarre (`workflow_run`). GitHub prend alors toujours le fichier de la garde sur `main`. Elle récupère depuis `main` la carte, la logique et le script, retrouve la demande par son dernier commit, lit la liste des fichiers modifiés et publie son verdict sur ce commit (statut « Garde du noyau » : en cours, puis réussite ou échec). Si un nouvel envoi a remplacé le commit, la garde ne juge rien : la CI du nouvel envoi la relancera.
 
-En attendant une première réussite, la garde n'est **pas** exigée par « Protection de main ». Quand « Garde du noyau » aura réussi sur une demande :
+Résultat (fusion de la demande n°7) : GitHub démarre bien ce déclencheur. Le témoin a été retiré.
+
+En attendant une première réussite sur une demande de fusion, la garde n'est **pas** exigée par « Protection de main ». Quand « Garde du noyau » aura réussi sur une demande :
 
 1. **Settings → Rules → Rulesets → Protection de main**.
 2. **Require status checks to pass** → **Add checks** → taper `Garde du noyau` et choisir la proposition (source : GitHub Actions).
