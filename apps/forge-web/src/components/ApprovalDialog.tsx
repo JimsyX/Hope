@@ -71,8 +71,22 @@ function Details({ req }: { req: ApprovalRequest }) {
       </ul>
     );
   }
-  const { from, to } = (req.details ?? {}) as { from?: string; to?: string };
-  return from && to ? <p className="modal-items">Version actuelle v{from} → v{to}</p> : null;
+  const { from, to, files, commit } = (req.details ?? {}) as { from?: string; to?: string; files?: unknown; commit?: unknown };
+  const list = Array.isArray(files) ? files.filter((f): f is string => typeof f === 'string') : [];
+  return (
+    <>
+      {from && to && <p className="modal-items">Version actuelle v{from} → v{to}</p>}
+      {typeof commit === 'string' && <p className="modal-items">Commit de départ : <code>{commit.slice(0, 12)}</code></p>}
+      {list.length > 0 && (
+        <ul className="modal-items" aria-label="Fichiers concernés">
+          {list.slice(0, 30).map((f) => (
+            <li key={f}><code>{f}</code></li>
+          ))}
+          {list.length > 30 && <li className="muted">… et {list.length - 30} autre(s)</li>}
+        </ul>
+      )}
+    </>
+  );
 }
 
 export function actorText(req: ApprovalRequest): string {

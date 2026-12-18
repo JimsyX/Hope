@@ -1,9 +1,12 @@
 import type { CodeWorkspace } from '@eco/code-studio';
+import type { StagedChange } from '@eco/evolution';
+import type { LabStep } from '@eco/lab';
 import { useCallback, useEffect, useState } from 'react';
 import { explain } from '../components/Draft.tsx';
 import { Badge, Card } from '../components/ui.tsx';
+import { saveFile } from '../platform.ts';
 import { selfProject } from '../self.ts';
-import { SELF_ID, SELF_REF, SELF_REPO, zoneOfPath, type SelfSource } from '../self-project.ts';
+import { SELF_ID, SELF_REF, SELF_REPO, zoneOfPath, type LabExport, type LabRecord, type SelfSource } from '../self-project.ts';
 import { Studio } from './CodeStudio.tsx';
 
 const date = (iso: string) => (iso ? new Date(iso).toLocaleString('fr-CA', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
@@ -101,6 +104,8 @@ export default function SelfForge() {
         </p>
       </Card>
 
+      {ws && <LabCard ws={ws} />}
+
       {ws && (
         <Studio
           ws={ws}
@@ -116,18 +121,118 @@ export default function SelfForge() {
           }
           checksText={
             <p className="muted">
-              Contrôles du projet « Forge » : zones (aucun fichier de Forge Core), aucun secret, syntaxe. Les tests de Forge seront exécutés par Forge Lab
-              (étape 12c).
+              Contrôles du projet « Forge » : zones (aucun fichier de Forge Core), aucun secret, syntaxe. Après « Proposer », Forge Lab éprouve la
+              proposition ; les tests de Forge tournent sur GitHub (niveau 2).
             </p>
           }
           proposeAfter={
             <p className="muted">
-              Proposition enregistrée : cette application n’a pas changé. Forge Lab (étape 12c) l’éprouvera et vous présentera les résultats avant toute
-              intégration.
+              Proposition enregistrée : cette application n’a pas changé. Elle apparaît dans <strong>Forge Lab</strong>, plus haut : éprouvez-la, puis
+              décidez.
             </p>
           }
         />
       )}
     </div>
+  );
+}
+
+const ICON: Record<LabStep['status'], string> = { ok: '✅', warn: '⚠️', fail: '❌', waiting: '⏳' };
+
+/** Forge Lab, niveau 1 : éprouver une proposition, voir le rapport, autoriser et exporter le .patch. */
+function LabCard({ ws }: { ws: CodeWorkspace }) {
+  const [items, setItems] = useState<{ change: StagedChange; record: LabRecord | null }[]>();
+  const [busy, setBusy] = useState<string>();
+  const [message, setMessage] = useState<string>();
+  const [exported, setExported] = useState<LabExport & { id: string }>();
+
+  const reload = useCallback(() => selfProject().lab.list().then(setItems), []);
+  // Une proposition faite dans le Code Studio vide le brouillon : la liste se met à jour.
+  useEffect(() => {
+    void reload();
+    return ws.subscribe(() => void reload());
+  }, [ws, reload]);
+
+  async function act(id: string, fn: () => Promise<void>) {
+    setBusy(id);
+    setMessage(undefined);
+    try {
+      await fn();
+    } catch (e) {
+      setMessage(explain(e));
+    } finally {
+      setBusy(undefined);
+      await reload();
+    }
+  }
+
+  const approve = (change: StagedChange) =>
+    act(change.id, async () => {
+      const out = await selfProject().lab.approve(change);
+      setExported({ ...out, id: change.id });
+      const saved = await saveFile(out.filename, out.text, 'text/x-diff');
+      setMessage(saved ? `Fichier « ${out.filename} » enregistré.` : 'Enregistrement annulé : le patch reste affiché ci-dessous.');
+    });
+
+  return (
+    <Card title="Forge Lab" icon="🧪">
+      <p className="muted">
+        Chaque proposition passe par six étapes : copie de travail, application, contrôles, fonctionnalités existantes, résultats, puis{' '}
+        <strong>votre autorisation</strong>. Rien du code proposé n’est exécuté sur cet appareil, et rien n’est intégré ici : une amélioration autorisée
+        devient un fichier <code>.patch</code> à transmettre à Claude Code, qui le vérifie et l’envoie sur GitHub, où vous décidez de la fusion.
+      </p>
+      {items === undefined && <p className="muted">Chargement…</p>}
+      {items?.length === 0 && <p className="muted">Aucune proposition. Modifiez des fichiers de Forge Builder ci-dessous, puis « Proposer ».</p>}
+      {message && <p className="notice" role="status">{message}</p>}
+      {items?.map(({ change, record }) => (
+        <section key={change.id} className="card" aria-label={`Proposition : ${change.title}`}>
+          <h3>
+            {change.title} {record?.status === 'approved' && <Badge tone="ok">Autorisée</Badge>}
+          </h3>
+          <p className="muted"><small>Préparée le {date(change.at)}</small></p>
+          {record && (
+            <ol className="issues" aria-label="Rapport de Forge Lab">
+              {record.report.steps.map((s) => (
+                <li key={s.n}>
+                  <span aria-hidden>{ICON[s.status]}</span> <strong>{s.n}. {s.title}</strong> : {s.summary}
+                  {s.details.length > 0 && (
+                    <details>
+                      <summary>Détails</summary>
+                      <ul>
+                        {s.details.map((d, i) => (
+                          <li key={i}>{d}</li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                </li>
+              ))}
+            </ol>
+          )}
+          {record?.sha256 && (
+            <p className="muted"><small>Dernier patch autorisé le {date(record.approvedAt ?? '')} · empreinte <code>{record.sha256.slice(0, 16)}…</code></small></p>
+          )}
+          <div className="row">
+            <button className="btn" disabled={!!busy} onClick={() => void act(change.id, async () => void (await selfProject().lab.trial(change)))}>
+              {record ? 'Éprouver à nouveau' : 'Éprouver dans Forge Lab'}
+            </button>
+            {record?.report.ready && (
+              <button className="btn btn-primary" disabled={!!busy} onClick={() => void approve(change)}>
+                Autoriser et exporter le .patch
+              </button>
+            )}
+            <button className="btn" disabled={!!busy} onClick={() => void act(change.id, () => selfProject().lab.discard(change))}>
+              Abandonner
+            </button>
+          </div>
+          {exported?.id === change.id && (
+            <details>
+              <summary>Voir le patch (empreinte {exported.sha256.slice(0, 16)}…)</summary>
+              <pre className="code" aria-label="Contenu du patch">{exported.text}</pre>
+            </details>
+          )}
+        </section>
+      ))}
+    </Card>
   );
 }

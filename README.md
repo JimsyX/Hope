@@ -41,6 +41,7 @@ packages/
   control/                   @eco/control — Forge Control : permissions, approbations, journal
   blueprint/                 @eco/blueprint — validation des Blueprints (structure, cohérence, code)
   evolution/                 @eco/evolution — préparer, vérifier, intégrer, revenir en arrière
+  lab/                       @eco/lab — Forge Lab : éprouver une amélioration de Forge, .patch vérifiable (Core)
 studio/
   code/                      @eco/code-studio — Code Studio : brouillon, recherche, propositions vers Evolution
   visual/                    @eco/visual-studio — Visual Studio : le Blueprint en graphe, modifiable, vérifié contre le code

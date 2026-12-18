@@ -1,0 +1,17 @@
+{
+  "name": "@eco/lab",
+  "version": "0.1.0",
+  "description": "Forge Lab (Core) : éprouve une amélioration de Forge en six étapes, présente le rapport, puis produit après autorisation un .patch Git vérifiable (commit de départ, empreinte).",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./patch": "./src/patch.ts"
+  },
+  "dependencies": {
+    "@eco/blueprint": "workspace:^",
+    "@eco/core": "workspace:^",
+    "@eco/evolution": "workspace:^"
+  },
+  "license": "UNLICENSED"
+}

@@ -3,7 +3,8 @@
 // modifiable et quels contrôles s'appliquent. Il ne dépend pas du navigateur (testé dans tests/integration).
 import { namespaced, parseZoneMap, zoneOf, type Gate, type StorageAdapter, type Zone } from '@eco/core';
 import { CodeWorkspace, normalizePath } from '@eco/code-studio';
-import { downloadSnapshot, Evolution, MemoryRepository, noSecretsCheck, syntaxCheck, zonesCheck, type FileTree, type Snapshot, type SnapshotTransport } from '@eco/evolution';
+import { downloadSnapshot, Evolution, MemoryRepository, noSecretsCheck, syntaxCheck, zonesCheck, type FileTree, type Snapshot, type SnapshotTransport, type StagedChange } from '@eco/evolution';
+import { buildPatch, reportSummary, runLab, type LabReport } from '@eco/lab';
 import zonesText from '../../../forge.zones.json?raw';
 import { SPACES } from './project-spaces.ts';
 
@@ -36,6 +37,31 @@ export interface SelfSource {
   files: number;
   skipped: Snapshot['skipped'];
 }
+
+/** Une proposition éprouvée par Forge Lab. */
+export interface LabRecord {
+  change: StagedChange;
+  report: LabReport;
+  status: 'tested' | 'approved';
+  /** Empreinte SHA-256 des différences du .patch autorisé. */
+  sha256?: string;
+  approvedAt?: string;
+}
+
+export interface LabExport {
+  filename: string;
+  text: string;
+  sha256: string;
+}
+
+const slug = (title: string) =>
+  title
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40) || 'amelioration';
 
 export class CoreLockedError extends Error {
   override name = 'CoreLockedError';
@@ -83,6 +109,8 @@ export interface SelfDeps {
   connect(token: string | undefined): Promise<{ transport: SnapshotTransport; close(): Promise<void> }>;
   /** Le backend consomme l'autorisation (desktop, Android). */
   backendConsumes: boolean;
+  /** Qui autorise (l'humain de cet appareil). */
+  approver?: string;
   now?: () => Date;
 }
 
@@ -109,6 +137,46 @@ export function createSelfProject(deps: SelfDeps) {
   async function source(): Promise<SelfSource | null> {
     const raw = await space.get('source');
     return raw ? (JSON.parse(raw) as SelfSource) : null;
+  }
+
+  async function records(): Promise<LabRecord[]> {
+    const raw = await space.get('lab');
+    return raw ? (JSON.parse(raw) as LabRecord[]) : [];
+  }
+  async function saveRecord(record: LabRecord): Promise<void> {
+    const list = (await records()).filter((r) => r.change.id !== record.change.id);
+    await space.set('lab', JSON.stringify([...list, record]));
+  }
+
+  /** Forge Lab : les six étapes sur une proposition préparée (rien n'est exécuté, rien n'est intégré). */
+  async function trial(change: StagedChange): Promise<LabRecord> {
+    const src = await source();
+    const head = await repo.resolve('main');
+    if (!src || !head) throw new Error('Le code de Forge n’est pas encore téléchargé.');
+    const [baseTree, proposed, checks] = await Promise.all([repo.readTree(change.base), repo.readTree(change.commit), evolution.verify(change)]);
+    const report = runLab({
+      title: change.title,
+      author: change.author,
+      repo: src.repo,
+      base: { commit: src.commit, tree: baseTree },
+      proposed,
+      checks,
+      zones: ZONES,
+      now: now(),
+    });
+    if (change.base !== head) {
+      // Préparée sur une version antérieure du code de Forge : le patch ne correspondrait pas au commit annoncé.
+      const step = report.steps[0]!;
+      step.status = 'fail';
+      step.summary = 'Cette proposition a été préparée sur une version antérieure du code de Forge.';
+      step.details = ['Reprenez vos changements dans le Code Studio et proposez à nouveau à partir de la version actuelle.'];
+      report.ready = false;
+      report.steps[4] = { ...report.steps[4]!, status: 'fail', summary: 'Bloquée à l’étape 1 : proposez à nouveau à partir de la version actuelle.' };
+      report.steps[5] = { ...report.steps[5]!, status: 'fail', summary: 'Impossible tant que l’amélioration est bloquée.' };
+    }
+    const record: LabRecord = { change, report, status: 'tested' };
+    await saveRecord(record);
+    return record;
   }
 
   return {
@@ -157,6 +225,52 @@ export function createSelfProject(deps: SelfDeps) {
       await space.set('source', JSON.stringify(info));
       if (workspace) await (await workspace).refresh();
       return info;
+    },
+
+    /** Forge Lab, niveau 1 : éprouver, présenter, attendre votre autorisation, produire le .patch. */
+    lab: {
+      /** Propositions préparées dans le projet « Forge », avec leur dernier rapport s'il existe. */
+      async list(): Promise<{ change: StagedChange; record: LabRecord | null }[]> {
+        const all = await records();
+        return (await evolution.staged()).map((change) => ({ change, record: all.find((r) => r.change.id === change.id) ?? null }));
+      },
+      trial,
+      /**
+       * Votre autorisation (« Approuver une amélioration de Forge », toujours demandée) sur le contenu
+       * exact du patch, dont l'empreinte est montrée dans la demande ; puis le .patch est produit.
+       * Rien n'est intégré ici : l'intégration se fait sur GitHub, par la fusion.
+       */
+      async approve(change: StagedChange): Promise<LabExport> {
+        const record = await trial(change);
+        if (!record.report.ready) throw new Error('Cette amélioration est bloquée : elle ne peut pas être autorisée.');
+        const src = (await source())!;
+        const [baseTree, proposed] = await Promise.all([repo.readTree(change.base), repo.readTree(change.commit)]);
+        const files = record.report.files;
+        // Le contenu autorisé est celui de la proposition (immuable) : fichiers et commit sont montrés dans la demande.
+        await deps.gate.authorize({
+          kind: 'lab.approve',
+          target: SELF_ID,
+          reason: `Autoriser l’amélioration « ${change.title} » de Forge (${files.length} fichier${files.length > 1 ? 's' : ''} de Forge Builder). Un fichier .patch sera produit pour GitHub : rien n’est intégré ici.`,
+          details: {
+            commit: src.commit,
+            files: files.map((f) => `${f.status} ${f.path} (+${f.added} −${f.removed})`),
+          },
+        });
+        const approvedAt = now().toISOString();
+        const approvedBy = deps.approver ?? 'humain:local';
+        const patch = await buildPatch(
+          { title: change.title, author: change.author, repo: src.repo, base: src.commit, report: reportSummary(record.report), approvedBy, approvedAt },
+          baseTree,
+          proposed,
+        );
+        await saveRecord({ ...record, status: 'approved', sha256: patch.sha256, approvedAt });
+        return { filename: `forge-lab-${approvedAt.slice(0, 10)}-${slug(change.title)}.patch`, text: patch.text, sha256: patch.sha256 };
+      },
+      /** Abandonner une proposition (la version de référence ne change pas). */
+      async discard(change: StagedChange): Promise<void> {
+        await evolution.discard(change);
+        await space.set('lab', JSON.stringify((await records()).filter((r) => r.change.id !== change.id)));
+      },
     },
 
     /** Brouillon du Code Studio sur le code de Forge : seuls les fichiers Builder sont modifiables. */

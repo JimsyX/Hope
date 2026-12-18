@@ -89,6 +89,9 @@ importers:
       '@eco/forge':
         specifier: workspace:^
         version: link:../../packages/forge-domain
+      '@eco/lab':
+        specifier: workspace:^
+        version: link:../../packages/lab
       '@eco/runtime':
         specifier: workspace:^
         version: link:../../runtime/host
@@ -329,6 +332,18 @@ importers:
         specifier: workspace:^
         version: link:../../core
 
+  packages/lab:
+    dependencies:
+      '@eco/blueprint':
+        specifier: workspace:^
+        version: link:../blueprint
+      '@eco/core':
+        specifier: workspace:^
+        version: link:../../core
+      '@eco/evolution':
+        specifier: workspace:^
+        version: link:../evolution
+
   runtime/host:
     dependencies:
       '@eco/core':
@@ -447,6 +462,9 @@ importers:
       '@eco/forge-app':
         specifier: workspace:^
         version: link:../../apps/forge-web
+      '@eco/lab':
+        specifier: workspace:^
+        version: link:../../packages/lab
       '@eco/runtime':
         specifier: workspace:^
         version: link:../../runtime/host

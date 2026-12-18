@@ -71,6 +71,7 @@ export const KIND_LABELS: Record<string, { label: string; icon: string }> = {
   deploy: { label: 'Publier ou déployer', icon: '🚀' },
   'ai.cloud.sensitive': { label: 'Envoyer des données confidentielles à une IA distante', icon: '☁️' },
   'net.download': { label: 'Télécharger depuis Internet', icon: '⬇️' },
+  'lab.approve': { label: 'Approuver une amélioration de Forge', icon: '🧪' },
 };
 
 export const AUDIT_LABELS: Record<string, string> = {

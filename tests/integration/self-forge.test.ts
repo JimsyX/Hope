@@ -2,11 +2,17 @@
  * Forge s'ouvre lui-même (phase 12b) : le projet « Forge » de l'application, branché sur la vraie
  * Forge Control et un faux GitHub. Rien n'est téléchargé sans votre accord ; seul Forge Builder est
  * copié et modifiable ; Forge Core reste intouchable, dans l'éditeur comme dans une proposition.
+ * Forge Lab (12c) éprouve la proposition, attend votre autorisation, puis produit un .patch que Git applique.
  */
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { GateRefusedError } from '@eco/core';
+import { GateRefusedError, zoneOf } from '@eco/core';
+import { verifyPatch } from '@eco/lab';
 import { commitUrl, gitBlobSha, rawUrl, treeUrl, type SnapshotTransport } from '@eco/evolution';
-import { CoreLockedError, createSelfProject, SELF_REPO, type SelfDeps } from '@eco/forge-app/src/self-project.ts';
+import { CoreLockedError, createSelfProject, SELF_REPO, ZONES, type SelfDeps } from '@eco/forge-app/src/self-project.ts';
 import { HUMAN_AUTHOR, device, type Device } from './device.ts';
 
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -24,27 +30,26 @@ const REPO_FILES: Record<string, string> = {
   'forge.zones.json': '{}\n',
 };
 
-function fakeGitHub(files = REPO_FILES) {
+function fakeGitHub(files = REPO_FILES, commit = COMMIT) {
   const urls: string[] = [];
   const transport: SnapshotTransport = {
     async get(url) {
       urls.push(url);
       if (url === commitUrl(SELF_REPO, 'main')) {
-        return { status: 200, text: JSON.stringify({ sha: COMMIT, commit: { message: 'Forge 0.0.1', committer: { date: '2026-12-18T10:00:00Z' }, tree: { sha: TREE } } }) };
+        return { status: 200, text: JSON.stringify({ sha: commit, commit: { message: 'Forge 0.0.1', committer: { date: '2026-12-18T10:00:00Z' }, tree: { sha: TREE } } }) };
       }
       if (url === treeUrl(SELF_REPO, TREE)) {
         const tree = await Promise.all(Object.entries(files).map(async ([path, t]) => ({ path, mode: '100644', type: 'blob', sha: await gitBlobSha(enc(t)), size: enc(t).byteLength })));
         return { status: 200, text: JSON.stringify({ truncated: false, tree }) };
       }
-      const path = Object.keys(files).find((p) => rawUrl(SELF_REPO, COMMIT, p) === url);
+      const path = Object.keys(files).find((p) => rawUrl(SELF_REPO, commit, p) === url);
       return path === undefined ? { status: 404, text: '' } : { status: 200, text: files[path]!, bytes: enc(files[path]!) };
     },
   };
   return { transport, urls };
 }
 
-function selfOn(d: Device, extra: Partial<SelfDeps> = {}) {
-  const github = fakeGitHub();
+function selfOn(d: Device, extra: Partial<SelfDeps> = {}, github = fakeGitHub()) {
   const opened: (string | undefined)[] = [];
   const project = createSelfProject({
     storage: d.storage,
@@ -159,5 +164,90 @@ describe('Forge ouvre son propre code', () => {
     await project.importSource();
     expect(await d.forge.core().projects.list()).toEqual([]);
     expect((await storage.keys()).some((k) => k.startsWith('eco:forge:self'))).toBe(true);
+  });
+});
+
+/** Applique un patch avec le vrai Git sur une copie du dépôt et rend les fichiers obtenus. */
+function gitApply(files: Record<string, string>, patch: string): Record<string, string> {
+  const dir = mkdtempSync(join(tmpdir(), 'forge-self-'));
+  try {
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    for (const [p, t] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, p)), { recursive: true });
+      writeFileSync(join(dir, p), t);
+    }
+    writeFileSync(join(dir, '.lab.patch'), patch);
+    execFileSync('git', ['apply', '--check', '.lab.patch'], { cwd: dir });
+    execFileSync('git', ['apply', '.lab.patch'], { cwd: dir });
+    return Object.fromEntries(Object.keys(files).map((p) => [p, readFileSync(join(dir, p), 'utf8')]));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe('Forge Lab éprouve une amélioration de Forge', () => {
+  async function proposed(d: Device) {
+    const self = selfOn(d);
+    await self.project.importSource();
+    const ws = await self.project.workspace();
+    await ws.write('apps/forge-web/src/views/Projects.tsx', 'export const titre = "Mes projets";\n');
+    await ws.propose('Titre de la page Projets', HUMAN_AUTHOR);
+    const [item] = await self.project.lab.list();
+    expect(item?.record).toBeNull();
+    return { ...self, change: item!.change };
+  }
+
+  it('les six étapes, puis rien n’est produit sans votre autorisation', async () => {
+    const d = await device('Ordinateur');
+    const { project, change } = await proposed(d);
+    const { report, status } = await project.lab.trial(change);
+    expect(status).toBe('tested');
+    expect(report.ready).toBe(true);
+    expect(report.steps.map((s) => s.status)).toEqual(['ok', 'ok', 'ok', 'warn', 'ok', 'waiting']);
+    expect(report.base).toBe('1'.repeat(40));
+
+    d.human.answer = (r) => (r.kind === 'lab.approve' ? 'reject' : 'approve');
+    await expect(project.lab.approve(change)).rejects.toBeInstanceOf(GateRefusedError);
+    const asked = d.human.asked.find((r) => r.kind === 'lab.approve')!;
+    expect(asked.scope.target).toBe('forge.self');
+    expect(asked.details).toMatchObject({ commit: '1'.repeat(40), files: ['modified apps/forge-web/src/views/Projects.tsx (+1 −1)'] });
+    expect((await project.lab.list())[0]!.record?.status).toBe('tested');
+  });
+
+  it('autorisée : le .patch est vérifié, puis Git l’applique sur le code de Forge au commit annoncé', async () => {
+    const d = await device('Ordinateur');
+    const { project, change } = await proposed(d);
+    const out = await project.lab.approve(change);
+    expect(out.filename).toMatch(/^forge-lab-\d{4}-\d{2}-\d{2}-titre-de-la-page-projets\.patch$/);
+    const check = await verifyPatch(out.text, (p) => zoneOf(p, ZONES).zone === 'builder');
+    expect(check).toMatchObject({ ok: true, sha256: out.sha256, paths: ['apps/forge-web/src/views/Projects.tsx'], header: { base: '1'.repeat(40), approvedBy: 'humain:local' } });
+    // Sur le dépôt complet (Core compris), seul le fichier Builder change.
+    expect(gitApply(REPO_FILES, out.text)).toEqual({ ...REPO_FILES, 'apps/forge-web/src/views/Projects.tsx': 'export const titre = "Mes projets";\n' });
+    expect((await project.lab.list())[0]!.record).toMatchObject({ status: 'approved', sha256: out.sha256 });
+  });
+
+  it('une proposition qui touche le Core : bloquée, aucune autorisation ne peut même être demandée', async () => {
+    const d = await device('Ordinateur');
+    const { project } = selfOn(d);
+    await project.importSource();
+    const change = await project.evolution.prepare({ title: 'Élargir Builder', author: HUMAN_AUTHOR, changes: { 'forge.zones.json': '{"builder":["core/"]}\n' } });
+    const { report } = await project.lab.trial(change);
+    expect(report.ready).toBe(false);
+    expect(report.steps[1]!.status).toBe('fail');
+    await expect(project.lab.approve(change)).rejects.toThrow(/bloquée/);
+    expect(d.human.asked.some((r) => r.kind === 'lab.approve')).toBe(false);
+  });
+
+  it('préparée sur une version antérieure du code de Forge : bloquée à l’étape 1', async () => {
+    const d = await device('Ordinateur');
+    const { change } = await proposed(d);
+    // Le code de Forge a avancé sur GitHub ; il est téléchargé à nouveau.
+    const newer = selfOn(d, {}, fakeGitHub({ ...REPO_FILES, 'studio/code/src/workspace.ts': 'export const brouillon = 3;\n' }, '3'.repeat(40)));
+    await newer.project.importSource();
+    const { report } = await newer.project.lab.trial(change);
+    expect(report.steps[0]).toMatchObject({ status: 'fail', summary: expect.stringMatching(/version antérieure/) });
+    expect(report.ready).toBe(false);
+    await newer.project.lab.discard(change);
+    expect(await newer.project.lab.list()).toEqual([]);
   });
 });
