@@ -4,6 +4,7 @@
 
 pub mod ai;
 pub mod control;
+pub mod forge_source;
 pub mod secrets;
 pub mod storage;
 
@@ -27,6 +28,7 @@ pub struct Backend {
     pub vault: Arc<dyn Vault>,
     pub http: Arc<dyn ai::Http>,
     pub engines: ai::LocalEngines,
+    pub downloads: forge_source::Downloads,
 }
 
 type Shared = Arc<Backend>;
@@ -100,7 +102,7 @@ async fn control_grant(
 }
 
 /// Opérations dont le backend consomme lui-même l'autorisation.
-const GRANTABLE: [&str; 1] = ["ai.cloud.sensitive"];
+const GRANTABLE: [&str; 2] = ["ai.cloud.sensitive", "net.download"];
 
 #[derive(Serialize)]
 struct PolicyLine {
@@ -348,6 +350,28 @@ async fn ai_cloud_chat(
     .await
 }
 
+// ---------------------------------------------------------------- Code de Forge (dogfooding)
+
+/// Consomme une autorisation « net.download » et ouvre la fenêtre de téléchargement (10 minutes).
+#[tauri::command]
+async fn forge_source_open(state: State<'_, Shared>, actor: Actor, token: String) -> CmdResult<()> {
+    let b = state.inner().clone();
+    blocking(move || b.downloads.open(&b.control, &actor, &token)).await
+}
+
+/// Lit une adresse du dépôt public de Forge (trois formes permises), pendant la fenêtre seulement.
+#[tauri::command]
+async fn forge_source_get(state: State<'_, Shared>, url: String) -> CmdResult<ai::HttpReply> {
+    let b = state.inner().clone();
+    blocking(move || b.downloads.get(b.http.as_ref(), &url)).await
+}
+
+/// Ferme la fenêtre de téléchargement.
+#[tauri::command]
+fn forge_source_close(state: State<'_, Shared>) {
+    state.downloads.close();
+}
+
 // ---------------------------------------------------------------- Démarrage
 
 /// L'interface signale qu'elle a démarré. En mode vérification (FORGE_SMOKE=1), l'application
@@ -490,6 +514,7 @@ pub fn run() {
                 vault: Arc::new(SystemVault::new(BRAND)),
                 http: Arc::new(ai::UreqHttp::new()),
                 engines: ai::LocalEngines::from_env(),
+                downloads: forge_source::Downloads::default(),
             }));
             Ok(())
         })
@@ -512,6 +537,9 @@ pub fn run() {
             ai_cloud_save,
             ai_cloud_remove,
             ai_cloud_chat,
+            forge_source_open,
+            forge_source_get,
+            forge_source_close,
             app_ready
         ])
         .run(tauri::generate_context!())
@@ -533,6 +561,7 @@ mod tests {
                 vault: Arc::new(MemoryVault::default()),
                 http: Arc::new(ai::UreqHttp::new()),
                 engines: ai::LocalEngines::from_env(),
+                downloads: forge_source::Downloads::default(),
             },
             approver,
         )
@@ -586,6 +615,62 @@ mod tests {
             Err(Refusal::Rejected(_))
         ));
         assert!(b.vault.exists(r).unwrap());
+    }
+
+    #[test]
+    fn telechargement_du_code_de_forge_seulement_apres_votre_accord() {
+        let (b, approver) = backend(&[true]);
+        let url = format!(
+            "https://api.github.com/repos/{}/commits/main",
+            forge_source::REPO
+        );
+        // Sans autorisation : rien ne part.
+        assert!(matches!(
+            b.downloads.get(b.http.as_ref(), &url),
+            Err(Refusal::Expired(_))
+        ));
+        // Une autorisation d'un autre type ne suffit pas.
+        let other = b
+            .control
+            .authorize(
+                &human(),
+                &control::tests::req("ai.cloud.sensitive", "openai"),
+            )
+            .unwrap();
+        assert!(b
+            .downloads
+            .open(&b.control, &human(), &other.token)
+            .is_err());
+        assert_eq!(
+            approver.asked.lock().unwrap().len(),
+            1,
+            "accord demandé dans une fenêtre du système"
+        );
+        // « net.download » : demandé à l'humain, accordé une fois.
+        let (b, approver) = backend(&[true]);
+        let g = b
+            .control
+            .authorize(
+                &human(),
+                &control::tests::req("net.download", forge_source::REPO),
+            )
+            .unwrap();
+        assert_eq!(approver.asked.lock().unwrap().len(), 1);
+        b.downloads.open(&b.control, &human(), &g.token).unwrap();
+        assert!(
+            matches!(
+                b.downloads.open(&b.control, &human(), &g.token),
+                Err(Refusal::Expired(_))
+            ),
+            "autorisation à usage unique"
+        );
+        // Fenêtre ouverte : une adresse hors du dépôt reste refusée.
+        assert!(matches!(
+            b.downloads.get(b.http.as_ref(), "https://example.com/"),
+            Err(Refusal::Invalid(_))
+        ));
+        let journal = serde_json::to_string(&b.control.audit(100).unwrap()).unwrap();
+        assert!(journal.contains("net.download"), "l'accord est journalisé");
     }
 
     #[test]

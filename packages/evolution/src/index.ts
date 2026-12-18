@@ -9,3 +9,4 @@ export * from './diff.ts';
 export * from './evolution.ts';
 export * from './memory-repo.ts';
 export * from './checks.ts';
+export * from './github-snapshot.ts';

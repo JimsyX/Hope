@@ -27,8 +27,8 @@ La carte est à la racine du dépôt ; elle fait elle-même partie du Core. Sa l
 | Zone | Contenu |
 |---|---|
 | Builder | Écrans de l'interface (`views/`, `components/`, `editor/`, `App.tsx`, `main.tsx`, `router.ts`, `styles.css`), Code Studio, Visual Studio, agents IA, domaine Forge (questionnaire, catalogues, modèles de projets), `modules/` (futurs modules), documents d'architecture, de feuille de route, de technologies et de conventions |
-| Core (protégé dans Builder) | Fenêtre d'approbation, affichage des différences, pages Contrôle, Hub IA, Synchronisation et Mises à jour (l'humain s'y fie pour décider) ; identité et outils des agents (`roles.ts`, `toolbox.ts`) ; `forge-domain/src/index.ts` (il transmet la garde au noyau, qui sans elle laisserait tout passer) ; tous les `package.json`, `tsconfig.json`, configurations de Vite, Vitest et Playwright, `.npmrc` (dépendances et outils) |
-| Core | Tout le reste : `core/`, `packages/contracts`, `control`, `evolution`, `blueprint`, `sync/`, `runtime/`, `intelligence/hub` et `providers`, le backend Rust, le branchement de la sécurité dans l'interface (`control.ts`, `desktop.ts`, `platform.ts`, `forge.ts`, `evolution.ts`, `intelligence.ts`, `sync*.ts`, `runtime/`), les tests transversaux (`tests/`), `.github/`, les scripts de signature, le lockfile, `forge.blueprint.json`, `SECURITY.md`, `DECISIONS.md`, Hope et Boreal |
+| Core (protégé dans Builder) | Fenêtre d'approbation, affichage des différences, pages Contrôle, Hub IA, Synchronisation, Mises à jour et Améliorer Forge (l'humain s'y fie pour décider) ; identité et outils des agents (`roles.ts`, `toolbox.ts`) ; `forge-domain/src/index.ts` (il transmet la garde au noyau, qui sans elle laisserait tout passer) ; tous les `package.json`, `tsconfig.json`, configurations de Vite, Vitest et Playwright, `.npmrc` (dépendances et outils) |
+| Core | Tout le reste : `core/`, `packages/contracts`, `control`, `evolution`, `blueprint`, `sync/`, `runtime/`, `intelligence/hub` et `providers`, le backend Rust, le branchement de la sécurité dans l'interface (`control.ts`, `desktop.ts`, `platform.ts`, `forge.ts`, `evolution.ts`, `intelligence.ts`, `sync*.ts`, `self*.ts`, `runtime/`), les tests transversaux (`tests/`), `.github/`, les scripts de signature, le lockfile, `forge.blueprint.json`, `SECURITY.md`, `DECISIONS.md`, Hope et Boreal |
 
 ## 3. Protection du noyau en trois couches
 
@@ -46,17 +46,38 @@ La carte est à la racine du dépôt ; elle fait elle-même partie du Core. Sa l
 
 - **Dans la page web, tout le code partage le même contexte.** Un code Builder malveillant et habilement déguisé pourrait contourner la recherche d'appels privilégiés, qui n'est qu'un filet. Les vraies garanties restent : la Garde du noyau, la relecture humaine sur GitHub, et sur ordinateur et Android, Control appliqué en Rust (Core).
 - **Avant que Forge puisse pousser lui-même une branche (12d)** : une construction déclenchée par l'envoi d'une branche utilise le fichier de workflow **de cette branche**, avec accès aux secrets du dépôt. Les secrets de signature seront donc d'abord déplacés dans un **environnement GitHub réservé à `main`**, et les branches `forge/…` ne construiront que l'application séparée « Forge Lab », jamais signée avec la clé permanente (D-6). Tant que ce n'est pas fait, Forge ne reçoit aucun moyen d'écrire sur GitHub (D-5).
-- **Le Blueprint du dépôt** (`forge.blueprint.json`) reste Core pour l'instant : son numéro de version relève du gestionnaire des versions. La façon dont Builder décrira ses ajouts sera décidée en 12b.
+- **Le Blueprint du dépôt** (`forge.blueprint.json`) reste Core : son numéro de version relève du gestionnaire des versions. Dans le projet « Forge », il est copié en **lecture seule** pour le contexte, et une proposition n'augmente jamais la version d'elle-même (12b). Décrire un ajout de Builder dans le Blueprint passera par Forge Lab (12c), qui le présentera avec la proposition.
+- **Stockage du navigateur** : Evolution garde l'arbre complet à chaque version. Sur ordinateur et Android (SQLite) c'est sans souci ; dans un navigateur, l'espace (`localStorage`, quelques Mo) limite le nombre de mises à jour conservées du code de Forge (environ 0,5 Mo chacune).
 
 ## 5. La boucle d'amélioration et les étapes
 
-1. Ouvrir « Forge » dans Forge (le code de `main` à un commit précis) — **12b**.
-2. Modifier avec les outils de Builder ; le contrôle des zones s'applique — **12b**.
+1. Ouvrir « Forge » dans Forge (le code de `main` à un commit précis) — **12b ✅**.
+2. Modifier avec les outils de Builder ; le contrôle des zones s'applique — **12b ✅**.
 3. Forge Lab, niveau 1 : copie de travail, contrôles instantanés (zones, syntaxe, Blueprint, compatibilité), rapport, autorisation, proposition exportée en `.patch` que tu transmets à Claude Code — **12c**.
 4. Forge Lab, niveau 2 : branche `forge/lab/…`, suite complète sur GitHub (machines jetables et isolées : le code proposé ne s'exécute jamais chez toi), comparaison avec `main` (un test qui passait et échoue bloque ; un test supprimé ou désactivé est signalé), APK « Forge Lab » installé à côté de Forge — **12d**.
 5. Builder complet : création de modules dans `modules/`, agent Developer, préparation des mises à jour — **12e**.
 
 L'intégration finale reste la fusion sur GitHub, par toi : la Garde du noyau et les tests sont exigés.
+
+## 5 bis. Étape 12b : Forge ouvre son propre code
+
+Page **« Améliorer Forge »** (menu 🛠️). Ce qui se passe, dans l'ordre :
+
+1. **Ton accord d'abord.** Le bouton « Télécharger depuis GitHub » demande l'autorisation **« Télécharger depuis Internet »** (nouvelle permission `net.download`, toujours demandée par défaut). Refusé : rien n'est contacté.
+2. **Seulement le dépôt de Forge.**
+   - Sur ordinateur et Android, la page n'a toujours pas accès à Internet (CSP inchangée) : c'est le backend Rust (Core) qui télécharge, et seulement trois formes d'adresses du dépôt public `JimsyX/Projet-FORGE` (le commit de `main`, l'arbre de ce commit, un fichier **à ce commit précis**). Ton accord ouvre une fenêtre de 10 minutes, refermée dès la fin de l'import ; l'autorisation est à usage unique et consommée par le backend lui-même.
+   - Sur le web, la page lit uniquement ces mêmes adresses, sans cookies ni redirection.
+3. **Vérifié fichier par fichier.** L'arbre complet du commit est lu (refusé s'il est tronqué), puis chaque fichier retenu est comparé à son **empreinte Git** (SHA-1 de l'objet). Une seule différence : tout l'import est refusé. Sont écartés, avec la raison affichée : liens symboliques, sous-modules, fichiers binaires, fichiers de plus de 512 Ko, chemins douteux.
+4. **Seulement Forge Builder** est copié, plus deux fichiers Core pour le contexte, en lecture seule : `forge.blueprint.json` et `forge.zones.json`. Le reste du Core n'est même pas téléchargé.
+5. **La carte des zones qui décide est celle de l'application installée**, intégrée à sa construction, jamais celle du code téléchargé : une copie modifiée ne peut pas élargir ce que Forge peut toucher.
+6. **Le Core est verrouillé à trois endroits** :
+   - le brouillon refuse d'écrire, créer, supprimer ou renommer un fichier Core (même par un chemin détourné comme `views/../self.ts`) ;
+   - les éditeurs (Monaco, CodeMirror) ouvrent ces fichiers en lecture seule, avec l'étiquette « 🔒 Forge Core » ;
+   - le contrôle « Zones » d'Evolution bloque toute proposition qui toucherait le Core.
+7. **Rien ne s'exécute.** Le code téléchargé n'est jamais lancé ; l'onglet « Exécuter » n'existe pas dans ce projet. Les tests de Forge seront lancés par Forge Lab (12c), puis sur GitHub (12d).
+8. **Mettre à jour** relit `main` (nouvel accord à chaque fois) : la version de référence avance, ton brouillon est conservé, un fichier changé des deux côtés t'est présenté comme un conflit.
+
+Le projet « Forge » est rangé à part (`eco:forge:self`, identifiant `forge.self`) : il n'apparaît pas dans « Projets » et n'est pas synchronisé entre appareils.
 
 ## 6. Version
 

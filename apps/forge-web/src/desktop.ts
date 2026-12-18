@@ -138,6 +138,16 @@ export const removeCloudProvider = (id: string, actor: Actor = LOCAL_USER) => ca
 /** « Enregistrer sous » du système. Renvoie le nom du fichier écrit, ou null si annulé. */
 export const exportFile = (name: string, contents: string) => call<string | null>('export_file', { name, contents });
 
+// ---------------------------------------------------------------- Code de Forge (dogfooding)
+
+/**
+ * Téléchargement du code de Forge par le backend : la page n'a pas accès à Internet. Le backend
+ * n'accepte que le dépôt public de Forge, en lecture, pendant 10 minutes après votre accord.
+ */
+export const forgeSourceOpen = (token: string, actor: Actor = LOCAL_USER) => call<void>('forge_source_open', { actor, token });
+export const forgeSourceGet = (url: string) => call<{ status: number; text: string }>('forge_source_get', { url });
+export const forgeSourceClose = () => call<void>('forge_source_close');
+
 /** Signale au backend que l'interface a démarré (sert au test de fumée du desktop). */
 export async function reportReady(report: Record<string, unknown>): Promise<void> {
   await call<void>('app_ready', { report: { ...report, storage: 'desktop' } });

@@ -16,6 +16,11 @@ export interface WorkspaceOptions {
   /** Où garder le brouillon (déjà réservé au projet, ex. namespaced(storage, 'eco:forge:code:prj_1')). */
   storage: StorageAdapter;
   blueprintPath?: string;
+  /**
+   * Augmenter la version du Blueprint à chaque proposition (par défaut : oui). Non pour le projet
+   * « Forge » : la version de Forge relève de Forge Core, jamais d'une proposition de Forge Builder.
+   */
+  versionBump?: boolean;
   now?: () => Date;
 }
 
@@ -216,6 +221,7 @@ export class CodeWorkspace {
 
   /** Le contenu qui serait proposé (avec la version du Blueprint augmentée si nécessaire). */
   proposal(author: string): FileTree {
+    if (this.options.versionBump === false) return this.tree();
     return withVersionBump(this.stable.tree, this.tree(), author, this.now(), this.blueprintPath);
   }
 

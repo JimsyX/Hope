@@ -1,7 +1,7 @@
 import { fileContext, languageFor, type CodeWorkspace, type FileStatus } from '@eco/code-studio';
 import { BLUEPRINT_FILE, type VerificationReport } from '@eco/evolution';
 import type { Project } from '@eco/forge';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DiffView } from '../components/Diff.tsx';
 import { explain, ProposeCard, useDraftTree, useOpenWorkspace } from '../components/Draft.tsx';
 import { RunPanel } from '../components/RunPanel.tsx';
@@ -21,10 +21,29 @@ type Panel = 'changes' | 'check' | 'run' | 'search' | 'blueprint';
 export default function CodeStudio({ project }: { project: Project }) {
   const { ws, error } = useOpenWorkspace(project);
   if (!ws) return <p className="empty">{error ?? 'Ouverture du Code Studio…'}</p>;
-  return <Studio ws={ws} project={project} />;
+  return <Studio ws={ws} name={project.name} projectId={project.id} project={project} />;
 }
 
-function Studio({ ws, project }: { ws: CodeWorkspace; project: Project }) {
+export interface StudioProps {
+  ws: CodeWorkspace;
+  name: string;
+  projectId: string;
+  /** Projet de l'utilisateur (lien vers son onglet Blueprint après une proposition). */
+  project?: Project;
+  /** Fichiers affichés mais jamais modifiables (Forge Core dans le projet « Forge »). */
+  readOnly?: (path: string) => boolean;
+  /** Onglet « Exécuter » (moteur isolé). */
+  canRun?: boolean;
+  /** Remplace le paragraphe d'explication. */
+  notice?: ReactNode;
+  /** Remplace la description des contrôles de l'onglet « Vérifier ». */
+  checksText?: ReactNode;
+  /** Affiché après une proposition (sinon : lien vers l'onglet Blueprint du projet). */
+  proposeAfter?: ReactNode;
+}
+
+/** Le Code Studio sur un brouillon déjà ouvert (projet de l'utilisateur ou projet « Forge »). */
+export function Studio({ ws, name, projectId, project, readOnly, canRun = true, notice, checksText, proposeAfter }: StudioProps) {
   const rev = useDraftTree(ws);
   const files = useMemo(() => Object.keys(rev).sort(), [rev]);
   const removed = useMemo(() => ws.changes().files.filter((f) => f.status === 'removed').map((f) => f.path), [ws, rev]);
@@ -55,6 +74,7 @@ function Studio({ ws, project }: { ws: CodeWorkspace; project: Project }) {
           ws.write(p, value).catch((e: unknown) => setMessage(explain(e)));
         },
         onDiagnostics: (p, list) => setDiagnostics((d) => ({ ...d, [p]: list })),
+        ...(readOnly && { readOnly }),
       });
       opened.current = null;
       setEngineReady(true);
@@ -123,10 +143,12 @@ function Studio({ ws, project }: { ws: CodeWorkspace; project: Project }) {
           </label>
         }
       >
-        <p className="muted">
-          Vous modifiez un <strong>brouillon</strong> : la version stable de « {project.name} » ne change pas. Comparez, vérifiez, puis proposez ;
-          la proposition s’intègre (ou non) depuis l’onglet Blueprint, avec votre approbation si nécessaire. Le brouillon est conservé si vous fermez Forge.
-        </p>
+        {notice ?? (
+          <p className="muted">
+            Vous modifiez un <strong>brouillon</strong> : la version stable de « {name} » ne change pas. Comparez, vérifiez, puis proposez ;
+            la proposition s’intègre (ou non) depuis l’onglet Blueprint, avec votre approbation si nécessaire. Le brouillon est conservé si vous fermez Forge.
+          </p>
+        )}
         {conflicts.length > 0 && (
           <div className="alert alert-danger" role="alert">
             <strong>La version stable a changé pendant votre travail.</strong> Pour chaque fichier, choisissez la version à garder :
@@ -184,10 +206,11 @@ function Studio({ ws, project }: { ws: CodeWorkspace; project: Project }) {
                     <code>{path}</code> <Badge>{languageFor(path)}</Badge>
                     {context.components.map((c) => <Badge key={c.id} tone="accent">🧩 {c.name}</Badge>)}
                     {context.suites.length > 0 && <Badge tone="info">✅ fichier de test</Badge>}
+                    {readOnly?.(path) && <Badge tone="warn">🔒 Forge Core : lecture seule</Badge>}
                     <span className="spacer" />
                     {status(path) && <button className="btn btn-small" onClick={() => void act(() => ws.revert(path))}>Annuler mes changements</button>}
-                    {path !== BLUEPRINT_FILE && <button className="btn btn-small" onClick={() => setRenaming(path)}>Renommer</button>}
-                    {path !== BLUEPRINT_FILE && <button className="btn btn-small" onClick={() => void act(() => ws.remove(path))}>Supprimer</button>}
+                    {path !== BLUEPRINT_FILE && !readOnly?.(path) && <button className="btn btn-small" onClick={() => setRenaming(path)}>Renommer</button>}
+                    {path !== BLUEPRINT_FILE && !readOnly?.(path) && <button className="btn btn-small" onClick={() => void act(() => ws.remove(path))}>Supprimer</button>}
                   </>
                 )
               ) : (
@@ -209,7 +232,7 @@ function Studio({ ws, project }: { ws: CodeWorkspace; project: Project }) {
             ['run', '▶ Exécuter'],
             ['search', 'Rechercher'],
             ['blueprint', 'Blueprint et tests'],
-          ] as [Panel, string][]).map(([id, label]) => (
+          ] as [Panel, string][]).filter(([id]) => canRun || id !== 'run').map(([id, label]) => (
             <a key={id} href="#" className={panel === id ? 'active' : undefined} aria-current={panel === id ? 'page' : undefined} onClick={(e) => { e.preventDefault(); setPanel(id); }}>{label}</a>
           ))}
         </nav>
@@ -223,10 +246,12 @@ function Studio({ ws, project }: { ws: CodeWorkspace; project: Project }) {
 
         {panel === 'check' && (
           <>
-            <p className="muted">
-              Mêmes contrôles qu’avant une intégration : Blueprint valide, version, aucun secret, fichiers JSON lisibles, cohérence Blueprint ↔ fichiers.
-              L’éditeur signale aussi les erreurs de syntaxe. Ces contrôles n’exécutent rien : pour lancer les tests, utilisez l’onglet « Exécuter » (moteur isolé, avec votre approbation).
-            </p>
+            {checksText ?? (
+              <p className="muted">
+                Mêmes contrôles qu’avant une intégration : Blueprint valide, version, aucun secret, fichiers JSON lisibles, cohérence Blueprint ↔ fichiers.
+                L’éditeur signale aussi les erreurs de syntaxe. Ces contrôles n’exécutent rien : pour lancer les tests, utilisez l’onglet « Exécuter » (moteur isolé, avec votre approbation).
+              </p>
+            )}
             <button className="btn" disabled={busy} onClick={() => void act(async () => setReport(await ws.check(HUMAN_AUTHOR)))}>Vérifier le brouillon</button>
             {syntaxErrors.length > 0 && (
               <ul className="issues" aria-label="Erreurs de syntaxe">
@@ -249,7 +274,7 @@ function Studio({ ws, project }: { ws: CodeWorkspace; project: Project }) {
           </>
         )}
 
-        {panel === 'run' && <RunPanel projectId={project.id} files={rev} path={path} />}
+        {panel === 'run' && canRun && <RunPanel projectId={projectId} files={rev} path={path} />}
 
         {panel === 'search' && (
           <>
@@ -277,7 +302,8 @@ function Studio({ ws, project }: { ws: CodeWorkspace; project: Project }) {
 
       <ProposeCard
         ws={ws}
-        project={project}
+        {...(project && { project })}
+        {...(proposeAfter !== undefined && { after: proposeAfter })}
         defaultTitle="Modification depuis le Code Studio"
         {...(syntaxErrors.length > 0 && { warning: `L’éditeur signale ${syntaxErrors.length} erreur(s) de syntaxe : corrigez-les avant de proposer.` })}
         onProposed={() => setReport(undefined)}

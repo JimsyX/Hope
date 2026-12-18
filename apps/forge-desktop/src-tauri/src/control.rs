@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::storage::Store;
 
-pub const KINDS: [&str; 7] = [
+pub const KINDS: [&str; 8] = [
     "project.edit",
     "deps.install",
     "fs.delete",
@@ -27,6 +27,7 @@ pub const KINDS: [&str; 7] = [
     "system.exec",
     "deploy",
     "ai.cloud.sensitive",
+    "net.download",
 ];
 pub const ALWAYS_ASK: [&str; 2] = ["deploy", "ai.cloud.sensitive"];
 pub const GENESIS: &str = "0000000000000000000000000000000000000000000000000000000000000000";
@@ -564,6 +565,7 @@ pub fn kind_label(kind: &str) -> &str {
         "system.exec" => "Exécuter un programme",
         "deploy" => "Publier ou déployer",
         "ai.cloud.sensitive" => "Envoyer des données confidentielles à une IA distante",
+        "net.download" => "Télécharger depuis Internet",
         other => other,
     }
 }
@@ -820,6 +822,7 @@ pub mod tests {
             "system.exec",
             "deploy",
             "ai.cloud.sensitive",
+            "net.download",
         ] {
             assert_eq!(c.check(&human(), k), Decision::Ask, "{k}");
         }

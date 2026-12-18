@@ -1,0 +1,42 @@
+// Branchement du projet « Forge » dans l'application (Forge Core) : stockage, Forge Control et
+// accès réseau de la plateforme. Sur ordinateur et Android, c'est le backend Rust qui télécharge
+// (la page n'a pas accès à Internet) ; sur le web, la page lit seulement le dépôt de Forge.
+import { API_BASE, RAW_BASE, type SnapshotTransport } from '@eco/evolution';
+import { localUserGate } from './control.ts';
+import { appStorage, isDesktop, loadDesktop } from './platform.ts';
+import { createSelfProject, SELF_REPO, type SelfProject } from './self-project.ts';
+
+const webTransport: SnapshotTransport = {
+  async get(url) {
+    if (!url.startsWith(`${API_BASE}/repos/${SELF_REPO}/`) && !url.startsWith(`${RAW_BASE}/${SELF_REPO}/`)) {
+      throw new Error('Adresse hors du dépôt de Forge : refusée.');
+    }
+    const r = await fetch(url, { credentials: 'omit', redirect: 'error', cache: 'no-store' });
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    let text: string;
+    try {
+      // Contenu exact (marque d'ordre des octets comprise) : l'empreinte Git est vérifiée dessus.
+      text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    } catch {
+      throw new Error('Fichier reçu qui n’est pas du texte UTF-8 : import refusé.');
+    }
+    return { status: r.status, text, bytes };
+  },
+};
+
+let instance: SelfProject | null = null;
+
+/** Le projet « Forge » de cet appareil. */
+export function selfProject(): SelfProject {
+  return (instance ??= createSelfProject({
+    storage: appStorage(),
+    gate: localUserGate,
+    backendConsumes: isDesktop,
+    async connect(token) {
+      if (!isDesktop) return { transport: webTransport, close: async () => undefined };
+      const d = await loadDesktop();
+      await d.forgeSourceOpen(token ?? '');
+      return { transport: { get: (url) => d.forgeSourceGet(url) }, close: () => d.forgeSourceClose() };
+    },
+  }));
+}

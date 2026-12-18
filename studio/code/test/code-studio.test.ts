@@ -95,6 +95,15 @@ describe('Vérifier et proposer', () => {
     expect(withVersionBump(stable, stable, AUTHOR, NOW)).toBe(stable);
   });
 
+  it('sans augmentation de version quand le projet le demande (projet « Forge » : version gérée par le Core)', async () => {
+    const { evo } = await setup();
+    const ws = await CodeWorkspace.open({ evolution: evo, storage: new MemoryStorage(), now: () => NOW, versionBump: false });
+    await ws.write('src/jeu.ts', 'export const vitesse = 2;\n');
+    expect(ws.proposal(AUTHOR)[BLUEPRINT_FILE]).toBe(json(BP));
+    const { report } = await ws.propose('Vitesse', AUTHOR);
+    expect(report.diff.files.map((f) => f.path)).toEqual(['src/jeu.ts']);
+  });
+
   it('vérification du brouillon : secrets et JSON invalides bloquent, rien n’est enregistré', async () => {
     const { evo, ws } = await setup();
     await ws.write('src/jeu.ts', 'export const vitesse = 2;\n');
