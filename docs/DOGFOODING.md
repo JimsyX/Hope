@@ -96,3 +96,14 @@ L'application est en **0.0.1** (D-3). Les mises à jour Android ne dépendent pa
 4. **Create**.
 
 Les vérifications « Desktop » peuvent être ajoutées aussi (plus longues) ; « APK Android » non, car elle ne tourne pas quand seule la documentation change.
+
+### Premier démarrage de la garde (18/12/2026)
+
+À ses deux premières exécutions (demande n°4), GitHub a refusé de **démarrer** la garde (« startup_failure », aucune tâche lancée, aucun message affiché). Ce n'était pas un refus de la demande. Diagnostic :
+
+- Le même contenu, déclenché par un envoi de branche, démarre normalement : le contenu des étapes n'est pas en cause.
+- Les réglages Actions du dépôt sont corrects (toutes les actions permises, SHA complet non exigé, jeton en lecture seule).
+- Correction appliquée : plus de réglage d'annulation des doublons (`concurrency`), aucune permission par défaut, la lecture accordée seulement à la tâche.
+- Un **témoin temporaire** (`guard-ping.yml`, même déclencheur, aucune permission, n'exécute rien) dit à la demande de fusion suivante si GitHub démarre ce déclencheur dans ce dépôt. Les deux démarrent : réparé, le témoin est retiré. Seul le témoin démarre : le contenu de la garde est encore en cause. Aucun ne démarre : la garde sera relancée après la CI (`workflow_run`, toujours prise sur `main`).
+
+En attendant, la garde n'est **pas** exigée par « Protection de main » ; elle y sera ajoutée après une première réussite.
