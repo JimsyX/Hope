@@ -1,0 +1,52 @@
+/**
+ * Icônes de Forge (phase 13a) : traits SVG dessinés à la main, qui prennent la couleur du texte.
+ * Elles remplacent les émojis de la navigation (rendu identique sur tous les appareils).
+ */
+const PATHS = {
+  create: 'M12 3l2.2 5.3L20 9l-4.4 3.8L17 19l-5-3-5 3 1.4-6.2L4 9l5.8-.7z',
+  projects: 'M3 6a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM13 6a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2zM3 16a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM13 16a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2z',
+  ai: 'M12 3a6 6 0 0 0-6 6c0 2.2 1.2 3.6 2 4.6.6.8 1 1.6 1 2.4h6c0-.8.4-1.6 1-2.4.8-1 2-2.4 2-4.6a6 6 0 0 0-6-6zM9.5 19h5M10.5 21.5h3',
+  backstage: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1.5 14h5M9.5 8h5M17.5 16h5',
+  updates: 'M20 11a8 8 0 0 0-14.6-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.6 4.5L20 16M20 20v-4h-4',
+  sync: 'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2',
+  lab: 'M9 3h6M10 3v6l-5.5 9.2A1.8 1.8 0 0 0 6 21h12a1.8 1.8 0 0 0 1.5-2.8L14 9V3M7.5 15h9',
+  control: 'M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6zM9 12l2 2 4-4',
+  docs: 'M4 5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2zM4 21a2 2 0 0 1 2-2h12v2zM8 7h6M8 11h6',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
+  search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4',
+  close: 'M6 6l12 12M18 6L6 18',
+  arrow: 'M5 12h14M13 6l6 6-6 6',
+} as const;
+
+export type IconName = keyof typeof PATHS;
+
+export function Icon({ name, size = 22, label }: { name: IconName; size?: number; label?: string }) {
+  const thick = name === 'more';
+  return (
+    <svg
+      className="icon"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={thick ? 3 : 1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}
+    >
+      <path d={PATHS[name]} />
+    </svg>
+  );
+}
+
+/** Marque de Forge : l'enclume sur la braise. */
+export function ForgeMark({ size = 40 }: { size?: number }) {
+  return (
+    <span className="forge-mark" style={{ width: size, height: size }} aria-hidden>
+      <svg width={size * 0.55} height={size * 0.55} viewBox="0 0 24 24" fill="none" stroke="#1b0d00" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
+        <path d="M4 14h11a4 4 0 0 0 4-4V8H8M9 14v3M6 20h10" />
+      </svg>
+    </span>
+  );
+}

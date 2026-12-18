@@ -14,7 +14,7 @@ export default function Projects() {
           <h1>Projets</h1>
           <p className="lead">Chaque projet est versionné : vous pouvez toujours revenir en arrière.</p>
         </div>
-        <a className="btn btn-primary" href="#/nouveau">✨ Nouveau projet</a>
+        <a className="btn btn-primary" href="#/">Créer un projet</a>
       </header>
       {loading && !projects && <Empty>Chargement…</Empty>}
       {projects && !projects.length && <Empty>Aucun projet pour l’instant. Commencez par le questionnaire : Forge choisira les outils pour vous.</Empty>}

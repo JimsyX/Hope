@@ -9,7 +9,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
 // Fond de Forge (--bg dans apps/forge-web/src/styles.css) : il remplit les bandes derrière les barres du téléphone.
-private val FORGE_BACKGROUND = Color.rgb(0x10, 0x12, 0x17)
+private val FORGE_BACKGROUND = Color.rgb(0x0b, 0x0d, 0x12)
 
 class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {

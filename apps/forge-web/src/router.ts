@@ -2,8 +2,8 @@ import { useSyncExternalStore } from 'react';
 
 /** Routeur minimal par ancre (#/…) : liens partageables, aucune dépendance. */
 export type Route =
-  | { name: 'atelier' }
-  | { name: 'nouveau' }
+  | { name: 'creer' }
+  | { name: 'coulisses' }
   | { name: 'projets' }
   | { name: 'projet'; id: string; tab?: string }
   | { name: 'mises-a-jour' }
@@ -16,8 +16,11 @@ export type Route =
 export function parse(hash: string): Route {
   const [, a, b, c] = hash.replace(/^#/, '').split('/');
   switch (a) {
-    case 'nouveau':
-      return { name: 'nouveau' };
+    case 'nouveau': // ancienne adresse de « Nouveau projet »
+      return { name: 'creer' };
+    case 'coulisses':
+    case 'atelier': // ancienne adresse des Coulisses
+      return { name: 'coulisses' };
     case 'projets':
       return { name: 'projets' };
     case 'projet':
@@ -35,13 +38,13 @@ export function parse(hash: string): Route {
     case 'forge':
       return { name: 'forge' };
     default:
-      return { name: 'atelier' };
+      return { name: 'creer' };
   }
 }
 
 export function href(r: Route): string {
   switch (r.name) {
-    case 'atelier':
+    case 'creer':
       return '#/';
     case 'projet':
       return `#/projet/${encodeURIComponent(r.id)}${r.tab ? `/${r.tab}` : ''}`;
