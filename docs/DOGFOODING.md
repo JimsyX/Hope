@@ -34,7 +34,8 @@ La carte est à la racine du dépôt ; elle fait elle-même partie du Core. Sa l
 
 1. **Dans Forge** : le contrôle « Zones (noyau protégé) » d'Evolution (`zonesCheck`). Pour le projet « Forge » (étape 12b), un fichier Core ajouté, modifié ou supprimé est une **erreur bloquante**, que l'auteur soit un agent ou toi. Il n'existe pas de bouton « forcer » (D-2).
 2. **Sur GitHub** : la **Garde du noyau** (`.github/workflows/core-guard.yml`). Une demande de fusion venant de Forge (branche `forge/…`, auteur listé dans `guard.forgeAuthors`, ou copie du dépôt) qui touche le Core est **refusée**. Les autres demandes passent, avec la liste des fichiers Core à relire.
-   - Elle tourne en `pull_request_target` : le fichier de la garde, la carte et la logique viennent **toujours de `main`**. Une demande ne peut donc pas affaiblir la garde qui la juge.
+   - Elle se lance quand la CI d'une demande de fusion démarre (`workflow_run`) : le fichier de la garde, la carte et la logique viennent **toujours de `main`**. Une demande ne peut donc pas affaiblir la garde qui la juge.
+   - Son verdict est publié sur le dernier commit de la demande, sous le nom **« Garde du noyau »** (seule écriture qu'elle peut faire). Au moindre doute (API indisponible, carte invalide), elle publie un échec.
    - Elle ne lit que la **liste** des fichiers (API GitHub) : le code proposé n'est ni récupéré ni exécuté, aucune dépendance n'est installée, permissions en lecture seule.
    - Au moindre doute (carte invalide, API indisponible, liste de plus de 3 000 fichiers), elle **refuse**.
    - Les noms de fichiers ne sont jamais écrits dans le journal (un nom piégé pourrait y imiter une commande GitHub), seulement dans le résumé, échappés.
@@ -123,4 +124,14 @@ Les vérifications « Desktop » peuvent être ajoutées aussi (plus longues) ; 
 - Correction appliquée : plus de réglage d'annulation des doublons (`concurrency`), aucune permission par défaut, la lecture accordée seulement à la tâche.
 - Un **témoin temporaire** (`guard-ping.yml`, même déclencheur, aucune permission, n'exécute rien) dit à la demande de fusion suivante si GitHub démarre ce déclencheur dans ce dépôt. Les deux démarrent : réparé, le témoin est retiré. Seul le témoin démarre : le contenu de la garde est encore en cause. Aucun ne démarre : la garde sera relancée après la CI (`workflow_run`, toujours prise sur `main`).
 
-En attendant, la garde n'est **pas** exigée par « Protection de main » ; elle y sera ajoutée après une première réussite.
+Résultat (demande n°6) : ni la garde ni le témoin n'ont démarré. GitHub refuse donc le déclencheur `pull_request_target` lui-même dans ce dépôt.
+
+**Plan B (approuvé le 18/12/2026, ADR-089)** : la garde se lance quand la CI d'une demande démarre (`workflow_run`). GitHub prend alors toujours le fichier de la garde sur `main`. Elle récupère depuis `main` la carte, la logique et le script, retrouve la demande par son dernier commit, lit la liste des fichiers modifiés et publie son verdict sur ce commit (statut « Garde du noyau » : en cours, puis réussite ou échec). Le témoin passe au même déclencheur. Si un nouvel envoi a remplacé le commit, la garde ne juge rien : la CI du nouvel envoi la relancera.
+
+En attendant une première réussite, la garde n'est **pas** exigée par « Protection de main ». Quand « Garde du noyau » aura réussi sur une demande :
+
+1. **Settings → Rules → Rulesets → Protection de main**.
+2. **Require status checks to pass** → **Add checks** → taper `Garde du noyau` et choisir la proposition (source : GitHub Actions).
+3. **Save changes**.
+
+Si le plan B ne démarre pas non plus, la garde sera ajoutée dans la CI normale : moins sûre, car une demande pourrait alors modifier la garde qui la juge (la relecture humaine reste la protection).

@@ -167,26 +167,32 @@ describe('Le code Builder n’agit jamais avec les pouvoirs du Core', () => {
 
 describe('La garde GitHub ne peut pas être contournée par la demande qu’elle juge', () => {
   const workflow = read('.github/workflows/core-guard.yml');
+  const PRIVILEGED = /^\s*(pull_request_target|workflow_run):/m;
   it('elle tourne avec la version de main et n’exécute jamais le code proposé', () => {
-    expect(workflow).toMatch(/^\s*pull_request_target:/m);
-    expect(workflow).not.toMatch(/^\s*pull_request:/m);
-    expect(workflow).not.toMatch(/head\.(sha|ref)|github\.head_ref|merge_commit_sha|refs\/pull/);
+    expect(workflow).toMatch(/^\s*workflow_run:/m);
+    expect(workflow).not.toMatch(/^\s*pull_request(_target)?:/m);
+    expect(workflow).toMatch(/ref:\s*\$\{\{\s*github\.event\.repository\.default_branch\s*\}\}/);
+    expect(workflow).not.toMatch(/head_(sha|branch|repository)|head\.(sha|ref)|github\.head_ref|merge_commit_sha|refs\/pull/);
     expect(workflow).toMatch(/persist-credentials:\s*false/);
     expect(workflow).not.toMatch(/(pnpm|npm|yarn)\s+(install|ci|run)/);
     expect(workflow).toMatch(/node \.github\/scripts\/core-guard\.ts/);
   });
-  it('tout flux « pull_request_target » est sans écriture et n’exécute jamais le code proposé', () => {
-    const flows = FILES.filter((f) => /^\.github\/workflows\/.+\.ya?ml$/.test(f)).map((f) => [f, read(f)] as const).filter(([, t]) => /^\s*pull_request_target:/m.test(t));
+  it('tout flux privilégié (« pull_request_target », « workflow_run ») n’écrit que des statuts et n’exécute jamais le code proposé', () => {
+    const flows = FILES.filter((f) => /^\.github\/workflows\/.+\.ya?ml$/.test(f)).map((f) => [f, read(f)] as const).filter(([, t]) => PRIVILEGED.test(t));
     expect(flows.map(([f]) => f)).toContain('.github/workflows/core-guard.yml');
     for (const [f, t] of flows) {
-      expect(t, f).not.toMatch(/:\s*write\s*$/m);
-      expect(t, f).not.toMatch(/head\.(sha|ref)|github\.head_ref|merge_commit_sha|refs\/pull/);
+      const writes = [...t.matchAll(/^\s+([a-z-]+):\s*write\s*$/gm)].map((m) => m[1]);
+      expect(writes.filter((w) => w !== 'statuses'), f).toEqual([]);
+      expect(t, f).not.toMatch(/write-all/);
+      expect(t, f).not.toMatch(/head_(sha|branch|repository)|head\.(sha|ref)|github\.head_ref|merge_commit_sha|refs\/pull/);
       expect(t, f).not.toMatch(/secrets\./);
+      expect(t, f).not.toMatch(/(pnpm|npm|yarn)\s+(install|ci|run)/);
     }
   });
-  it('ses permissions sont en lecture seule', () => {
+  it('ses permissions : lecture, et seulement l’écriture du verdict (statut de commit)', () => {
     const perms = [...workflow.matchAll(/^\s+([a-z-]+):\s*(read|write|none)\s*$/gm)].map((m) => `${m[1]}:${m[2]}`);
     expect(perms.length).toBeGreaterThan(0);
-    expect(perms.filter((p) => p.endsWith(':write'))).toEqual([]);
+    expect(perms.filter((p) => p.endsWith(':write'))).toEqual(['statuses:write']);
+    expect(workflow).toMatch(/^permissions:\s*\{\}\s*$/m);
   });
 });
