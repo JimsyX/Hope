@@ -20,6 +20,21 @@ export { FORGE_RULES, type Recommendation } from './rules.ts';
 export { createBlueprint, hasTag, hasTool, hasModule } from './blueprint.ts';
 export { toBlueprintV1, fromBlueprintV1, slugify, type IntakeRecord } from './blueprint-v1.ts';
 export { answerLabel, answerLabels } from './labels.ts';
+export {
+  STARTERS,
+  MAX_QUICK_QUESTIONS,
+  starter,
+  understandIdea,
+  guessType,
+  suggestName,
+  normalizeIdea,
+  beginnerDefault,
+  completeWithDefaults,
+  nextQuickQuestion,
+  type Starter,
+  type Understanding,
+  type IdeaFinding,
+} from './starters.ts';
 export { validateProject } from './project-check.ts';
 export { BUILTIN_RELEASES } from './releases/index.ts';
 export { FORGE_MODULE_SOURCES } from './modules/index.ts';

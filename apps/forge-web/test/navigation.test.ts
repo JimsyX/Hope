@@ -7,7 +7,9 @@ describe('adresses (phase 13a)', () => {
   it('l’accueil est « Créer » ; les anciennes adresses mènent toujours au bon endroit', () => {
     expect(parse('')).toEqual({ name: 'creer' });
     expect(parse('#/')).toEqual({ name: 'creer' });
-    expect(parse('#/nouveau')).toEqual({ name: 'creer' });
+    expect(parse('#/nouveau')).toEqual({ name: 'questions' });
+    expect(parse('#/questions')).toEqual({ name: 'questions' });
+    expect(href({ name: 'questions' })).toBe('#/questions');
     expect(parse('#/atelier')).toEqual({ name: 'coulisses' });
     expect(parse('#/coulisses')).toEqual({ name: 'coulisses' });
     expect(href({ name: 'creer' })).toBe('#/');
@@ -28,6 +30,10 @@ describe('navigation', () => {
     const projets = PRIMARY[1]!;
     expect(isCurrent(projets, { name: 'projet', id: 'p1' })).toBe(true);
     expect(isCurrent(PRIMARY[0]!, { name: 'projet', id: 'p1' })).toBe(false);
+  });
+  it('le questionnaire complet compte comme « Créer »', () => {
+    expect(isCurrent(PRIMARY[0]!, { name: 'questions' })).toBe(true);
+    expect(isCurrent(PRIMARY[1]!, { name: 'questions' })).toBe(false);
   });
 });
 

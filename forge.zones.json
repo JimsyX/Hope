@@ -8,7 +8,7 @@
     "apps/forge-web/src/App.tsx",
     "apps/forge-web/src/main.tsx",
     "apps/forge-web/src/router.ts",
-    "apps/forge-web/src/styles.css", "apps/forge-web/src/fonts.css", "apps/forge-web/src/nav.ts", "apps/forge-web/src/motion.ts", "apps/forge-web/test/",
+    "apps/forge-web/src/styles.css", "apps/forge-web/src/fonts.css", "apps/forge-web/src/nav.ts", "apps/forge-web/src/motion.ts", "apps/forge-web/src/handoff.ts", "apps/forge-web/test/",
     "studio/code/",
     "studio/visual/",
     "intelligence/agents/",

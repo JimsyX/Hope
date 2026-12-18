@@ -17,7 +17,7 @@ export interface Destination {
 }
 
 export const PRIMARY: readonly Destination[] = [
-  { route: { name: 'creer' }, label: 'Créer', icon: 'create', hint: 'Lancer un nouveau projet', keywords: ['nouveau', 'projet', 'commencer', 'idée', 'accueil'] },
+  { route: { name: 'creer' }, label: 'Créer', icon: 'create', hint: 'Lancer un nouveau projet', keywords: ['nouveau', 'projet', 'commencer', 'idée', 'accueil', 'modèle'] },
   { route: { name: 'projets' }, label: 'Projets', icon: 'projects', hint: 'Retrouver et ouvrir tes projets', keywords: ['mes projets', 'ouvrir', 'liste'] },
   { route: { name: 'assistant' }, label: 'Forge AI', icon: 'ai', hint: 'Poser une question à l’assistant', keywords: ['ia', 'aide', 'question', 'assistant'] },
   { route: { name: 'coulisses' }, label: 'Coulisses', icon: 'backstage', hint: 'Modules, outils et état de Forge', keywords: ['atelier', 'modules', 'outils', 'état'] },
@@ -33,9 +33,9 @@ export const SECONDARY: readonly Destination[] = [
 
 export const ALL: readonly Destination[] = [...PRIMARY, ...SECONDARY];
 
-/** La destination dont la page est affichée (un projet ouvert compte comme « Projets »). */
+/** La destination dont la page est affichée (un projet ouvert compte comme « Projets », le questionnaire complet comme « Créer »). */
 export function isCurrent(d: Destination, current: Route): boolean {
-  return d.route.name === current.name || (d.route.name === 'projets' && current.name === 'projet');
+  return d.route.name === current.name || (d.route.name === 'projets' && current.name === 'projet') || (d.route.name === 'creer' && current.name === 'questions');
 }
 
 /** Minuscules, sans accents ni espaces superflus : « Éditeur » et « editeur » se retrouvent. */
