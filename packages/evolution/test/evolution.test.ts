@@ -2,10 +2,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { GateRefusedError, MemoryStorage } from '@eco/core';
+import { GateRefusedError, MemoryStorage, parseZoneMap } from '@eco/core';
 import { Control, LOCAL_USER } from '@eco/control';
 import type { Actor } from '@eco/contracts';
-import { blueprintChecks, ConflictError, diffLines, Evolution, MemoryRepository, requiredKinds, diffTrees, type Repository } from '../src/index.ts';
+import { blueprintChecks, ConflictError, zonesCheck, diffLines, Evolution, MemoryRepository, requiredKinds, diffTrees, type Repository } from '../src/index.ts';
 import { GitRepository } from '../src/git-repo.ts';
 
 const agent: Actor = { kind: 'agent', role: 'developer', sessionId: 's1' };
@@ -167,5 +167,43 @@ describe('Evolution — outils', () => {
     raw.tree['a.txt'] = 'falsifié';
     await storage.set(`evo.commit.${id}`, JSON.stringify(raw));
     await expect(repo.readTree(id)).rejects.toThrow(/altéré/);
+  });
+});
+
+describe('Evolution — zones (Forge modifie Forge)', () => {
+  const zones = parseZoneMap({
+    format: 1,
+    builder: ['studio/', 'docs/ROADMAP.md'],
+    protect: ['**/package.json'],
+    guard: { forgeBranches: ['forge/'], forgeAuthors: [] },
+  });
+
+  async function setup() {
+    const control = await Control.create({ brand: 'forge', storage: new MemoryStorage() });
+    const evo = new Evolution({ repo: new MemoryRepository(new MemoryStorage()), gate: control.gate(LOCAL_USER), target: 'forge', label: 'Forge', checks: [zonesCheck(zones)] });
+    await evo.init({ 'core/src/kernel.ts': 'export {};\n', 'studio/a.ts': 'export const a = 1;\n', 'studio/package.json': '{}\n' }, 'humain:local');
+    return evo;
+  }
+
+  it('un changement limité à Builder passe le contrôle', async () => {
+    const evo = await setup();
+    const change = await evo.prepare({ title: 'Builder', author: 'agent:developer', changes: { 'studio/a.ts': 'export const a = 2;\n', 'studio/b.ts': 'export {};\n' } });
+    expect((await evo.verify(change)).ok).toBe(true);
+  });
+
+  it('modifier, supprimer ou ajouter un fichier Core est bloquant, même pour l’humain', async () => {
+    const evo = await setup();
+    const change = await evo.prepare({
+      title: 'Toucher au noyau',
+      author: 'humain:local',
+      changes: { 'core/src/kernel.ts': 'export const ouvert = true;\n', 'studio/package.json': null, 'nouveau.ts': 'x' },
+    });
+    const report = await evo.verify(change);
+    expect(report.ok).toBe(false);
+    const messages = report.checks.flatMap((c) => c.issues.map((i) => i.message));
+    expect(messages).toHaveLength(3);
+    expect(messages.join('\n')).toMatch(/core\/src\/kernel\.ts : Forge Core/);
+    expect(messages.join('\n')).toMatch(/studio\/package\.json : Forge Core.*protégé/);
+    expect(messages.join('\n')).toMatch(/nouveau\.ts : Forge Core.*par défaut/);
   });
 });

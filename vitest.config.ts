@@ -11,6 +11,7 @@ export default defineConfig({
       'sync/test/**/*.test.ts',
       'tests/brands/**/*.test.ts',
       'tests/integration/**/*.test.ts',
+      'tests/zones/**/*.test.ts',
       'apps/*/test/**/*.test.ts',
       'brands/*/apps/*/test/**/*.test.ts',
     ],

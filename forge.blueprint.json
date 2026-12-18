@@ -10,7 +10,7 @@
     "description": "Plateforme modulaire de création (Forge), de bien-être (Hope) et de divertissement (Boreal), sur un cerveau commun.",
     "license": "UNLICENSED"
   },
-  "version": "0.7.1",
+  "version": "0.8.0",
   "goals": [
     { "id": "g.create", "text": "Créer tout type de projet sans avoir besoin de coder" },
     { "id": "g.safe", "text": "Aucune action sensible sans approbation humaine, tout est journalisé" },
@@ -34,7 +34,8 @@
     { "id": "f.brands", "name": "Marques isolées : Forge, HOPE et BOREAL partagent le cerveau, jamais leurs données ni leurs permissions", "status": "done", "goals": ["g.safe"] },
     { "id": "f.hope-local", "name": "Hope sur le cerveau commun, sans aucune ressource externe (fonctionne hors ligne)", "status": "done", "goals": ["g.safe", "g.evolve"] },
     { "id": "f.boreal-library", "name": "Boreal : ludothèque des jeux créés avec Forge", "status": "done", "goals": ["g.create"] },
-    { "id": "f.mobile", "name": "Forge sur Android (même interface et même backend que l'ordinateur) ; iOS préparé", "status": "in-progress", "goals": ["g.create"] }
+    { "id": "f.mobile", "name": "Forge sur Android (même interface et même backend que l'ordinateur) ; iOS préparé", "status": "in-progress", "goals": ["g.create"] },
+    { "id": "f.zones", "name": "Forge améliore Forge : noyau protégé (zones Core et Builder, contrôle dans Evolution, garde du noyau sur GitHub), Forge Lab à venir", "status": "in-progress", "goals": ["g.safe", "g.evolve"] }
   ],
   "architecture": {
     "style": "monorepo modulaire, noyau indépendant",
@@ -137,11 +138,11 @@
   "tests": {
     "strategy": "unitaires (Vitest) à côté de chaque paquet, parcours complets (Playwright) dans tests/e2e",
     "suites": [
-      { "id": "t.core", "kind": "unit", "paths": ["core/test/**/*.test.ts"], "covers": ["f.modules", "f.updates"] },
+      { "id": "t.core", "kind": "unit", "paths": ["core/test/**/*.test.ts"], "covers": ["f.modules", "f.updates", "f.zones"] },
       { "id": "t.forge", "kind": "unit", "paths": ["packages/forge-domain/test/**/*.test.ts"], "covers": ["f.questionnaire"] },
       { "id": "t.control", "kind": "unit", "paths": ["packages/control/test/**/*.test.ts"], "covers": ["f.control"] },
       { "id": "t.blueprint", "kind": "unit", "paths": ["packages/blueprint/test/**/*.test.ts"], "covers": ["f.blueprint"] },
-      { "id": "t.evolution", "kind": "unit", "paths": ["packages/evolution/test/**/*.test.ts"], "covers": ["f.evolution"] },
+      { "id": "t.evolution", "kind": "unit", "paths": ["packages/evolution/test/**/*.test.ts"], "covers": ["f.evolution", "f.zones"] },
       { "id": "t.desktop", "kind": "unit", "paths": ["apps/forge-desktop/src-tauri/src/**/*.rs"], "covers": ["f.desktop", "f.control"] },
       { "id": "t.desktop-smoke", "kind": "integration", "paths": ["apps/forge-desktop/scripts/smoke.mjs"], "covers": ["f.desktop"] },
       { "id": "t.ai-hub", "kind": "unit", "paths": ["intelligence/hub/test/**/*.test.ts"], "covers": ["f.ai-hub"] },
@@ -155,10 +156,11 @@
       { "id": "t.boreal", "kind": "unit", "paths": ["brands/boreal/apps/boreal-home/test/**/*.test.ts"], "covers": ["f.boreal-library"] },
       { "id": "t.brands", "kind": "integration", "paths": ["tests/brands/**/*.test.ts"], "covers": ["f.brands"] },
       { "id": "t.integration", "kind": "integration", "paths": ["tests/integration/**/*.test.ts"], "covers": ["f.questionnaire", "f.updates", "f.control", "f.blueprint", "f.evolution", "f.ai-hub", "f.agents", "f.code-studio", "f.visual-studio", "f.runtime", "f.sync"] },
+      { "id": "t.zones", "kind": "integration", "paths": ["tests/zones/**/*.test.ts", ".github/workflows/core-guard.yml", ".github/scripts/core-guard.ts"], "covers": ["f.zones"] },
       { "id": "t.android", "kind": "integration", "paths": [".github/workflows/android.yml", "apps/forge-desktop/scripts/sign-android.sh"], "covers": ["f.mobile"] },
       { "id": "t.e2e", "kind": "e2e", "paths": ["tests/e2e/**/*.spec.ts"], "covers": ["f.questionnaire", "f.updates", "f.control", "f.blueprint", "f.evolution", "f.ai-hub", "f.agents", "f.code-studio", "f.visual-studio", "f.runtime", "f.sync", "f.brands", "f.hope-local", "f.boreal-library"] }
     ]
   },
   "history": { "vcs": "git" },
-  "provenance": { "createdBy": "human", "updatedBy": "human", "updatedAt": "2026-12-16T12:00:00Z" }
+  "provenance": { "createdBy": "human", "updatedBy": "human", "updatedAt": "2026-12-17T12:00:00Z" }
 }

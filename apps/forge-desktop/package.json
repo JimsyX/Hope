@@ -1,7 +1,7 @@
 {
   "name": "@eco/forge-desktop",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.0.1",
   "type": "module",
   "description": "Forge pour ordinateur (Tauri 2) : même interface que Forge web, backend Rust (SQLite, coffre-fort du système, Forge Control).",
   "scripts": {

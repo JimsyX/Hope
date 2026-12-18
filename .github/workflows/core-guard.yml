@@ -1,0 +1,49 @@
+# Garde du noyau (phase 12a, voir docs/DOGFOODING.md).
+#
+# Une demande de fusion venant de Forge (branche forge/…, auteur Forge ou copie du dépôt) ne peut
+# modifier que Forge Builder : si elle touche Forge Core, cette vérification échoue. Les autres
+# demandes passent, avec la liste des fichiers du Core à relire dans le résumé.
+#
+# Sécurité : « pull_request_target » exécute ce fichier tel qu'il est sur main, jamais celui de la
+# demande, qui ne peut donc pas affaiblir la garde. Seuls la carte des zones, la logique de décision
+# et ce script sont récupérés (depuis main) ; le code proposé n'est ni récupéré ni exécuté, et aucune
+# dépendance n'est installée. Permissions en lecture seule.
+name: Garde du noyau
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: garde-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  garde:
+    name: Garde du noyau
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /package.json
+            /forge.zones.json
+            /core/package.json
+            /core/src/zones.ts
+            /.github/scripts/core-guard.ts
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Vérifier les zones touchées
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node .github/scripts/core-guard.ts
