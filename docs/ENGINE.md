@@ -1,6 +1,6 @@
 # Le moteur graphique de Forge
 
-_Statut : **phases 14a et 14b terminées** (fondations, ECS et boucle de jeu) · Zone : **Builder** (sauf les fichiers de construction, en Core) · Décisions : ADR-111 à ADR-117_
+_Statut : **phases 14a et 14b terminées** (fondations, ECS et boucle de jeu) · Zone : **Builder** (sauf les fichiers de construction, en Core) · Décisions : ADR-111 à ADR-118_
 
 > **En clair** : un moteur graphique est le programme qui dessine une scène (des objets, une caméra, de la lumière) plusieurs dizaines de fois par seconde. Forge construit le sien, en **Rust**, pour qu'il soit rapide, sûr et identique sur le web, l'ordinateur et Android. Le jeu ou l'application que tu crées avec Forge, et que Boreal lira, tournera sur ce moteur.
 
@@ -45,7 +45,7 @@ apps/forge-web/src/views/EngineLab.tsx   Page « Laboratoire moteur »
 - **Chargé à la demande** : le WebAssembly (≈ 2,9 Mo, ≈ 970 Ko compressé) n'est téléchargé qu'à l'ouverture du Laboratoire.
 - **Un seul nuanceur** écrit en WGSL ; wgpu le traduit pour WebGPU, WebGL2, Vulkan, Metal ou DirectX. Un test vérifie qu'il se traduit bien en GLSL ES 3.0 (WebGL2).
 - **La scène ne connaît pas la carte graphique** : `engine-scene` produit une liste d'objets à dessiner (matrice et teinte) ; `engine-web` la passe à `engine-render`.
-- **Plus tard** (après 14f) : le même code Rust pourra être compilé **nativement** (sans WebAssembly) pour les exports Windows/Linux (14k).
+- **Plus tard** (après 14g) : le même code Rust pourra être compilé **nativement** (sans WebAssembly) pour les exports Windows/Linux (14l).
 
 ## 3. Les six décisions approuvées
 
@@ -53,7 +53,7 @@ apps/forge-web/src/views/EngineLab.tsx   Page « Laboratoire moteur »
 2. **ECS** : `bevy_ecs` utilisé seul, derrière notre propre façade, à partir de 14b (ADR-112).
 3. **WebGPU d'abord, WebGL2 en secours** ; les fonctions avancées (calcul, ombres complexes) seront réservées à WebGPU (ADR-113).
 4. **Zones** : `engine/` est Builder ; la frontière de sécurité reste Core (ADR-114).
-5. **Aucun code d'utilisateur dans le moteur** avant la phase de logique (14h) ; ensuite seulement dans la bulle isolée du Runtime (ADR-114).
+5. **Aucun code d'utilisateur dans le moteur** avant la phase de logique (14i) ; ensuite seulement dans la bulle isolée du Runtime (ADR-114).
 6. **Une seule sous-phase à la fois**, en commençant par 14a.
 
 ## 4. Scène et boucle de jeu (14b)
@@ -76,13 +76,13 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
 4. **Rien n'exige un serveur** : construire, signer et publier fonctionne sur l'appareil ; GitHub n'est qu'une option.
 5. **Les tests couvrent le mode de secours** (WebGL2, carte logicielle), pas seulement le meilleur cas.
 
-## 6. Publier un APK depuis toutes les versions (prévu en 14g)
+## 6. Publier un APK depuis toutes les versions (prévu en 14h)
 
 - **Lecteurs modèles** : des APK « lecteurs » déjà construits par la CI, qui ne contiennent que le moteur. Forge y ajoute le projet (scène, images, sons), puis **signe** le résultat avec du code Rust. Le Rust de Tauri tourne aussi sur Android : la publication marche donc **depuis le téléphone**, sans Android Studio.
 - **Option nuage** : construction par GitHub Actions pour ceux qui le souhaitent.
-- **Clé de publication par utilisateur**, gardée dans le coffre-fort sécurisé, jamais affichée, jamais synchronisée. Elle sera demandée en 14g : **aucune clé n'est créée avant ton accord**.
+- **Clé de publication par utilisateur**, gardée dans le coffre-fort sécurisé, jamais affichée, jamais synchronisée. Elle sera demandée en 14h : **aucune clé n'est créée avant ton accord**.
 - **Nouvelle permission humaine uniquement** : « Publier une application » (passe par Forge Lab).
-- Format **AAB** (Google Play) : plus tard (14k).
+- Format **AAB** (Google Play) : plus tard (14l).
 
 ## 7. Feuille de route du moteur
 
@@ -93,12 +93,26 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
 | 14c · Rendu 3D/2D | Caméras, matériaux, lumières, sprites, texte | Scène 3D et scène 2D de référence comparées au pixel |
 | 14d · Ressources en Rust | Images, modèles glTF, sons ; cache ; budgets | Chargement sans blocage, limites de taille respectées |
 | 14e · Éditeur de scène | Placer, déplacer, sélectionner (souris **et** tactile), annuler | Une scène créée au doigt sur Android est identique à celle de l'ordinateur |
-| 14f · Lecteur universel et format v2 | Format de projet v2, lecteur unique utilisé par Boreal | Un jeu créé dans Forge se lance dans Boreal |
-| 14g · Publication APK | Lecteurs modèles, injection, signature en Rust, permission « Publier » | Un APK publié depuis Android s'installe et se lance |
-| 14h · Logique de jeu | Règles visuelles, puis scripts dans la bulle isolée | Aucun script ne sort de la bulle (tests d'évasion) |
-| 14i · Physique et audio | Collisions, corps rigides, sons spatialisés | Scènes de référence stables |
-| 14j · Graphes de nuanceurs et effets | Matériaux visuels, effets d'écran | Repli WebGL2 documenté pour chaque effet |
-| 14k · Exports Windows/Linux et AAB | Moteur natif, AAB pour Google Play | Exécutables et AAB construits par la CI |
+| 14f · Conception 3D, niveau 1 | Écrire un objet → recette vérifiée (parties, dimensions réelles en cm, matières) par l'IA locale ou des règles → objet construit par des modèles paramétriques ; collection d'objets ; page de l'objet avec grande vue 3D orbitale | « une chaise en bois » donne une chaise aux dimensions réelles, hors ligne, sur Android comme sur ordinateur |
+| 14g · Lecteur universel et format v2 | Format de projet v2, lecteur unique utilisé par Boreal | Un jeu créé dans Forge se lance dans Boreal |
+| 14h · Publication APK | Lecteurs modèles, injection, signature en Rust, permission « Publier » | Un APK publié depuis Android s'installe et se lance |
+| 14i · Logique de jeu | Règles visuelles, puis scripts dans la bulle isolée | Aucun script ne sort de la bulle (tests d'évasion) |
+| 14j · Physique et audio | Collisions, corps rigides, sons spatialisés | Scènes de référence stables |
+| 14k · Graphes de nuanceurs, effets et styles | Matériaux visuels, effets d'écran ; **styles graphiques** animé, crayonné, comics, réaliste… avec une barre d'intensité (Conception 3D et jeux) | Repli WebGL2 documenté pour chaque effet |
+| 14l · Exports Windows/Linux et AAB | Moteur natif, AAB pour Google Play | Exécutables et AAB construits par la CI |
+
+## 7 bis. Conception 3D (demande du 19/12/2026, ADR-118)
+
+Dans **Conception 3D**, on écrit un objet (« une chaise en bois ») et Forge le génère en 3D, le plus fidèlement possible et à sa **taille réelle**. Chaque objet créé rejoint une collection ; en le touchant, sa page s'ouvre avec l'objet en grand, en 3D, en haut ; à côté, un menu de **styles graphiques** (animé, crayonné, comics, réaliste…) avec une **barre d'intensité**.
+
+| Partie | Comment | Quand |
+|---|---|---|
+| Vue 3D de la page | Caméra orbitale (doigt et souris), matériaux, lumières, format glTF | 14c, 14d, 14e |
+| Écrire → objet (**niveau 1**) | L'IA locale (ou des règles, sans IA) transforme la phrase en **recette** : famille d'objet, parties, dimensions en cm, matières et couleurs. La recette est une **donnée validée**, jamais du code. Le moteur construit la forme avec des modèles paramétriques ; une table de dimensions réelles fixe l'échelle de base. Hors ligne, Android compris ; les familles d'objets s'enrichissent avec le temps | 14f |
+| Styles et intensité | Effets d'écran (aplats et contours, hachures, trame et contours épais, matériaux physiques) mélangés au rendu normal selon l'intensité ; compatibles WebGL2 | 14k |
+| Haute fidélité (**niveau 2**) | Générateur IA « texte → 3D » : sur un ordinateur avec une bonne carte graphique, ou dans le nuage **avec ton autorisation** (Android : nuage seulement) ; le modèle obtenu est importé en glTF | Plus tard, après mesure de la qualité des générateurs |
+
+Préparé dès 14c : une caméra orbitale autour d'un objet et un point d'accroche pour les effets d'écran (où se brancheront les styles).
 
 ## 8. Plateformes
 
@@ -131,6 +145,6 @@ La CSP de l'application n'a pas changé : elle autorisait déjà le WebAssembly 
 
 ## 11. Sécurité
 
-- Le moteur **n'exécute aucun code d'utilisateur** (14a–14g) ; il ne lit ni fichiers, ni réseau, ni secrets. L'ECS ne reçoit que des données (positions, couleurs, vitesses), jamais de code.
+- Le moteur **n'exécute aucun code d'utilisateur** (14a–14h) ; il ne lit ni fichiers, ni réseau, ni secrets. L'ECS ne reçoit que des données (positions, couleurs, vitesses), jamais de code.
 - Les fichiers qui décident **quoi** est construit (`Cargo.toml`, `Cargo.lock`, `build.mjs`, l'action de CI) sont en **Core** : Forge ne peut pas les modifier lui-même.
 - Une erreur de la carte graphique est comptée et affichée ; une carte perdue arrête proprement le moteur, sans planter l'application.
