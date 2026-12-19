@@ -1,0 +1,14 @@
+{
+  "name": "@eco/engine",
+  "version": "0.1.0",
+  "description": "Chargeur du moteur graphique de l'écosystème (Rust + wgpu compilé en WebAssembly) : WebGPU, ou WebGL2 en secours.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build:wasm": "node scripts/build.mjs"
+  },
+  "license": "UNLICENSED"
+}

@@ -11,7 +11,7 @@ _Statut : **approuvée** · Rien n'est installé tant que la phase concernée n'
 | **Vite 6** | Développement et build web | ✅ Déjà adopté | — | Une seule version installée depuis la migration vers pnpm. |
 | **Vitest** | Tests unitaires | ✅ Adopté (5.1.2) | 1 | Corrige 3 failles signalées par `npm audit` (outils de développement uniquement). Changement majeur : à faire avec les tests existants comme filet. |
 | **Playwright** | Tests de bout en bout | ✅ Adopté (1.63.0) | 1 | Suite versionnée dans `tests/e2e` (`pnpm test:e2e`). |
-| **GitHub Actions** | Vérifications automatiques et construction de l'APK Android | ✅ Adopté | 1, 11 | `ci.yml` (tests, construction ordinateur Linux/Windows ; macOS retiré pour le moment, ADR-094) ; `android.yml` (APK signé, vérifié, déposé en « Artifact »). Actions officielles ou très répandues : `checkout`, `setup-node`, `setup-java`, `pnpm/action-setup`, `dtolnay/rust-toolchain`, `Swatinem/rust-cache`, `upload-artifact`. |
+| **GitHub Actions** | Vérifications automatiques et construction de l'APK Android | ✅ Adopté | 1, 11 | `ci.yml` (tests, construction ordinateur Linux/Windows ; macOS retiré pour le moment, ADR-094) ; `android.yml` (APK signé, vérifié, déposé en « Artifact »). Actions officielles ou très répandues : `checkout`, `setup-node`, `setup-java`, `pnpm/action-setup`, `dtolnay/rust-toolchain`, `Swatinem/rust-cache`, `upload-artifact`, `taiki-e/install-action` (installe `wasm-bindgen-cli` à la version exacte de `Cargo.lock`, phase 14a). |
 | **Zod** | Contrats et validation | ✅ Adopté (4.x) | 1 | Uniquement dans `packages/contracts` : le cœur reste sans dépendance. Export JSON Schema pour le Blueprint. Évaluer `zod/mini` pour la taille. |
 | **pnpm workspaces** | Gestion du monorepo | ✅ Adopté (10.28) | 1 | Déjà installé (10.x). Plus strict que npm (pas de dépendances « fantômes »), plus économe en disque. Migration simple, mais elle change les habitudes : à approuver. |
 | **Turborepo** | Orchestration des builds | ⏸️ Reporter | — | Utile quand les builds deviennent lents. Aujourd'hui ils prennent quelques secondes : on mesure d'abord. |
@@ -33,6 +33,11 @@ _Statut : **approuvée** · Rien n'est installé tant que la phase concernée n'
 | **llama.cpp** | IA locale (légère, contrôle fin) | ✅ Adopter (adaptateur) | 6 | Via `llama-server`, qui expose une API compatible OpenAI : un seul adaptateur générique couvre les deux, avec des réglages propres à chacun. |
 | **Fournisseurs cloud** | IA distante | 🟡 Adaptateurs génériques | 6 | Interface commune + adaptateurs. Aucun fournisseur imposé. Hope utilise aujourd'hui Gemini : il deviendra un adaptateur parmi d'autres. |
 | **Git** | Historique et évolution | ✅ Adopter (décision P-08) | 4 | Desktop : Git du système, piloté par ses commandes de plomberie (phase 4, ADR-022). Web : historique dans la base, export Git. |
+| **wgpu** 31 | Dessin du moteur graphique | ✅ Adopté (14a, ADR-111) | 14 | Une seule interface pour WebGPU, WebGL2, Vulkan, Metal et DirectX ; nuanceurs en WGSL. Utilisé seul (sans moteur complet). |
+| **glam** 0.34 | Mathématiques 3D du moteur | ✅ Adopté (14a, ADR-112) | 14 | Vecteurs, matrices, caméra (profondeur 0..1 de wgpu). Bibliothèque de référence de l'écosystème Rust du jeu. |
+| **wasm-bindgen** 0.2 | Pont entre le moteur Rust et la page | ✅ Adopté (14a, ADR-116) | 14 | Avec `js-sys`, `web-sys`, `wasm-bindgen-futures`. Version de l'outil liée à `Cargo.lock`. |
+| **naga** 31 | Vérification des nuanceurs | ✅ Adopté (tests seulement) | 14 | Valide le WGSL et vérifie sa traduction en GLSL ES 3.0 (WebGL2). |
+| **bevy_ecs** | Entités et composants du moteur | 🟡 Prévu (14b, ADR-112) | 14 | Utilisé seul, derrière notre façade. |
 
 ## Outils déjà présents, conservés
 

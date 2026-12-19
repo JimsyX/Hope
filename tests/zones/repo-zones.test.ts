@@ -77,6 +77,14 @@ describe('Carte des zones du dépôt', () => {
       'apps/forge-web/src/build-info.ts',
       'packages/contracts/src/builder-module.ts',
       'intelligence/agents/src/roles.ts',
+      // 14a : dépendances du moteur, script de compilation exécuté par la CI, action de la CI.
+      'engine/Cargo.toml',
+      'engine/Cargo.lock',
+      'engine/crates/engine-web/Cargo.toml',
+      'packages/engine/package.json',
+      'packages/engine/scripts/build.mjs',
+      '.github/actions/engine/action.yml',
+      'apps/forge-desktop/src-tauri/Cargo.toml',
     ]) {
       expect(zone(p), p).toBe('core');
     }
@@ -99,6 +107,15 @@ describe('Carte des zones du dépôt', () => {
       'apps/forge-web/src/components/DeveloperPanel.tsx',
       'apps/forge-web/src/components/NewModule.tsx',
       'docs/ROADMAP.md',
+      // 14a : le moteur graphique (Rust), son chargeur et le Laboratoire moteur.
+      'engine/crates/engine-core/src/caps.rs',
+      'engine/crates/engine-render/src/renderer.rs',
+      'engine/crates/engine-render/src/shader.wgsl',
+      'engine/crates/engine-web/src/lib.rs',
+      'packages/engine/src/index.ts',
+      'apps/forge-web/src/engine.ts',
+      'apps/forge-web/src/views/EngineLab.tsx',
+      'docs/ENGINE.md',
     ]) {
       expect(zone(p), p).toBe('builder');
     }
@@ -118,7 +135,7 @@ describe('Le Core n’importe jamais Builder', () => {
   const SPEC = /(?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s+|\brequire\s*\(\s*)['"]([^'"]+)['"]/gm;
 
   it('les paquets Builder sont bien reconnus', () => {
-    expect([...builderNames].sort()).toEqual(['@eco/ai-agents', '@eco/code-studio', '@eco/forge', '@eco/visual-studio']);
+    expect([...builderNames].sort()).toEqual(['@eco/ai-agents', '@eco/code-studio', '@eco/engine', '@eco/forge', '@eco/visual-studio']);
     expect(coreDirs).toEqual(expect.arrayContaining(['core', 'packages/control', 'packages/evolution', 'sync', 'runtime/host', 'intelligence/hub']));
   });
 

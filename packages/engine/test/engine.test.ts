@@ -1,0 +1,170 @@
+import { describe, expect, it, vi } from 'vitest';
+import { EngineError, looksLikeTestScene, probeGraphics, SCENE_BACKGROUND, startEngine, toEngineError, webgpuSelfTest, type EngineInfo, type EngineModule, type EngineStats, type RawEngine, type Scheduler } from '../src/index.ts';
+
+const INFO: EngineInfo = { version: '0.1.0', api: 'webgpu', adapter: 'test', software: false, mobile: false, compute: true, quality: 'rt-quality', msaa: 4, maxTexture: 8192, format: 'Bgra8Unorm' };
+
+function fakeRaw(overrides: Partial<RawEngine> = {}) {
+  let frames = 0;
+  const calls = { resize: [] as number[][], freed: 0 };
+  const raw: RawEngine = {
+    frame: () => void frames++,
+    resize: (w, h, r) => void calls.resize.push([w, h, r]),
+    info: () => INFO,
+    stats: (): EngineStats => ({ fps: 60, frameMs: 16.7, frames, skipped: 0, errors: 0, lost: false, width: 1, height: 1 }),
+    free: () => void calls.freed++,
+    capture: async (w, h) => new Uint8Array(w * h * 4).fill(7),
+    ...overrides,
+  };
+  return { raw, calls, frames: () => frames };
+}
+
+/** Une boucle d'images pilotée à la main. */
+function manualScheduler() {
+  let next = 1;
+  const pending = new Map<number, (t: number) => void>();
+  const scheduler: Scheduler = {
+    request: (cb) => (pending.set(next, cb), next++),
+    cancel: (id) => void pending.delete(id),
+  };
+  const step = (t: number) => {
+    const callbacks = [...pending.values()];
+    pending.clear();
+    callbacks.forEach((cb) => cb(t));
+  };
+  return { scheduler, step, pending };
+}
+
+/** Une fausse photo : le fond partout, un carré coloré au centre. */
+function scene(width: number, height: number, cube = true) {
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const inside = cube && Math.abs(x - width / 2) < width / 5 && Math.abs(y - height / 2) < height / 5;
+      data.set([...(inside ? [240, 110, 30] : SCENE_BACKGROUND), 255], (y * width + x) * 4);
+    }
+  return { width, height, data };
+}
+
+const canvas = { clientWidth: 320, clientHeight: 180 } as HTMLCanvasElement;
+const moduleWith = (raw: RawEngine, startSpy = vi.fn()): EngineModule => ({
+  startEngine: async (...args) => (startSpy(...args), raw),
+  webgpuSelfTest: async (w, h) => scene(w, h).data,
+  engineVersion: () => '0.1.0',
+});
+
+describe('chargeur du moteur', () => {
+  it('démarre, dessine une image par tour de boucle et suit la taille', async () => {
+    const { raw, calls, frames } = fakeRaw();
+    const loop = manualScheduler();
+    const start = vi.fn();
+    const handle = await startEngine(canvas, { load: async () => moduleWith(raw, start), scheduler: loop.scheduler, mobile: true, pixelRatio: () => 3 });
+    expect(start).toHaveBeenCalledWith(canvas, false, true);
+    expect(handle.info.api).toBe('webgpu');
+    expect(calls.resize).toEqual([[320, 180, 3]]);
+    loop.step(16);
+    loop.step(32);
+    expect(frames()).toBe(2);
+    expect(handle.running).toBe(true);
+    handle.resize(640, 360);
+    expect(calls.resize.at(-1)).toEqual([640, 360, 3]);
+  });
+
+  it('se met en pause, reprend, puis s’arrête en libérant la mémoire une seule fois', async () => {
+    const { raw, calls, frames } = fakeRaw();
+    const loop = manualScheduler();
+    const handle = await startEngine(canvas, { load: async () => moduleWith(raw), scheduler: loop.scheduler });
+    handle.pause();
+    loop.step(16);
+    expect(frames()).toBe(0);
+    expect(handle.running).toBe(false);
+    handle.resume();
+    handle.resume();
+    expect(loop.pending.size).toBe(1);
+    loop.step(32);
+    expect(frames()).toBe(1);
+    handle.stop();
+    handle.stop();
+    expect(calls.freed).toBe(1);
+    expect(handle.stopped).toBe(true);
+    handle.resume();
+    loop.step(48);
+    expect(frames()).toBe(1);
+    expect(handle.stats().frames).toBe(1);
+  });
+
+  it('un plantage pendant une image arrête le moteur et prévient l’interface', async () => {
+    const { raw, calls } = fakeRaw({
+      frame: () => {
+        throw new Error('RuntimeError: unreachable');
+      },
+    });
+    const loop = manualScheduler();
+    const onError = vi.fn();
+    const handle = await startEngine(canvas, { load: async () => moduleWith(raw), scheduler: loop.scheduler, onError });
+    loop.step(16);
+    expect(handle.stopped).toBe(true);
+    expect(calls.freed).toBe(1);
+    expect(onError.mock.calls[0]![0]).toBeInstanceOf(EngineError);
+    expect(onError.mock.calls[0]![0].code).toBe('crashed');
+    expect(loop.pending.size).toBe(0);
+  });
+
+  it('prend une photo de la scène, mais plus après l’arrêt', async () => {
+    const handle = await startEngine(canvas, { load: async () => moduleWith(fakeRaw().raw), scheduler: manualScheduler().scheduler });
+    const photo = await handle.capture(4.4, 0);
+    expect([photo.width, photo.height, photo.data.length]).toEqual([4, 1, 16]);
+    handle.stop();
+    await expect(handle.capture(4, 4)).rejects.toMatchObject({ code: 'crashed' });
+    const failing = await startEngine(canvas, { load: async () => moduleWith(fakeRaw({ capture: async () => Promise.reject(new Error('crashed: trop lent')) }).raw), scheduler: manualScheduler().scheduler });
+    await expect(failing.capture(2, 2)).rejects.toThrow(/trop lent/);
+  });
+
+  it('transmet le choix de WebGL2 forcé', async () => {
+    const start = vi.fn();
+    await startEngine(canvas, { load: async () => moduleWith(fakeRaw().raw, start), scheduler: manualScheduler().scheduler, forceWebgl2: true });
+    expect(start).toHaveBeenCalledWith(canvas, true, false);
+  });
+
+  it('traduit les erreurs du moteur en messages clairs', async () => {
+    const noGpu: EngineModule = { startEngine: async () => Promise.reject(new Error('no-gpu: aucune carte graphique utilisable')), webgpuSelfTest: async () => Promise.reject(new Error('no-gpu: WebGPU absent')), engineVersion: () => '' };
+    await expect(startEngine(canvas, { load: async () => noGpu })).rejects.toMatchObject({ code: 'no-gpu' });
+    await expect(startEngine(canvas, { load: async () => Promise.reject(new EngineError('not-built')) })).rejects.toMatchObject({ code: 'not-built' });
+    await expect(startEngine(canvas, { load: async () => Promise.reject(new Error('404')) })).rejects.toMatchObject({ code: 'load-failed' });
+    expect(toEngineError(new Error('no-device: refus')).message).toContain('refus');
+    expect(toEngineError('bizarre').code).toBe('crashed');
+  });
+});
+
+describe('diagnostic WebGPU', () => {
+  it('reconnaît la scène d’essai sur une photo', () => {
+    expect(looksLikeTestScene(scene(40, 30))).toBe(true);
+    expect(looksLikeTestScene(scene(40, 30, false))).toBe(false);
+    expect(looksLikeTestScene({ width: 40, height: 30, data: new Uint8Array(40 * 30 * 4) })).toBe(false);
+    expect(looksLikeTestScene({ width: 40, height: 30, data: new Uint8Array(10) })).toBe(false);
+  });
+
+  it('renvoie la photo et son verdict, ou une erreur claire', async () => {
+    const result = await webgpuSelfTest(async () => moduleWith(fakeRaw().raw), 32, 20);
+    expect([result.width, result.height, result.ok]).toEqual([32, 20, true]);
+    const absent: EngineModule = { ...moduleWith(fakeRaw().raw), webgpuSelfTest: async () => Promise.reject(new Error('no-gpu: WebGPU absent')) };
+    await expect(webgpuSelfTest(async () => absent)).rejects.toMatchObject({ code: 'no-gpu' });
+    await expect(webgpuSelfTest(async () => Promise.reject(new EngineError('not-built')))).rejects.toMatchObject({ code: 'not-built' });
+  });
+});
+
+describe('détection des capacités', () => {
+  it('reconnaît WebGPU et WebGL2', async () => {
+    const env = { navigator: { gpu: { requestAdapter: async () => ({}) } }, createCanvas: () => ({ getContext: (k: string) => (k === 'webgl2' ? {} : null) }) };
+    expect(await probeGraphics(env)).toEqual({ webgpu: true, webgl2: true });
+  });
+
+  it('un appareil sans rien, ou qui lève une erreur, n’a ni l’un ni l’autre', async () => {
+    expect(await probeGraphics({ navigator: {}, createCanvas: () => null })).toEqual({ webgpu: false, webgl2: false });
+    const broken = { navigator: { gpu: { requestAdapter: async () => Promise.reject(new Error('x')) } }, createCanvas: () => ({ getContext: () => { throw new Error('y'); } }) };
+    expect(await probeGraphics(broken)).toEqual({ webgpu: false, webgl2: false });
+  });
+
+  it('WebGPU présent sans adaptateur compte comme absent (cas de certains navigateurs)', async () => {
+    expect((await probeGraphics({ navigator: { gpu: { requestAdapter: async () => null } }, createCanvas: () => null })).webgpu).toBe(false);
+  });
+});

@@ -27,6 +27,7 @@
     "@eco/contracts": "workspace:^",
     "@eco/control": "workspace:^",
     "@eco/core": "workspace:^",
+    "@eco/engine": "workspace:^",
     "@eco/evolution": "workspace:^",
     "@eco/forge": "workspace:^",
     "@eco/lab": "workspace:^",

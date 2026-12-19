@@ -12,7 +12,17 @@ export default defineConfig({
     trace: 'off',
   },
   projects: [
-    { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1360, height: 900 } } },
+    { name: 'desktop', testIgnore: /engine\.spec\.ts$/, use: { ...devices['Desktop Chrome'], viewport: { width: 1360, height: 900 } } },
+    // Moteur graphique (14a) : WebGPU par le rendu logiciel SwiftShader, sans carte graphique.
+    {
+      name: 'engine',
+      testMatch: /engine\.spec\.ts$/,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1360, height: 900 },
+        launchOptions: { args: ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-unsafe-swiftshader'] },
+      },
+    },
   ],
   webServer: [
     {

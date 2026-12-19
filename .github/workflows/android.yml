@@ -80,6 +80,7 @@ jobs:
           echo "ANDROID_BUILD_TOOLS=$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION" >> "$GITHUB_ENV"
 
       - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/engine
 
       # Numéro de version Android : toujours plus grand que le précédent (1000 = les APK de test d'avant).
       - name: Numéro de version

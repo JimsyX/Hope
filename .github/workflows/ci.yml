@@ -30,9 +30,40 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
+      - uses: ./.github/actions/engine
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e
+
+  # Moteur graphique (14a) : format, analyse (natif et WebAssembly) et tests, dont un vrai rendu
+  # hors écran avec lavapipe (Vulkan logiciel) : ENGINE_REQUIRE_GPU interdit de sauter ces tests.
+  engine:
+    name: Moteur · Rust (format, analyse, tests de rendu)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: rustfmt, clippy
+      - uses: actions/cache@v4
+        with:
+          path: engine/target
+          key: engine-test-${{ hashFiles('engine/Cargo.lock') }}-${{ hashFiles('engine/**/*.rs', 'engine/**/*.wgsl', 'engine/**/Cargo.toml') }}
+          restore-keys: engine-test-${{ hashFiles('engine/Cargo.lock') }}-
+      - name: Rendu logiciel (lavapipe)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mesa-vulkan-drivers
+      - run: cargo fmt --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo clippy -p engine-web --target wasm32-unknown-unknown --locked -- -D warnings
+      - run: cargo test --workspace --locked
+        env:
+          ENGINE_REQUIRE_GPU: '1'
 
   desktop:
     name: Desktop · ${{ matrix.os }}
@@ -67,6 +98,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Tests Rust (stockage, Forge Control, coffre-fort)
         run: pnpm test:desktop
+      - uses: ./.github/actions/engine
       - name: Construction (sans installateur)
         run: pnpm --filter @eco/forge-desktop build:check
       - name: Test de fumée (Linux)
