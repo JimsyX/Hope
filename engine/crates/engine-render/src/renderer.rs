@@ -1,5 +1,6 @@
 use bytemuck::{Pod, Zeroable};
 use engine_core::demo;
+use engine_core::glam::{Mat4, Vec3};
 
 use crate::mesh::{self, Vertex};
 
@@ -10,9 +11,49 @@ pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct Uniforms {
     view_proj: [[f32; 4]; 4],
-    model: [[f32; 4]; 4],
     light: [f32; 4],
     params: [f32; 4],
+}
+
+/// Un objet à dessiner : sa matrice « modèle » et sa teinte (données d'instance du shader).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
+pub struct Instance {
+    pub model: [[f32; 4]; 4],
+    pub tint: [f32; 4],
+}
+
+impl Instance {
+    pub const ATTRIBUTES: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![
+        3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4
+    ];
+
+    pub fn new(model: Mat4, tint: Vec3) -> Self {
+        Self {
+            model: model.to_cols_array_2d(),
+            tint: [tint.x, tint.y, tint.z, 1.0],
+        }
+    }
+
+    pub fn layout() -> wgpu::VertexBufferLayout<'static> {
+        wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<Self>() as u64,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &Self::ATTRIBUTES,
+        }
+    }
+}
+
+/// Place minimale réservée pour les instances ; elle double ensuite selon les besoins.
+const MIN_INSTANCES: usize = 64;
+
+fn instance_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("instances"),
+        size: (capacity * std::mem::size_of::<Instance>()) as u64,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
 }
 
 /// Un tampon GPU rempli avec `data` (taille arrondie à 4 octets, comme l'exige WebGPU).
@@ -65,6 +106,8 @@ pub struct Renderer {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     index_count: u32,
+    instances: wgpu::Buffer,
+    instance_capacity: usize,
     uniforms: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
     depth: wgpu::TextureView,
@@ -144,7 +187,7 @@ impl Renderer {
                 module: &shader,
                 entry_point: Some("vs_main"),
                 compilation_options: Default::default(),
-                buffers: &[Some(Vertex::layout())],
+                buffers: &[Some(Vertex::layout()), Some(Instance::layout())],
             },
             primitive: wgpu::PrimitiveState {
                 cull_mode: Some(wgpu::Face::Back),
@@ -180,6 +223,8 @@ impl Renderer {
             vertices,
             indices,
             index_count: index_data.len() as u32,
+            instances: instance_buffer(device, MIN_INSTANCES),
+            instance_capacity: MIN_INSTANCES,
             uniforms,
             bind_group,
             depth,
@@ -243,19 +288,32 @@ impl Renderer {
         self.height = height;
     }
 
-    /// Dessine une image de la scène au temps `seconds` dans `target` (même taille que le moteur).
+    /// Nombre d'instances que le tampon actuel peut contenir.
+    pub fn instance_capacity(&self) -> usize {
+        self.instance_capacity
+    }
+
+    /// Dessine une image des `instances` (des cubes) dans `target` (même taille que le moteur),
+    /// en un seul appel de dessin.
     pub fn render(
-        &self,
+        &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         target: &wgpu::TextureView,
-        seconds: f32,
+        instances: &[Instance],
     ) {
+        if instances.len() > self.instance_capacity {
+            let capacity = instances.len().next_power_of_two();
+            self.instances = instance_buffer(device, capacity);
+            self.instance_capacity = capacity;
+        }
+        if !instances.is_empty() {
+            queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(instances));
+        }
         let aspect = self.width as f32 / self.height as f32;
         let light = demo::LIGHT_DIRECTION;
         let data = Uniforms {
             view_proj: demo::view_projection(aspect).to_cols_array_2d(),
-            model: demo::cube_model(seconds).to_cols_array_2d(),
             light: [light.x, light.y, light.z, 0.0],
             params: [
                 if self.format.has_srgb_suffix() {
@@ -303,11 +361,14 @@ impl Renderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &self.bind_group, &[]);
-            pass.set_vertex_buffer(0, self.vertices.slice(..));
-            pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
-            pass.draw_indexed(0..self.index_count, 0, 0..1);
+            if !instances.is_empty() {
+                pass.set_pipeline(&self.pipeline);
+                pass.set_bind_group(0, &self.bind_group, &[]);
+                pass.set_vertex_buffer(0, self.vertices.slice(..));
+                pass.set_vertex_buffer(1, self.instances.slice(..));
+                pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
+                pass.draw_indexed(0..self.index_count, 0, 0..instances.len() as u32);
+            }
         }
         queue.submit([encoder.finish()]);
     }

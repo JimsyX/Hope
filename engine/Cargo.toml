@@ -1,25 +1,30 @@
 # Moteur graphique de l'écosystème (phase 14a). Voir docs/ENGINE.md.
-# Trois crates : engine-core (temps, capacités, calculs), engine-render (wgpu, shaders),
-# engine-web (porte d'entrée WebAssembly utilisée par Forge et, plus tard, Boreal).
+# Quatre crates : engine-core (temps, capacités, calculs), engine-render (wgpu, shaders),
+# engine-scene (entités et composants, façade de bevy_ecs, phase 14b), engine-web (porte
+# d'entrée WebAssembly utilisée par Forge et, plus tard, Boreal).
 [workspace]
 resolver = "3"
-members = ["crates/engine-core", "crates/engine-render", "crates/engine-web"]
+members = ["crates/engine-core", "crates/engine-render", "crates/engine-scene", "crates/engine-web"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.87"
+rust-version = "1.95"
 license = "UNLICENSED"
 publish = false
 
 [workspace.dependencies]
 engine-core = { path = "crates/engine-core" }
 engine-render = { path = "crates/engine-render" }
+engine-scene = { path = "crates/engine-scene" }
 glam = { version = "0.34", default-features = false, features = ["std", "bytemuck"] }
 bytemuck = { version = "1", features = ["derive"] }
 wgpu = { version = "31", default-features = false, features = ["std", "wgsl"] }
 naga = { version = "31", features = ["wgsl-in", "glsl-out"] }
 pollster = "1"
+# ECS (phase 14b) : utilisé seul, derrière la façade engine-scene (ADR-112). Sans réflexion ni
+# exécution parallèle : le WebAssembly reste petit et tout tourne sur un seul fil.
+bevy_ecs = { version = "0.20", default-features = false, features = ["std"] }
 
 # Taille du fichier WebAssembly : optimisé pour la taille, une seule unité de compilation.
 [profile.release]

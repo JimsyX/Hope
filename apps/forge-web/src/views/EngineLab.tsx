@@ -1,4 +1,4 @@
-import { API_LABELS, ENGINE_MESSAGES, EngineError, followPage, probeGraphics, QUALITY_LABELS, startEngine, webgpuSelfTest, type EngineHandle, type EnginePhoto, type EngineStats, type GraphicsSupport } from '@eco/engine';
+import { API_LABELS, ENGINE_MESSAGES, ENTITY_COUNTS, EngineError, followPage, probeGraphics, QUALITY_LABELS, startEngine, UPDATE_BUDGET_MS, webgpuSelfTest, type EngineHandle, type EnginePhoto, type EngineStats, type GraphicsSupport } from '@eco/engine';
 import { useEffect, useRef, useState } from 'react';
 import { Badge, Card } from '../components/ui.tsx';
 import { engineBuilt, loadEngine } from '../engine.ts';
@@ -10,12 +10,15 @@ const CHECK = { width: 160, height: 100 };
 function draw(target: HTMLCanvasElement | null, shot: EnginePhoto) {
   target?.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(shot.data), shot.width, shot.height), 0, 0);
 }
+const number = new Intl.NumberFormat('fr-FR');
 const mobile = isMobileApp || (typeof navigator !== 'undefined' && /Android|iPhone|iPad/i.test(navigator.userAgent));
 
 /**
- * Laboratoire moteur (phase 14a) : le moteur graphique de Forge (Rust + wgpu, en WebAssembly)
- * dessine une scène d'essai. On voit si l'appareil utilise WebGPU ou WebGL2, la qualité choisie
- * et les images par seconde. C'est la base des futurs éditeurs de scène et du lecteur Boreal.
+ * Laboratoire moteur (phases 14a et 14b) : le moteur graphique de Forge (Rust + wgpu, en
+ * WebAssembly) dessine une scène d'essai de 1 à 10 000 cubes, chacun étant un objet de l'ECS mis
+ * à jour 60 fois par seconde. On voit si l'appareil utilise WebGPU ou WebGL2, la qualité choisie,
+ * les images par seconde et le temps de mise à jour de la scène. C'est la base des futurs
+ * éditeurs de scène et du lecteur Boreal.
  */
 export default function EngineLab() {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -28,6 +31,7 @@ export default function EngineLab() {
   const [forceWebgl2, setForceWebgl2] = useState(false);
   const [stats, setStats] = useState<EngineStats>();
   const [paused, setPaused] = useState(false);
+  const [count, setCount] = useState<number>(ENTITY_COUNTS[0]);
   const check = useRef<HTMLCanvasElement>(null);
   const [checking, setChecking] = useState(false);
   const [verdict, setVerdict] = useState<{ ok: boolean; text: string }>();
@@ -59,6 +63,7 @@ export default function EngineLab() {
         mobile,
         onError: (e) => (setError(e), setEngine(undefined)),
       });
+      handle.setEntityCount(count);
       setPaused(false);
       setEngine(handle);
     } catch (e) {
@@ -100,6 +105,12 @@ export default function EngineLab() {
     }
   };
 
+  const changeCount = (value: number) => {
+    setCount(value);
+    engine?.setEntityCount(value);
+    if (engine) setStats(engine.stats());
+  };
+
   const togglePause = () => {
     if (!engine) return;
     if (paused) engine.resume();
@@ -116,7 +127,7 @@ export default function EngineLab() {
           <p className="lead">
             Le moteur graphique de Forge, écrit en Rust et compilé pour fonctionner partout : ordinateur, téléphone et navigateur. Il dessine avec
             <strong> WebGPU</strong> quand l’appareil le permet, et avec <strong>WebGL2</strong> sinon. Cette scène d’essai est la première pierre des
-            futurs jeux et applications créés avec Forge.
+            futurs jeux et applications créés avec Forge : chaque cube est un <strong>objet</strong> du jeu, mis à jour 60 fois par seconde.
           </p>
         </div>
         <Badge tone="info">prototype</Badge>
@@ -148,6 +159,16 @@ export default function EngineLab() {
             )}
           </div>
           <canvas ref={photo} width={PHOTO.width} height={PHOTO.height} className="engine-photo" hidden={!hasPhoto} aria-label="Photo de la scène" />
+          <label className="field engine-count">
+            <span>Objets dans la scène</span>
+            <select value={count} onChange={(e) => changeCount(Number(e.target.value))}>
+              {ENTITY_COUNTS.map((n) => (
+                <option key={n} value={n}>
+                  {n === 1 ? '1 cube' : `${number.format(n)} cubes`}
+                </option>
+              ))}
+            </select>
+          </label>
           <label className="check">
             <input type="checkbox" checked={forceWebgl2} disabled={Boolean(engine)} onChange={(e) => setForceWebgl2(e.target.checked)} />
             <span>
@@ -210,6 +231,15 @@ export default function EngineLab() {
                 <dd>{info.msaa > 1 ? `×${info.msaa}` : 'non'}</dd>
                 <dt>Images par seconde</dt>
                 <dd data-testid="engine-fps">{stats ? Math.round(stats.fps) : '…'}</dd>
+                <dt>Objets</dt>
+                <dd data-testid="engine-entities">{stats ? number.format(stats.entities) : '…'}</dd>
+                <dt>Mise à jour de la scène</dt>
+                <dd data-testid="engine-update" data-update-ms={stats?.updateMs ?? ''}>
+                  {stats ? `${stats.updateMs.toFixed(2)} ms par image` : '…'}
+                  {stats && stats.updateMs > UPDATE_BUDGET_MS && <> <Badge tone="warn">au-delà du budget ({UPDATE_BUDGET_MS} ms)</Badge></>}
+                </dd>
+                <dt>Pas de jeu</dt>
+                <dd>{stats ? `60 par seconde (${number.format(stats.steps)} depuis le démarrage)` : '…'}</dd>
                 <dt>Taille de dessin</dt>
                 <dd>{stats ? `${stats.width} × ${stats.height}` : '…'}</dd>
                 <dt>Version</dt>

@@ -1,7 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
 import { decodePng } from './png.ts';
 
-// Laboratoire moteur (phase 14a) : le moteur Rust + wgpu, compilé en WebAssembly, dessine vraiment.
+// Laboratoire moteur (phases 14a et 14b) : le moteur Rust + wgpu, compilé en WebAssembly, dessine
+// vraiment, et sa scène (ECS) met à jour jusqu'à 10 000 objets dans le budget d'une image.
 // Ce fichier tourne dans le projet Playwright « engine » : Chromium y a WebGPU grâce au rendu
 // logiciel SwiftShader (voir playwright.config.ts). WebGL2 y est aussi disponible.
 //
@@ -33,7 +34,8 @@ async function open(page: Page, init?: () => void) {
 
 /** Vérifie qu'une image montre le fond dans un coin et le cube au centre. */
 function expectScene(pixel: (x: number, y: number) => number[], width: number, height: number) {
-  const corner = pixel(3, 3);
+  // Un peu à l'intérieur : le cadre arrondi de la page peut recouvrir le tout premier pixel.
+  const corner = pixel(12, 12);
   const center = pixel(Math.floor(width / 2), Math.floor(height / 2));
   expect(close(corner, BACKGROUND, 6), `coin : ${corner}`).toBe(true);
   expect(close(center, BACKGROUND, 30), `centre : ${center}`).toBe(false);
@@ -102,6 +104,39 @@ test('WebGL2 forcé : le mode de secours dessine la même scène', async ({ page
   await page.getByRole('button', { name: 'Démarrer le moteur' }).click();
   await expect(page.locator('canvas.engine-canvas')).toHaveAttribute('data-engine-api', 'webgl2', { timeout: 20_000 });
   await expect(page.getByTestId('engine-api')).toHaveText('WebGL2 (secours)');
+  await expectCube(page, true);
+  expect(errors).toEqual([]);
+});
+
+test('10 000 objets : la scène (ECS) se met à jour dans le budget et tout est dessiné', async ({ page }) => {
+  const errors = watchErrors(page);
+  await open(page);
+  await page.getByLabel(/Forcer WebGL2/).check();
+  await page.getByLabel('Objets dans la scène').selectOption('10000');
+  await page.getByRole('button', { name: 'Démarrer le moteur' }).click();
+  await expect(page.locator('canvas.engine-canvas')).toHaveAttribute('data-engine-api', 'webgl2', { timeout: 20_000 });
+  await expect(page.getByTestId('engine-entities')).toHaveText(/^10\s000$/, { timeout: 10_000 });
+  await expect.poll(() => frames(page), { timeout: 20_000 }).toBeGreaterThan(30);
+  // Temps de mise à jour de la scène (WebAssembly optimisé, ordinateur de la CI) : bien sous le
+  // budget de 4 ms, lui-même une petite part des 16,7 ms d'une image.
+  const updateMs = async () => Number(await page.getByTestId('engine-update').getAttribute('data-update-ms'));
+  await expect.poll(updateMs, { timeout: 10_000 }).toBeGreaterThan(0);
+  expect(await updateMs()).toBeLessThan(4);
+
+  // À l'écran : des cubes dans les quatre quarts de l'image, et du fond entre eux.
+  const image = decodePng(await page.locator('canvas.engine-canvas').screenshot());
+  const quarter = (fx: number, fy: number) => {
+    let cubes = 0;
+    for (let y = Math.floor(image.height * fy); y < image.height * (fy + 0.25); y += 2)
+      for (let x = Math.floor(image.width * fx); x < image.width * (fx + 0.25); x += 2) if (!close(image.pixel(x, y), BACKGROUND, 20)) cubes++;
+    return cubes;
+  };
+  for (const [fx, fy] of [[0.25, 0.15], [0.5, 0.15], [0.25, 0.6], [0.5, 0.6]] as const) expect(quarter(fx, fy), `quart (${fx}, ${fy})`).toBeGreaterThan(20);
+  expect(close(image.pixel(12, 12), BACKGROUND, 6)).toBe(true);
+
+  // Retour à un seul cube, sans redémarrer.
+  await page.getByLabel('Objets dans la scène').selectOption('1');
+  await expect(page.getByTestId('engine-entities')).toHaveText('1');
   await expectCube(page, true);
   expect(errors).toEqual([]);
 });

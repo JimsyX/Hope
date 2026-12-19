@@ -1,4 +1,4 @@
-//! Rendu du moteur avec wgpu (phase 14a).
+//! Rendu du moteur avec wgpu (phases 14a et 14b : un seul appel de dessin pour tous les cubes).
 //!
 //! wgpu dessine avec WebGPU dans les navigateurs qui le permettent, avec WebGL2 sinon, et avec
 //! Vulkan, Direct3D 12, Metal ou OpenGL en natif. Ce crate ne sait rien de la page web : il
@@ -7,7 +7,7 @@
 pub mod mesh;
 mod renderer;
 
-pub use renderer::{DEPTH_FORMAT, Renderer, supported_sample_count};
+pub use renderer::{DEPTH_FORMAT, Instance, Renderer, supported_sample_count};
 
 /// Le shader WGSL de la scène de démonstration.
 pub const SHADER: &str = include_str!("shader.wgsl");

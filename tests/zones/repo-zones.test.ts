@@ -81,6 +81,7 @@ describe('Carte des zones du dépôt', () => {
       'engine/Cargo.toml',
       'engine/Cargo.lock',
       'engine/crates/engine-web/Cargo.toml',
+      'engine/crates/engine-scene/Cargo.toml',
       'packages/engine/package.json',
       'packages/engine/scripts/build.mjs',
       '.github/actions/engine/action.yml',
@@ -109,6 +110,8 @@ describe('Carte des zones du dépôt', () => {
       'docs/ROADMAP.md',
       // 14a : le moteur graphique (Rust), son chargeur et le Laboratoire moteur.
       'engine/crates/engine-core/src/caps.rs',
+      'engine/crates/engine-core/src/step.rs',
+      'engine/crates/engine-scene/src/scene.rs',
       'engine/crates/engine-render/src/renderer.rs',
       'engine/crates/engine-render/src/shader.wgsl',
       'engine/crates/engine-web/src/lib.rs',

@@ -13,6 +13,7 @@ bytemuck.workspace = true
 wgpu.workspace = true
 
 [dev-dependencies]
+engine-scene.workspace = true
 naga.workspace = true
 pollster.workspace = true
 # Pour les tests seulement : rendu réel hors écran sur l'ordinateur (Vulkan, ou OpenGL).

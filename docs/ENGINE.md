@@ -1,18 +1,20 @@
 # Le moteur graphique de Forge
 
-_Statut : **phase 14a terminée** (fondations) · Zone : **Builder** (sauf les fichiers de construction, en Core) · Décisions : ADR-111 à ADR-116_
+_Statut : **phases 14a et 14b terminées** (fondations, ECS et boucle de jeu) · Zone : **Builder** (sauf les fichiers de construction, en Core) · Décisions : ADR-111 à ADR-117_
 
 > **En clair** : un moteur graphique est le programme qui dessine une scène (des objets, une caméra, de la lumière) plusieurs dizaines de fois par seconde. Forge construit le sien, en **Rust**, pour qu'il soit rapide, sûr et identique sur le web, l'ordinateur et Android. Le jeu ou l'application que tu crées avec Forge, et que Boreal lira, tournera sur ce moteur.
 
-## 1. Ce qui existe après 14a
+## 1. Ce qui existe après 14b
 
-- Une **scène d'essai** : un cube coloré qui tourne, éclairé, avec un fond sombre.
+- Une **scène d'essai** : de 1 à 10 000 cubes colorés qui tournent, éclairés, sur un fond sombre. Chaque cube est un **objet du jeu** (une entité de l'ECS) mis à jour 60 fois par seconde, et tous sont dessinés en un seul appel à la carte graphique.
 - La page **« Laboratoire moteur »** de Forge (dans le menu, ou Ctrl K puis « webgpu » ; adresse `#/moteur`) :
   - démarrer, mettre en pause, reprendre, arrêter le moteur ;
+  - « Objets dans la scène » : 1, 100, 1 000 ou 10 000 cubes, même pendant que le moteur tourne ;
   - **📷 Photo** : le moteur redessine la scène à part et la montre ;
   - « Forcer WebGL2 » : essayer le mode de secours ;
   - « Vérifier WebGPU » : un dessin à part, analysé pixel par pixel ;
-  - ce que le moteur a choisi : technologie (WebGPU ou WebGL2), carte graphique, qualité, lissage des bords (MSAA), taille, images par seconde.
+  - ce que le moteur a choisi : technologie (WebGPU ou WebGL2), carte graphique, qualité, lissage des bords (MSAA), taille, images par seconde ;
+  - le nombre d'objets et le **temps de mise à jour de la scène** par image (un badge prévient s'il dépasse 4 ms).
 - Les mêmes fichiers servent au web, à l'ordinateur (Windows, Linux) et à Android : le moteur est compilé une fois en **WebAssembly** et chargé par la fenêtre de l'application.
 
 ## 2. Architecture (option B validée)
@@ -22,9 +24,13 @@ engine/                              Espace de travail Rust (Cargo) — Builder
 ├─ Cargo.toml, Cargo.lock            Versions des bibliothèques — Core
 └─ crates/
    ├─ engine-core/                   Sans carte graphique : mathématiques (glam), horloge,
-   │                                 capacités de l'appareil et profils de qualité, scène d'essai
-   ├─ engine-render/                 Dessin avec wgpu : maillages, nuanceur WGSL, rendu
-   │                                 hors écran, MSAA ; testé sur une vraie carte (logicielle)
+   │                                 boucle à pas fixe, capacités de l'appareil et profils de
+│                                 qualité, caméra de la scène d'essai
+   ├─ engine-render/                 Dessin avec wgpu : maillages, nuanceur WGSL, instances
+   │                                 (tous les cubes en un appel), rendu hors écran, MSAA ;
+   │                                 testé sur une vraie carte (logicielle)
+   ├─ engine-scene/                  Scène : entités, composants, systèmes. Façade de bevy_ecs
+   │                                 (rien de Bevy n'en sort) ; scène d'essai en grille
    └─ engine-web/                    Pont vers la page (wasm-bindgen) : démarrage sur un
                                      <canvas>, boucle d'images, photo, vérification WebGPU
 packages/engine/                     @eco/engine — Builder
@@ -36,8 +42,9 @@ apps/forge-web/src/views/EngineLab.tsx   Page « Laboratoire moteur »
 ```
 
 - **Une seule direction** : la page parle à `@eco/engine`, qui parle au WebAssembly. Le moteur ne connaît ni React, ni Forge Core, ni le stockage.
-- **Chargé à la demande** : le WebAssembly (≈ 2,4 Mo, ≈ 845 Ko compressé) n'est téléchargé qu'à l'ouverture du Laboratoire.
+- **Chargé à la demande** : le WebAssembly (≈ 2,9 Mo, ≈ 970 Ko compressé) n'est téléchargé qu'à l'ouverture du Laboratoire.
 - **Un seul nuanceur** écrit en WGSL ; wgpu le traduit pour WebGPU, WebGL2, Vulkan, Metal ou DirectX. Un test vérifie qu'il se traduit bien en GLSL ES 3.0 (WebGL2).
+- **La scène ne connaît pas la carte graphique** : `engine-scene` produit une liste d'objets à dessiner (matrice et teinte) ; `engine-web` la passe à `engine-render`.
 - **Plus tard** (après 14f) : le même code Rust pourra être compilé **nativement** (sans WebAssembly) pour les exports Windows/Linux (14k).
 
 ## 3. Les six décisions approuvées
@@ -49,7 +56,17 @@ apps/forge-web/src/views/EngineLab.tsx   Page « Laboratoire moteur »
 5. **Aucun code d'utilisateur dans le moteur** avant la phase de logique (14h) ; ensuite seulement dans la bulle isolée du Runtime (ADR-114).
 6. **Une seule sous-phase à la fois**, en commençant par 14a.
 
-## 4. Principe « Android à égalité »
+## 4. Scène et boucle de jeu (14b)
+
+> **En clair** : une **entité** est un objet du jeu, vide au départ. On lui ajoute des **composants** (une position, une couleur, une vitesse de rotation). Des **systèmes** font ensuite évoluer d'un coup tous les objets qui ont les mêmes composants. C'est l'architecture « ECS », celle des moteurs modernes : elle reste rapide avec des milliers d'objets.
+
+- **Façade** : `Scene` (créer, retirer, lire et déplacer un objet, avancer d'un pas, liste à dessiner), `EntityId`, et nos composants `Transform` (position, rotation, taille), `Spin` (rotation continue), `Tint` (teinte), `Shape` (forme dessinée : le cube pour l'instant). Les types de `bevy_ecs` ne sortent jamais du crate : on pourra changer d'ECS sans toucher aux projets.
+- **Pas fixe** (`engine-core::step`) : le jeu avance toujours par pas de 1/60 s, quel que soit l'écran (30, 60 ou 120 images par seconde). Au plus **5 pas par image** : si l'appareil prend du retard, le temps en trop est abandonné (et compté) plutôt que de bloquer le jeu. Deux exécutions donnent exactement la même scène (testé).
+- **Un seul fil d'exécution** : identique sur le web, l'ordinateur et Android. Le parallélisme viendra quand il sera mesuré utile.
+- **Garde-fou** : au plus 50 000 objets dans une scène (mémoire des téléphones).
+- **Mesuré** : 10 000 objets mis à jour en **0,25 ms par image** (WebAssembly optimisé, ordinateur de la CI), pour un budget d'image de 16,7 ms. Sur téléphone, le Laboratoire affiche cette mesure : c'est le critère de sortie à vérifier sur ton appareil.
+
+## 5. Principe « Android à égalité »
 
 Tu veux créer et publier autant que possible depuis **toutes** les versions, Android compris (ADR-115). Cinq règles :
 
@@ -59,7 +76,7 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
 4. **Rien n'exige un serveur** : construire, signer et publier fonctionne sur l'appareil ; GitHub n'est qu'une option.
 5. **Les tests couvrent le mode de secours** (WebGL2, carte logicielle), pas seulement le meilleur cas.
 
-## 5. Publier un APK depuis toutes les versions (prévu en 14g)
+## 6. Publier un APK depuis toutes les versions (prévu en 14g)
 
 - **Lecteurs modèles** : des APK « lecteurs » déjà construits par la CI, qui ne contiennent que le moteur. Forge y ajoute le projet (scène, images, sons), puis **signe** le résultat avec du code Rust. Le Rust de Tauri tourne aussi sur Android : la publication marche donc **depuis le téléphone**, sans Android Studio.
 - **Option nuage** : construction par GitHub Actions pour ceux qui le souhaitent.
@@ -67,12 +84,12 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
 - **Nouvelle permission humaine uniquement** : « Publier une application » (passe par Forge Lab).
 - Format **AAB** (Google Play) : plus tard (14k).
 
-## 6. Feuille de route du moteur
+## 7. Feuille de route du moteur
 
 | Sous-phase | Contenu | Critère de sortie |
 |---|---|---|
 | **14a · Fondations** ✅ | Espace Rust, wgpu, WebAssembly, scène d'essai, Laboratoire moteur, profils de qualité, CI | Le cube s'affiche sur le web, l'ordinateur et Android ; rendu vérifié au pixel (carte logicielle) |
-| 14b · ECS et boucle de jeu | `bevy_ecs` derrière une façade, entités/composants, pas de temps fixe | 10 000 entités mises à jour dans le budget d'une image sur téléphone |
+| **14b · ECS et boucle de jeu** ✅ | `bevy_ecs` derrière une façade, entités/composants, pas de temps fixe, dessin par instances | 10 000 entités mises à jour dans le budget d'une image (0,25 ms mesurées en CI ; téléphone à vérifier) |
 | 14c · Rendu 3D/2D | Caméras, matériaux, lumières, sprites, texte | Scène 3D et scène 2D de référence comparées au pixel |
 | 14d · Ressources en Rust | Images, modèles glTF, sons ; cache ; budgets | Chargement sans blocage, limites de taille respectées |
 | 14e · Éditeur de scène | Placer, déplacer, sélectionner (souris **et** tactile), annuler | Une scène créée au doigt sur Android est identique à celle de l'ordinateur |
@@ -83,7 +100,7 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
 | 14j · Graphes de nuanceurs et effets | Matériaux visuels, effets d'écran | Repli WebGL2 documenté pour chaque effet |
 | 14k · Exports Windows/Linux et AAB | Moteur natif, AAB pour Google Play | Exécutables et AAB construits par la CI |
 
-## 7. Plateformes
+## 8. Plateformes
 
 | Version | Technologie choisie par défaut | Remarque |
 |---|---|---|
@@ -96,24 +113,24 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
 
 La CSP de l'application n'a pas changé : elle autorisait déjà le WebAssembly (`'wasm-unsafe-eval'`).
 
-## 8. Comment c'est testé
+## 9. Comment c'est testé
 
-- **Rust sans carte** (`engine-core`) : capacités, qualité, horloge, caméra (le cube reste toujours visible).
-- **Rust avec une vraie carte** (`engine-render/tests/offscreen.rs`) : la scène est dessinée à 96 × 64, puis relue pixel par pixel : cube sur fond, sRGB manuel identique à une cible sRGB, MSAA, cube qui bouge. Dans la CI, la carte est **lavapipe** (Vulkan logiciel) et le test échoue si aucune carte n'est trouvée (`ENGINE_REQUIRE_GPU=1`).
+- **Rust sans carte** (`engine-core`, `engine-scene`) : capacités, qualité, horloge, pas fixe (60, 120 et 30 images par seconde, longue pause, valeurs invalides), caméra (le cube et toute la grille restent visibles) ; scène : créer, retirer, identifiants périmés, rotation exacte, mêmes pas = même scène, limite de 50 000 objets, 10 000 objets qui tournent tous.
+- **Rust avec une vraie carte** (`engine-render/tests/offscreen.rs`) : la scène est dessinée à 96 × 64, puis relue pixel par pixel : cube sur fond, sRGB manuel identique à une cible sRGB, MSAA, cube qui bouge, scène vide, grille de 100 cubes (des cubes dans les quatre quarts), 10 000 cubes, teinte appliquée. Dans la CI, la carte est **lavapipe** (Vulkan logiciel) et le test échoue si aucune carte n'est trouvée (`ENGINE_REQUIRE_GPU=1`).
 - **Nuanceur** : validé par naga et traduit en GLSL ES 3.0.
 - **Façade TypeScript** (Vitest) : boucle, pause, arrêt, plantage, photo, WebGL2 forcé, messages d'erreur.
-- **Navigateur** (Playwright, projet `engine`, carte logicielle SwiftShader) : démarrer, pause, reprendre, arrêter ; WebGL2 forcé (capture d'écran et photo analysées) ; repli WebGL2 quand `navigator.gpu` manque ; vérification WebGPU ; accès par la palette.
+- **Navigateur** (Playwright, projet `engine`, carte logicielle SwiftShader) : démarrer, pause, reprendre, arrêter ; WebGL2 forcé (capture d'écran et photo analysées) ; 10 000 objets (mise à jour sous 4 ms, cubes dans les quatre quarts de l'image, retour à un cube sans redémarrer) ; repli WebGL2 quand `navigator.gpu` manque ; vérification WebGPU ; accès par la palette.
 - **Limite connue** : dans Chromium **sans écran**, configurer un canvas WebGPU détruit la carte virtuelle. Le test WebGPU dessine donc **hors écran** (« Vérifier WebGPU »). Sur un vrai appareil, le canvas WebGPU fonctionne normalement ; c'est à vérifier sur ton téléphone et ton ordinateur.
 
-## 9. Budgets et construction
+## 10. Budgets et construction
 
-- WebAssembly : **4 Mio au maximum** (vérifié par `build.mjs`) ; actuellement ≈ 2,4 Mo.
+- WebAssembly : **4 Mio au maximum** (vérifié par `build.mjs`) ; actuellement ≈ 2,9 Mo (≈ 970 Ko compressé), dont ≈ 0,5 Mo pour l'ECS.
 - `pnpm engine:build` construit le moteur ; `pnpm test:engine` lance les tests Rust.
 - Le dossier `packages/engine/pkg/` n'est **pas versionné** : la CI le construit avec l'action `.github/actions/engine` (même version de `wasm-bindgen` que `Cargo.lock`, vérifiée).
 - Outils nécessaires en local : Rust (cible `wasm32-unknown-unknown`) et `wasm-bindgen-cli` à la version de `Cargo.lock`. Sans eux, Forge fonctionne ; seul le Laboratoire affiche « Le moteur n'est pas construit ».
 
-## 10. Sécurité
+## 11. Sécurité
 
-- Le moteur **n'exécute aucun code d'utilisateur** (14a–14g) ; il ne lit ni fichiers, ni réseau, ni secrets.
+- Le moteur **n'exécute aucun code d'utilisateur** (14a–14g) ; il ne lit ni fichiers, ni réseau, ni secrets. L'ECS ne reçoit que des données (positions, couleurs, vitesses), jamais de code.
 - Les fichiers qui décident **quoi** est construit (`Cargo.toml`, `Cargo.lock`, `build.mjs`, l'action de CI) sont en **Core** : Forge ne peut pas les modifier lui-même.
 - Une erreur de la carte graphique est comptée et affichée ; une carte perdue arrête proprement le moteur, sans planter l'application.

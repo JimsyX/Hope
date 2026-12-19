@@ -559,4 +559,6 @@ textarea.code { max-height: none; white-space: pre; }
 .engine-facts dt { color: var(--muted); }
 .engine-facts dd { margin: 0; overflow-wrap: anywhere; }
 .engine-photo { display: block; margin-top: 0.75rem; width: 240px; max-width: 100%; border-radius: 8px; border: 1px solid var(--border); }
+.engine-count { max-width: 16rem; margin: 0.75rem 0 0.25rem; }
 .engine-photo[hidden] { display: none; }
+.engine-count { max-width: 16rem; margin: 0.75rem 0 0.25rem; }

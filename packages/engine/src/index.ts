@@ -1,5 +1,5 @@
 /**
- * @eco/engine — chargeur du moteur graphique de l'écosystème (phase 14a, ADR-111 à 114).
+ * @eco/engine — chargeur du moteur graphique de l'écosystème (phases 14a et 14b, ADR-111 à 117).
  *
  * Le moteur est écrit en Rust (engine/) et compilé en WebAssembly. Ce paquet ne dessine rien
  * lui-même : il charge le module, démarre le moteur dans un `<canvas>`, fait tourner la boucle
@@ -26,6 +26,8 @@ export interface EngineInfo {
   msaa: number;
   maxTexture: number;
   format: string;
+  /** Nombre d'objets au-delà duquel la scène refuse d'en créer. */
+  maxEntities: number;
 }
 
 export interface EngineStats {
@@ -38,7 +40,24 @@ export interface EngineStats {
   lost: boolean;
   width: number;
   height: number;
+  /** Objets dans la scène (entités de l'ECS). */
+  entities: number;
+  /** Temps de mise à jour de la scène par image (ECS), en millisecondes, lissé. */
+  updateMs: number;
+  /** Pas de jeu exécutés depuis le démarrage (60 par seconde). */
+  steps: number;
+  /** Pas abandonnés parce que l'appareil était en retard. */
+  droppedSteps: number;
 }
+
+/** Les tailles de scène proposées dans le Laboratoire (engine-scene : demo::COUNTS). */
+export const ENTITY_COUNTS = [1, 100, 1000, 10000] as const;
+
+/**
+ * Budget d'une image à 60 images par seconde (16,7 ms) : la mise à jour de la scène doit en
+ * laisser la plus grande part au dessin. Au-delà de ce seuil, l'interface le signale.
+ */
+export const UPDATE_BUDGET_MS = 4;
 
 /** Le moteur tel que wasm-bindgen l'expose (packages/engine/pkg/engine_web.d.ts). */
 export interface RawEngine {
@@ -47,6 +66,7 @@ export interface RawEngine {
   info(): EngineInfo;
   stats(): EngineStats;
   capture(width: number, height: number): Promise<Uint8Array>;
+  setEntityCount(count: number): number;
   free(): void;
 }
 
@@ -149,6 +169,8 @@ export interface EngineHandle {
   capture(width: number, height: number): Promise<EnginePhoto>;
   /** Nouvelle taille du canvas, en pixels CSS. */
   resize(cssWidth: number, cssHeight: number): void;
+  /** Remplace la scène d'essai par `count` cubes ; renvoie le nombre réellement créé. */
+  setEntityCount(count: number): number;
   /** Arrête la boucle et libère la mémoire du moteur. Sans effet la deuxième fois. */
   stop(): void;
 }
@@ -230,6 +252,16 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
         raw.resize(cssWidth, cssHeight, ratio());
       } catch (e) {
         crash(e);
+      }
+    },
+    setEntityCount(count) {
+      if (stopped) return 0;
+      const wanted = Number.isFinite(count) ? Math.min(info.maxEntities ?? count, Math.max(1, Math.round(count))) : 1;
+      try {
+        return raw.setEntityCount(wanted);
+      } catch (e) {
+        crash(e);
+        return 0;
       }
     },
     stop() {

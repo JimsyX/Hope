@@ -95,7 +95,7 @@ forge/                         (racine du monorepo)
 ├─ runtime/
 │  ├─ host/                    ✅ Runtime (@eco/runtime : moteur isolé QuickJS/WebAssembly dans un worker, limites, journal)
 │  └─ crates/forge-runtime/    Exécution isolée côté Rust (desktop) — reportée (voir §4.5)
-├─ engine/                     ✅ Moteur graphique en Rust (engine-core, engine-render, engine-web → WebAssembly), voir ENGINE.md
+├─ engine/                     ✅ Moteur graphique en Rust (engine-core, engine-render, engine-scene/ECS, engine-web → WebAssembly), voir ENGINE.md
 ├─ sync/                       ✅ Sync (@eco/sync : paquets, horloges de version, plan, conflits, fusion d'historiques, sauvegarde)
 ├─ brands/
 │  ├─ hope/                    ✅ HOPE : apps/hope-home (données dans l'espace eco:hope, aucune ressource externe)

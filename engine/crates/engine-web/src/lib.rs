@@ -1,8 +1,12 @@
-//! Porte d'entrée WebAssembly du moteur (phase 14a).
+//! Porte d'entrée WebAssembly du moteur (phases 14a et 14b).
 //!
 //! Le chargeur `@eco/engine` (TypeScript) appelle [`start_engine`] avec un `<canvas>`, puis
 //! [`Engine::frame`] à chaque image (requestAnimationFrame). Le moteur choisit WebGPU si
 //! l'appareil le permet, WebGL2 sinon, ou WebGL2 d'office si on le demande.
+//!
+//! À chaque image : l'horloge mesure le temps écoulé, la boucle à pas fixe dit combien de pas
+//! de jeu exécuter (60 par seconde), la scène (ECS) avance d'autant, puis tous ses objets sont
+//! dessinés en un seul appel.
 //!
 //! Ce crate ne contient rien en dehors de WebAssembly : sur l'ordinateur, il est vide.
 #![cfg(target_arch = "wasm32")]
@@ -14,7 +18,11 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use engine_core::caps::{self, Device, GraphicsApi, Quality};
 use engine_core::clock::FrameClock;
-use engine_render::{Renderer, supported_sample_count};
+use engine_core::demo::cube_model;
+use engine_core::glam::Vec3;
+use engine_core::step::{FixedStep, Smoothed};
+use engine_render::{Instance, Renderer, supported_sample_count};
+use engine_scene::{Drawable, MAX_ENTITIES, Scene, demo};
 use js_sys::{Object, Promise, Reflect, Uint8Array};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
@@ -77,7 +85,8 @@ pub async fn webgpu_self_test(width: u32, height: u32) -> Result<Uint8Array, JsE
             )
         })?;
     let size = (width.clamp(1, 1024), height.clamp(1, 1024));
-    let pixels = capture(&device, &queue, size, 0.7)
+    let cube = [Instance::new(cube_model(0.7), Vec3::ONE)];
+    let pixels = capture(&device, &queue, size, &cube)
         .await
         .map_err(|e| fail("crashed", e))?;
     device.destroy();
@@ -214,8 +223,10 @@ pub async fn start_engine(
     configure(&canvas, &surface, &device, &config);
     let samples = supported_sample_count(&adapter, format, quality.settings().msaa);
     let renderer = Renderer::new(&device, &queue, format, width, height, samples);
+    let mut scene = Scene::new();
+    demo::fill(&mut scene, 1);
 
-    Ok(Engine {
+    let mut engine = Engine {
         canvas,
         surface,
         device,
@@ -229,7 +240,15 @@ pub async fn start_engine(
         errors,
         lost,
         skipped: 0,
-    })
+        scene,
+        step: FixedStep::new(),
+        draw: Vec::new(),
+        instances: Vec::new(),
+        update_ms: Smoothed::default(),
+        performance: web_sys::window().and_then(|w| w.performance()),
+    };
+    engine.collect();
+    Ok(engine)
 }
 
 /// Attend `ms` millisecondes sans bloquer la page.
@@ -247,10 +266,10 @@ async fn capture(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     (width, height): (u32, u32),
-    seconds: f32,
+    instances: &[Instance],
 ) -> Result<Vec<u8>, String> {
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-    let renderer = Renderer::new(device, queue, format, width, height, 1);
+    let mut renderer = Renderer::new(device, queue, format, width, height, 1);
     let target = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("photo"),
         size: wgpu::Extent3d {
@@ -270,7 +289,7 @@ async fn capture(
         device,
         queue,
         &target.create_view(&Default::default()),
-        seconds,
+        instances,
     );
     let row = (width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
         * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
@@ -353,13 +372,43 @@ pub struct Engine {
     errors: Arc<AtomicU32>,
     lost: Arc<AtomicU32>,
     skipped: u64,
+    scene: Scene,
+    step: FixedStep,
+    draw: Vec<Drawable>,
+    instances: Vec<Instance>,
+    update_ms: Smoothed,
+    performance: Option<web_sys::Performance>,
+}
+
+impl Engine {
+    fn now(&self) -> f64 {
+        self.performance.as_ref().map_or(0.0, |p| p.now())
+    }
+
+    /// Recopie les objets de la scène dans la liste envoyée à la carte graphique.
+    fn collect(&mut self) {
+        self.scene.draw_list(&mut self.draw);
+        self.instances.clear();
+        self.instances
+            .extend(self.draw.iter().map(|d| Instance::new(d.model, d.tint)));
+    }
 }
 
 #[wasm_bindgen]
 impl Engine {
-    /// Dessine une image. `now_ms` : l'horodatage donné par requestAnimationFrame.
+    /// Fait avancer le jeu puis dessine une image. `now_ms` : l'horodatage donné par
+    /// requestAnimationFrame.
     pub fn frame(&mut self, now_ms: f64) {
-        self.clock.tick(now_ms);
+        let delta = self.clock.tick(now_ms);
+        let steps = self.step.advance(delta);
+        if steps > 0 {
+            let start = self.now();
+            for _ in 0..steps {
+                self.scene.fixed_update();
+            }
+            self.update_ms.push(self.now() - start);
+            self.collect();
+        }
         let texture = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t)
             | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
@@ -374,12 +423,8 @@ impl Engine {
             }
         };
         let view = texture.texture.create_view(&Default::default());
-        self.renderer.render(
-            &self.device,
-            &self.queue,
-            &view,
-            self.clock.elapsed() as f32,
-        );
+        self.renderer
+            .render(&self.device, &self.queue, &view, &self.instances);
         self.queue.present(texture);
     }
 
@@ -407,17 +452,26 @@ impl Engine {
     pub fn capture(&self, width: u32, height: u32) -> Promise {
         let device = self.device.clone();
         let queue = self.queue.clone();
-        let seconds = self.clock.elapsed() as f32;
+        let instances = self.instances.clone();
         let size = (
             width.clamp(1, self.max_texture.min(4096)),
             height.clamp(1, self.max_texture.min(4096)),
         );
         wasm_bindgen_futures::future_to_promise(async move {
-            let pixels = capture(&device, &queue, size, seconds)
+            let pixels = capture(&device, &queue, size, &instances)
                 .await
                 .map_err(|e| JsValue::from(fail("crashed", e)))?;
             Ok(Uint8Array::from(pixels.as_slice()).into())
         })
+    }
+
+    /// Remplace la scène d'essai par une grille de `count` cubes (au moins 1, au plus
+    /// `MAX_ENTITIES`). Renvoie le nombre d'objets créés.
+    #[wasm_bindgen(js_name = setEntityCount)]
+    pub fn set_entity_count(&mut self, count: u32) -> u32 {
+        let created = demo::fill(&mut self.scene, count as usize);
+        self.collect();
+        created as u32
     }
 
     /// Ce que le moteur sait de l'appareil (objet simple, lu par l'interface).
@@ -433,6 +487,7 @@ impl Engine {
         set(&o, "msaa", self.renderer.sample_count());
         set(&o, "maxTexture", self.max_texture);
         set(&o, "format", format!("{:?}", self.config.format));
+        set(&o, "maxEntities", MAX_ENTITIES as u32);
         o.into()
     }
 
@@ -447,6 +502,10 @@ impl Engine {
         set(&o, "lost", self.lost.load(Ordering::Relaxed) == 1);
         set(&o, "width", self.config.width);
         set(&o, "height", self.config.height);
+        set(&o, "entities", self.scene.len() as u32);
+        set(&o, "updateMs", self.update_ms.value());
+        set(&o, "steps", self.step.steps() as f64);
+        set(&o, "droppedSteps", self.step.dropped() as f64);
         o.into()
     }
 }

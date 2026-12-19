@@ -1,16 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 import { EngineError, looksLikeTestScene, probeGraphics, SCENE_BACKGROUND, startEngine, toEngineError, webgpuSelfTest, type EngineInfo, type EngineModule, type EngineStats, type RawEngine, type Scheduler } from '../src/index.ts';
 
-const INFO: EngineInfo = { version: '0.1.0', api: 'webgpu', adapter: 'test', software: false, mobile: false, compute: true, quality: 'rt-quality', msaa: 4, maxTexture: 8192, format: 'Bgra8Unorm' };
+const INFO: EngineInfo = { version: '0.1.0', api: 'webgpu', adapter: 'test', software: false, mobile: false, compute: true, quality: 'rt-quality', msaa: 4, maxTexture: 8192, format: 'Bgra8Unorm', maxEntities: 50000 };
 
 function fakeRaw(overrides: Partial<RawEngine> = {}) {
   let frames = 0;
-  const calls = { resize: [] as number[][], freed: 0 };
+  const calls = { resize: [] as number[][], freed: 0, counts: [] as number[] };
   const raw: RawEngine = {
     frame: () => void frames++,
     resize: (w, h, r) => void calls.resize.push([w, h, r]),
     info: () => INFO,
-    stats: (): EngineStats => ({ fps: 60, frameMs: 16.7, frames, skipped: 0, errors: 0, lost: false, width: 1, height: 1 }),
+    stats: (): EngineStats => ({ fps: 60, frameMs: 16.7, frames, skipped: 0, errors: 0, lost: false, width: 1, height: 1, entities: 1, updateMs: 0.1, steps: frames, droppedSteps: 0 }),
+    setEntityCount: (n) => (calls.counts.push(n), n),
     free: () => void calls.freed++,
     capture: async (w, h) => new Uint8Array(w * h * 4).fill(7),
     ...overrides,
@@ -166,5 +167,35 @@ describe('détection des capacités', () => {
 
   it('WebGPU présent sans adaptateur compte comme absent (cas de certains navigateurs)', async () => {
     expect((await probeGraphics({ navigator: { gpu: { requestAdapter: async () => null } }, createCanvas: () => null })).webgpu).toBe(false);
+  });
+});
+
+describe('scène (ECS)', () => {
+  it('change le nombre d’objets, borné entre 1 et le maximum du moteur', async () => {
+    const { raw, calls } = fakeRaw();
+    const handle = await startEngine(canvas, { load: async () => moduleWith(raw), scheduler: manualScheduler().scheduler });
+    expect(handle.setEntityCount(1000)).toBe(1000);
+    expect(handle.setEntityCount(0)).toBe(1);
+    expect(handle.setEntityCount(2.6)).toBe(3);
+    expect(handle.setEntityCount(1e9)).toBe(50000);
+    expect(handle.setEntityCount(Number.NaN)).toBe(1);
+    expect(calls.counts).toEqual([1000, 1, 3, 50000, 1]);
+    handle.stop();
+    expect(handle.setEntityCount(10)).toBe(0);
+    expect(calls.counts).toHaveLength(5);
+  });
+
+  it('un plantage pendant le changement de scène arrête le moteur proprement', async () => {
+    const onError = vi.fn();
+    const { raw, calls } = fakeRaw({
+      setEntityCount: () => {
+        throw new Error('crashed: mémoire');
+      },
+    });
+    const handle = await startEngine(canvas, { load: async () => moduleWith(raw), scheduler: manualScheduler().scheduler, onError });
+    expect(handle.setEntityCount(10)).toBe(0);
+    expect(handle.stopped).toBe(true);
+    expect(calls.freed).toBe(1);
+    expect(onError.mock.calls[0]?.[0]).toBeInstanceOf(EngineError);
   });
 });

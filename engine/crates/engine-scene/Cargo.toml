@@ -1,0 +1,13 @@
+[package]
+name = "engine-scene"
+description = "Scène du moteur : entités, composants et systèmes (façade de bevy_ecs)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+engine-core.workspace = true
+glam.workspace = true
+bevy_ecs.workspace = true

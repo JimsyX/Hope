@@ -3,7 +3,10 @@
 //! Il faut une carte graphique ou un rendu logiciel (lavapipe/llvmpipe). Sans eux, le test est
 //! ignoré, sauf si `ENGINE_REQUIRE_GPU=1` (c'est le cas dans la CI, qui installe lavapipe).
 
-use engine_render::{BACKGROUND_SRGB, Renderer, supported_sample_count};
+use engine_core::demo::cube_model;
+use engine_core::glam::Vec3;
+use engine_render::{BACKGROUND_SRGB, Instance, Renderer, supported_sample_count};
+use engine_scene::{Scene, demo};
 
 const W: u32 = 96;
 const H: u32 = 64;
@@ -34,17 +37,36 @@ fn adapter() -> Option<(wgpu::Adapter, wgpu::Device, wgpu::Queue)> {
     Some((adapter, device, queue))
 }
 
-/// Dessine la scène au temps `t` et renvoie les pixels (RGBA, ligne par ligne).
+/// Le cube seul de la phase 14a, au temps `t`.
+fn cube(t: f32) -> Vec<Instance> {
+    vec![Instance::new(cube_model(t), Vec3::ONE)]
+}
+
+/// La grille de démonstration de `count` cubes, après `steps` pas de jeu.
+fn grid(count: usize, steps: usize) -> Vec<Instance> {
+    let mut scene = Scene::new();
+    demo::fill(&mut scene, count);
+    for _ in 0..steps {
+        scene.fixed_update();
+    }
+    let mut list = Vec::new();
+    scene.draw_list(&mut list);
+    list.iter()
+        .map(|d| Instance::new(d.model, d.tint))
+        .collect()
+}
+
+/// Dessine les `instances` et renvoie les pixels (RGBA, ligne par ligne).
 fn draw(
     adapter: &wgpu::Adapter,
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     format: wgpu::TextureFormat,
     msaa: u32,
-    t: f32,
+    instances: &[Instance],
 ) -> Vec<[u8; 4]> {
     let samples = supported_sample_count(adapter, format, msaa);
-    let renderer = Renderer::new(device, queue, format, W, H, samples);
+    let mut renderer = Renderer::new(device, queue, format, W, H, samples);
     let target = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("image"),
         size: wgpu::Extent3d {
@@ -60,7 +82,12 @@ fn draw(
         view_formats: &[],
         texture_binding_view_dimension: None,
     });
-    renderer.render(device, queue, &target.create_view(&Default::default()), t);
+    renderer.render(
+        device,
+        queue,
+        &target.create_view(&Default::default()),
+        instances,
+    );
 
     let row =
         (W * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
@@ -130,7 +157,7 @@ fn draws_the_cube_on_the_background() {
         &queue,
         wgpu::TextureFormat::Rgba8UnormSrgb,
         1,
-        0.7,
+        &cube(0.7),
     );
     // Les coins montrent le fond, le centre montre le cube.
     for (x, y) in [(0, 0), (W - 1, 0), (0, H - 1), (W - 1, H - 1)] {
@@ -169,7 +196,7 @@ fn manual_srgb_encoding_matches_an_srgb_screen() {
         &queue,
         wgpu::TextureFormat::Rgba8UnormSrgb,
         1,
-        1.3,
+        &cube(1.3),
     );
     let plain = draw(
         &adapter,
@@ -177,7 +204,7 @@ fn manual_srgb_encoding_matches_an_srgb_screen() {
         &queue,
         wgpu::TextureFormat::Rgba8Unorm,
         1,
-        1.3,
+        &cube(1.3),
     );
     let differing = srgb
         .iter()
@@ -198,7 +225,7 @@ fn antialiasing_still_draws_the_same_scene() {
         &queue,
         wgpu::TextureFormat::Rgba8UnormSrgb,
         1,
-        2.0,
+        &cube(2.0),
     );
     let smooth = draw(
         &adapter,
@@ -206,7 +233,7 @@ fn antialiasing_still_draws_the_same_scene() {
         &queue,
         wgpu::TextureFormat::Rgba8UnormSrgb,
         4,
-        2.0,
+        &cube(2.0),
     );
     assert!(close(
         at(&smooth, W / 2, H / 2),
@@ -227,7 +254,7 @@ fn the_cube_moves_over_time() {
         &queue,
         wgpu::TextureFormat::Rgba8UnormSrgb,
         1,
-        0.0,
+        &cube(0.0),
     );
     let b = draw(
         &adapter,
@@ -235,7 +262,107 @@ fn the_cube_moves_over_time() {
         &queue,
         wgpu::TextureFormat::Rgba8UnormSrgb,
         1,
-        1.0,
+        &cube(1.0),
     );
     assert_ne!(a, b);
+}
+
+fn covered(pixels: &[[u8; 4]]) -> f32 {
+    pixels
+        .iter()
+        .filter(|p| !close(**p, background(), 4))
+        .count() as f32
+        / pixels.len() as f32
+}
+
+#[test]
+fn an_empty_scene_shows_only_the_background() {
+    let Some((adapter, device, queue)) = adapter() else {
+        return;
+    };
+    let pixels = draw(
+        &adapter,
+        &device,
+        &queue,
+        wgpu::TextureFormat::Rgba8UnormSrgb,
+        1,
+        &[],
+    );
+    assert!(pixels.iter().all(|p| close(*p, background(), 2)));
+}
+
+#[test]
+fn many_cubes_are_drawn_in_one_call() {
+    let Some((adapter, device, queue)) = adapter() else {
+        return;
+    };
+    let one = draw(
+        &adapter,
+        &device,
+        &queue,
+        wgpu::TextureFormat::Rgba8UnormSrgb,
+        1,
+        &grid(1, 30),
+    );
+    let many = draw(
+        &adapter,
+        &device,
+        &queue,
+        wgpu::TextureFormat::Rgba8UnormSrgb,
+        1,
+        &grid(100, 30),
+    );
+    // La grille couvre une bonne partie de l'image, avec du fond entre les cubes.
+    let share = covered(&many);
+    assert!((0.08..0.8).contains(&share), "part couverte : {share}");
+    assert_ne!(one, many);
+    // Des cubes aux quatre coins de la grille (et pas seulement au centre).
+    let quarter = |fx: f32, fy: f32| {
+        let (x0, y0) = ((W as f32 * fx) as u32, (H as f32 * fy) as u32);
+        (x0..x0 + W / 4)
+            .flat_map(|x| (y0..y0 + H / 4).map(move |y| (x, y)))
+            .any(|(x, y)| !close(at(&many, x, y), background(), 20))
+    };
+    for (fx, fy) in [(0.25, 0.1), (0.5, 0.1), (0.25, 0.65), (0.5, 0.65)] {
+        assert!(quarter(fx, fy), "aucun cube vers ({fx}, {fy})");
+    }
+}
+
+#[test]
+fn ten_thousand_cubes_grow_the_instance_buffer() {
+    let Some((adapter, device, queue)) = adapter() else {
+        return;
+    };
+    let pixels = draw(
+        &adapter,
+        &device,
+        &queue,
+        wgpu::TextureFormat::Rgba8UnormSrgb,
+        1,
+        &grid(10_000, 1),
+    );
+    assert!(covered(&pixels) > 0.05);
+}
+
+#[test]
+fn the_tint_colours_each_cube() {
+    let Some((adapter, device, queue)) = adapter() else {
+        return;
+    };
+    let red = [Instance::new(cube_model(0.7), Vec3::X)];
+    let pixels = draw(
+        &adapter,
+        &device,
+        &queue,
+        wgpu::TextureFormat::Rgba8UnormSrgb,
+        1,
+        &red,
+    );
+    let cube: Vec<_> = pixels
+        .iter()
+        .filter(|p| !close(**p, background(), 20))
+        .collect();
+    assert!(!cube.is_empty());
+    // Teinte rouge pure : il ne reste que du rouge sur le cube.
+    assert!(cube.iter().all(|p| p[1] <= 2 && p[2] <= 2), "{:?}", cube[0]);
 }
