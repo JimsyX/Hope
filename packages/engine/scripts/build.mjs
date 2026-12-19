@@ -34,14 +34,14 @@ function run(cmd, args, options = {}) {
 
 // La version de wasm-bindgen (outil) doit être exactement celle du crate (Cargo.lock).
 const lock = readFileSync(join(engine, 'Cargo.lock'), 'utf8');
-const wanted = /\[\[package\]\]\nname = "wasm-bindgen"\nversion = "([^"]+)"/.exec(lock)?.[1];
+const wanted = /\[\[package\]\]\r?\nname = "wasm-bindgen"\r?\nversion = "([^"]+)"/.exec(lock)?.[1];
 if (!wanted) fail('version de wasm-bindgen introuvable dans engine/Cargo.lock.');
 const installed = run('wasm-bindgen', ['--version'])?.trim().split(' ')[1];
 if (!installed) fail(`wasm-bindgen n'est pas installé. Installer : cargo install wasm-bindgen-cli --version ${wanted} --locked`);
 if (installed !== wanted) fail(`wasm-bindgen ${installed} installé, ${wanted} attendu. Installer : cargo install wasm-bindgen-cli --version ${wanted} --locked`);
 
 const targets = run('rustup', ['target', 'list', '--installed']);
-if (targets !== null && !targets.split('\n').includes('wasm32-unknown-unknown')) fail('cible absente. Installer : rustup target add wasm32-unknown-unknown');
+if (targets !== null && !targets.split(/\r?\n/).includes('wasm32-unknown-unknown')) fail('cible absente. Installer : rustup target add wasm32-unknown-unknown');
 
 console.log('• Compilation du moteur (Rust → WebAssembly)…');
 execFileSync('cargo', ['build', '--manifest-path', join(engine, 'Cargo.toml'), '-p', 'engine-web', '--target', 'wasm32-unknown-unknown', '--release', '--locked'], { stdio: 'inherit' });
