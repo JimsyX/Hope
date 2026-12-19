@@ -551,7 +551,7 @@ textarea.code { max-height: none; white-space: pre; }
 .form-grid input, .form-grid textarea, .form-grid select { width: 100%; }
 .form-grid .span-all { grid-column: 1 / -1; }
 
-/* Laboratoire moteur (14a) */
+/* Laboratoire moteur (14a à 14c) */
 .engine-view { position: relative; border-radius: 12px; overflow: hidden; background: #0f1219; border: 1px solid var(--border); aspect-ratio: 16 / 10; }
 .engine-canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 .engine-overlay { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; }
@@ -560,3 +560,12 @@ textarea.code { max-height: none; white-space: pre; }
 .engine-facts dd { margin: 0; overflow-wrap: anywhere; }
 .engine-photo { display: block; margin-top: 0.75rem; width: 240px; max-width: 100%; border-radius: 8px; border: 1px solid var(--border); }
 .engine-photo[hidden] { display: none; }
+.engine-orbit { cursor: grab; }
+.engine-orbit:active { cursor: grabbing; }
+.engine-controls { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; margin: 0.75rem 0 0.25rem; }
+.engine-controls .field { flex: 1 1 10rem; max-width: 16rem; margin: 0; }
+.engine-assets { margin: 0.75rem 0 0.25rem; display: grid; gap: 0.5rem; }
+.engine-asset-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
+.engine-asset-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0.5rem 0.65rem; border: 1px solid var(--border); border-radius: 8px; }
+.engine-asset-list li > div:first-child { min-width: 0; flex: 1 1 14rem; overflow-wrap: anywhere; }
+.engine-asset-list progress { display: block; width: 100%; height: 6px; margin-top: 0.3rem; }

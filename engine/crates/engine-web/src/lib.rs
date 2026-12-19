@@ -1,8 +1,19 @@
-//! Porte d'entrée WebAssembly du moteur (phase 14a).
+//! Porte d'entrée WebAssembly du moteur (phases 14a à 14d).
 //!
 //! Le chargeur `@eco/engine` (TypeScript) appelle [`start_engine`] avec un `<canvas>`, puis
 //! [`Engine::frame`] à chaque image (requestAnimationFrame). Le moteur choisit WebGPU si
 //! l'appareil le permet, WebGL2 sinon, ou WebGL2 d'office si on le demande.
+//!
+//! À chaque image : l'horloge mesure le temps écoulé, la boucle à pas fixe dit combien de pas
+//! de jeu exécuter (60 par seconde), la scène (ECS) avance d'autant et remplit la description de
+//! l'image ([`FrameData`]), que le rendu dessine : 3D, couche 2D, puis passe d'effets.
+//!
+//! Quatre scènes d'essai : « cubes » (1 à 10 000), « objets » (la scène 3D de référence, caméra
+//! en orbite), « plan » (la scène 2D de référence) et « ressources » (un modèle ou une image
+//! importés, phase 14d).
+//!
+//! Les fichiers importés (14d) sont décodés **par petites étapes** au début de chaque image
+//! (quelques millisecondes au plus) : l'animation continue pendant le chargement.
 //!
 //! Ce crate ne contient rien en dehors de WebAssembly : sur l'ordinateur, il est vide.
 #![cfg(target_arch = "wasm32")]
@@ -12,10 +23,18 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use engine_assets::{Asset, AssetId, AssetInfo, Assets, Bundle, Limits, Status};
 use engine_core::caps::{self, Device, GraphicsApi, Quality};
 use engine_core::clock::FrameClock;
-use engine_render::{Renderer, supported_sample_count};
-use js_sys::{Object, Promise, Reflect, Uint8Array};
+use engine_core::demo::cube_model;
+use engine_core::frame::{DrawItem, FrameData, MaterialData, MeshKind, TextureId};
+use engine_core::glam::{Mat4, Quat, Vec2, Vec3};
+use engine_core::step::{FixedStep, Smoothed};
+use engine_render::{PostEffect, Renderer, UploadedModel, supported_sample_count};
+use engine_scene::{
+    EntityDesc, MAX_ENTITIES, Material, Scene, Shape, Transform, demo, fit_on_floor,
+};
+use js_sys::{Array, Object, Promise, Reflect, Uint8Array};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
@@ -77,7 +96,17 @@ pub async fn webgpu_self_test(width: u32, height: u32) -> Result<Uint8Array, JsE
             )
         })?;
     let size = (width.clamp(1, 1024), height.clamp(1, 1024));
-    let pixels = capture(&device, &queue, size, 0.7)
+    let cube = FrameData {
+        items: vec![DrawItem {
+            model: cube_model(0.7),
+            mesh: MeshKind::ColorCube,
+            material: MaterialData::default(),
+        }],
+        ..Default::default()
+    };
+    let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+    let renderer = Renderer::new(&device, &queue, format, size.0, size.1, 1);
+    let pixels = capture(&device, &queue, renderer, size, &cube)
         .await
         .map_err(|e| fail("crashed", e))?;
     device.destroy();
@@ -212,10 +241,12 @@ pub async fn start_engine(
         color_space: wgpu::SurfaceColorSpace::Auto,
     };
     configure(&canvas, &surface, &device, &config);
-    let samples = supported_sample_count(&adapter, format, quality.settings().msaa);
+    let samples = supported_sample_count(&adapter, quality.settings().msaa);
     let renderer = Renderer::new(&device, &queue, format, width, height, samples);
+    let mut scene = Scene::new();
+    demo::fill(&mut scene, 1);
 
-    Ok(Engine {
+    let mut engine = Engine {
         canvas,
         surface,
         device,
@@ -229,7 +260,20 @@ pub async fn start_engine(
         errors,
         lost,
         skipped: 0,
-    })
+        scene,
+        step: FixedStep::new(),
+        demo: demo::Demo::Cubes(1),
+        assets: Assets::new(Limits::for_quality(quality)),
+        shown: None,
+        wanted: None,
+        show_error: None,
+        asset_ms: Smoothed::default(),
+        frame: FrameData::default(),
+        update_ms: Smoothed::default(),
+        performance: web_sys::window().and_then(|w| w.performance()),
+    };
+    engine.collect();
+    Ok(engine)
 }
 
 /// Attend `ms` millisecondes sans bloquer la page.
@@ -242,15 +286,16 @@ async fn sleep(ms: i32) {
     let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
 }
 
-/// Dessine la scène hors écran puis relit ses pixels.
+/// Dessine la scène hors écran avec `renderer` (déjà à la bonne taille, en Rgba8UnormSrgb)
+/// puis relit ses pixels.
 async fn capture(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
+    mut renderer: Renderer,
     (width, height): (u32, u32),
-    seconds: f32,
+    frame: &FrameData,
 ) -> Result<Vec<u8>, String> {
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-    let renderer = Renderer::new(device, queue, format, width, height, 1);
     let target = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("photo"),
         size: wgpu::Extent3d {
@@ -270,7 +315,7 @@ async fn capture(
         device,
         queue,
         &target.create_view(&Default::default()),
-        seconds,
+        frame,
     );
     let row = (width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
         * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
@@ -337,6 +382,75 @@ fn configure(
     surface.configure(device, config);
 }
 
+/// Temps accordé au décodage des fichiers importés, à chaque image (millisecondes).
+const ASSET_BUDGET_MS: f64 = 3.0;
+
+/// Ce que montre la scène « ressources ».
+enum Shown {
+    /// Un modèle 3D, posé au centre sur le sol.
+    Model {
+        asset: AssetId,
+        uploaded: UploadedModel,
+        placement: Mat4,
+    },
+    /// Une image, sur un panneau debout.
+    Image {
+        asset: AssetId,
+        texture: TextureId,
+        size: Vec2,
+    },
+}
+
+impl Shown {
+    fn asset(&self) -> AssetId {
+        match self {
+            Shown::Model { asset, .. } | Shown::Image { asset, .. } => *asset,
+        }
+    }
+}
+
+/// Une erreur de ressource pour l'interface : `{ code, message }`.
+fn asset_error(code: &str, message: impl std::fmt::Display) -> JsValue {
+    let o = Object::new();
+    set(&o, "code", code);
+    set(&o, "message", message.to_string());
+    o.into()
+}
+
+/// Ce que l'interface sait d'une ressource.
+fn asset_object(info: &AssetInfo, asset: Option<&Asset>) -> JsValue {
+    let o = Object::new();
+    set(&o, "id", info.id.0);
+    set(&o, "name", info.name.as_str());
+    set(&o, "kind", info.format.kind().id());
+    set(&o, "format", info.format.id());
+    set(&o, "status", info.status.id());
+    set(&o, "progress", info.progress);
+    set(&o, "bytes", info.bytes as f64);
+    if let Status::Failed(error) = &info.status {
+        set(&o, "error", asset_error(error.code(), error));
+    }
+    match asset {
+        Some(Asset::Image(image)) => {
+            set(&o, "width", image.width);
+            set(&o, "height", image.height);
+        }
+        Some(Asset::Model(model)) => {
+            set(&o, "parts", model.parts.len() as u32);
+            set(&o, "vertices", model.vertices() as u32);
+            set(&o, "triangles", model.triangles() as u32);
+            set(&o, "images", model.images.len() as u32);
+        }
+        Some(Asset::Sound(sound)) => {
+            set(&o, "seconds", sound.seconds());
+            set(&o, "channels", sound.channels);
+            set(&o, "sampleRate", sound.sample_rate);
+        }
+        None => {}
+    }
+    o.into()
+}
+
 /// Le moteur en marche dans un canvas.
 #[wasm_bindgen]
 pub struct Engine {
@@ -353,13 +467,199 @@ pub struct Engine {
     errors: Arc<AtomicU32>,
     lost: Arc<AtomicU32>,
     skipped: u64,
+    scene: Scene,
+    step: FixedStep,
+    demo: demo::Demo,
+    frame: FrameData,
+    update_ms: Smoothed,
+    performance: Option<web_sys::Performance>,
+    /// Les fichiers importés : décodés, gardés en cache (phase 14d).
+    assets: Assets,
+    shown: Option<Shown>,
+    /// Ressource à montrer dès qu'elle sera prête.
+    wanted: Option<AssetId>,
+    /// Pourquoi la dernière ressource demandée n'a pas pu être montrée.
+    show_error: Option<(String, String)>,
+    asset_ms: Smoothed,
+}
+
+impl Engine {
+    fn now(&self) -> f64 {
+        self.performance.as_ref().map_or(0.0, |p| p.now())
+    }
+
+    /// Recopie la scène dans la description de l'image envoyée au rendu.
+    fn collect(&mut self) {
+        self.scene.frame(&mut self.frame);
+    }
+
+    fn load(&mut self, which: demo::Demo) -> u32 {
+        self.demo = which;
+        demo::load(&mut self.scene, which);
+        if which == demo::Demo::Showcase {
+            self.spawn_shown();
+        }
+        self.collect();
+        self.scene.len() as u32
+    }
+
+    /// Ajoute à la scène ce qui est montré.
+    fn spawn_shown(&mut self) {
+        match &self.shown {
+            Some(Shown::Model {
+                uploaded,
+                placement,
+                ..
+            }) => {
+                self.scene.spawn_model(&uploaded.pieces, *placement);
+            }
+            Some(Shown::Image { texture, size, .. }) => {
+                // Le plan de base, relevé face à la caméra : l'image garde ses proportions.
+                let transform = Transform::at(Vec3::new(0.0, size.y * 0.5, 0.0))
+                    .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
+                    .with_size(Vec3::new(size.x, 1.0, size.y));
+                let material = MaterialData {
+                    unlit: true,
+                    texture: Some(*texture),
+                    double_sided: true,
+                    ..MaterialData::default()
+                };
+                self.scene.spawn(EntityDesc::shape(
+                    Shape::Plane,
+                    transform,
+                    Material(material),
+                ));
+            }
+            None => {}
+        }
+    }
+
+    /// Ne montre plus rien : libère les copies sur la carte graphique.
+    fn hide(&mut self) {
+        match self.shown.take() {
+            Some(Shown::Model {
+                asset, uploaded, ..
+            }) => {
+                self.renderer.remove_model(&uploaded);
+                self.assets.release(asset);
+            }
+            Some(Shown::Image { asset, texture, .. }) => {
+                self.renderer.remove_texture(texture);
+                self.assets.release(asset);
+            }
+            None => {}
+        }
+    }
+
+    /// Montre la ressource si elle est prête (sinon, la montrera dès qu'elle le sera).
+    fn try_show(&mut self, id: AssetId) -> Result<bool, (String, String)> {
+        let error = |code: &str, message: String| (code.to_string(), message);
+        match self.assets.status(id) {
+            None => {
+                self.wanted = None;
+                return Err(error("unknown-asset", "ressource inconnue".into()));
+            }
+            Some(Status::Failed(e)) => {
+                self.wanted = None;
+                return Err(error(e.code(), e.to_string()));
+            }
+            Some(Status::Queued | Status::Loading) => {
+                self.wanted = Some(id);
+                return Ok(false);
+            }
+            Some(Status::Ready) => {}
+        }
+        self.wanted = None;
+        let asset = self
+            .assets
+            .get(id)
+            .ok_or_else(|| error("unknown-asset", "ressource inconnue".into()))?;
+        let upload = |e: engine_render::UploadError| error("upload-failed", e.to_string());
+        let shown = match asset {
+            Asset::Model(model) => Shown::Model {
+                asset: id,
+                uploaded: self
+                    .renderer
+                    .upload_model(&self.device, &self.queue, &model)
+                    .map_err(upload)?,
+                placement: fit_on_floor(model.bounds.min, model.bounds.max, demo::SHOWCASE_SIZE),
+            },
+            Asset::Image(image) => {
+                let texture = self
+                    .renderer
+                    .upload_texture(
+                        &self.device,
+                        &self.queue,
+                        image.width,
+                        image.height,
+                        &image.pixels,
+                    )
+                    .map_err(upload)?;
+                let longest = image.width.max(image.height) as f32;
+                Shown::Image {
+                    asset: id,
+                    texture,
+                    size: Vec2::new(image.width as f32, image.height as f32) / longest
+                        * demo::SHOWCASE_SIZE,
+                }
+            }
+            Asset::Sound(_) => {
+                return Err(error(
+                    "not-visual",
+                    "un son ne s'affiche pas : il sera lu avec l'audio du moteur (étape 14j)"
+                        .into(),
+                ));
+            }
+        };
+        self.hide();
+        self.assets.retain(id);
+        self.shown = Some(shown);
+        self.load(demo::Demo::Showcase);
+        Ok(true)
+    }
+
+    /// Avance le décodage des fichiers importés, dans le temps accordé.
+    fn pump_assets(&mut self) {
+        if self.assets.pending() == 0 {
+            return;
+        }
+        let start = self.now();
+        let performance = self.performance.clone();
+        let mut fallback = 0.0;
+        let mut now = move || match &performance {
+            Some(p) => p.now(),
+            None => {
+                fallback += 1.0;
+                fallback
+            }
+        };
+        let report = self.assets.pump(ASSET_BUDGET_MS, &mut now);
+        self.asset_ms.push(self.now() - start);
+        if let Some(id) = self.wanted
+            && report.finished.contains(&id)
+            && let Err(e) = self.try_show(id)
+        {
+            self.show_error = Some(e);
+        }
+    }
 }
 
 #[wasm_bindgen]
 impl Engine {
-    /// Dessine une image. `now_ms` : l'horodatage donné par requestAnimationFrame.
+    /// Fait avancer le jeu puis dessine une image. `now_ms` : l'horodatage donné par
+    /// requestAnimationFrame.
     pub fn frame(&mut self, now_ms: f64) {
-        self.clock.tick(now_ms);
+        self.pump_assets();
+        let delta = self.clock.tick(now_ms);
+        let steps = self.step.advance(delta);
+        if steps > 0 {
+            let start = self.now();
+            for _ in 0..steps {
+                self.scene.fixed_update();
+            }
+            self.update_ms.push(self.now() - start);
+            self.collect();
+        }
         let texture = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t)
             | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
@@ -374,12 +674,8 @@ impl Engine {
             }
         };
         let view = texture.texture.create_view(&Default::default());
-        self.renderer.render(
-            &self.device,
-            &self.queue,
-            &view,
-            self.clock.elapsed() as f32,
-        );
+        self.renderer
+            .render(&self.device, &self.queue, &view, &self.frame);
         self.queue.present(texture);
     }
 
@@ -407,17 +703,77 @@ impl Engine {
     pub fn capture(&self, width: u32, height: u32) -> Promise {
         let device = self.device.clone();
         let queue = self.queue.clone();
-        let seconds = self.clock.elapsed() as f32;
+        let frame = self.frame.clone();
         let size = (
             width.clamp(1, self.max_texture.min(4096)),
             height.clamp(1, self.max_texture.min(4096)),
         );
+        // Le moteur de la photo partage les formes et images chargées : elles y apparaissent.
+        let renderer = self.renderer.sharing(
+            &device,
+            &queue,
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+            size.0,
+            size.1,
+        );
         wasm_bindgen_futures::future_to_promise(async move {
-            let pixels = capture(&device, &queue, size, seconds)
+            let pixels = capture(&device, &queue, renderer, size, &frame)
                 .await
                 .map_err(|e| JsValue::from(fail("crashed", e)))?;
             Ok(Uint8Array::from(pixels.as_slice()).into())
         })
+    }
+
+    /// Remplace la scène d'essai par une grille de `count` cubes (au moins 1, au plus
+    /// `MAX_ENTITIES`). Renvoie le nombre d'objets créés.
+    #[wasm_bindgen(js_name = setEntityCount)]
+    pub fn set_entity_count(&mut self, count: u32) -> u32 {
+        self.load(demo::Demo::Cubes(count as usize))
+    }
+
+    /// Change de scène d'essai : « cubes » (garde le nombre choisi), « objets », « plan » ou
+    /// « ressources ».
+    /// Renvoie le nombre d'objets créés.
+    #[wasm_bindgen(js_name = setScene)]
+    pub fn set_scene(&mut self, id: &str) -> Result<u32, JsError> {
+        let count = match self.demo {
+            demo::Demo::Cubes(count) => count,
+            _ => 1,
+        };
+        let which = demo::Demo::parse(id, count)
+            .ok_or_else(|| fail("bad-scene", format!("scène inconnue : {id}")))?;
+        Ok(self.load(which))
+    }
+
+    /// Tourne la caméra en orbite autour de la scène (angles en radians : à gauche/droite, en
+    /// haut/bas). Renvoie `false` si la scène n'a pas de caméra en orbite.
+    pub fn orbit(&mut self, d_yaw: f32, d_pitch: f32) -> bool {
+        let moved = self.scene.orbit(d_yaw, d_pitch);
+        if moved {
+            self.collect();
+        }
+        moved
+    }
+
+    /// Rapproche (`factor` < 1) ou éloigne (`factor` > 1) la caméra en orbite, dans ses limites.
+    pub fn zoom(&mut self, factor: f32) -> bool {
+        let moved = self.scene.zoom(factor);
+        if moved {
+            self.collect();
+        }
+        moved
+    }
+
+    /// Choisit l'effet d'image (« aucun » ou « noir-et-blanc ») et son intensité, de 0 à 1.
+    #[wasm_bindgen(js_name = setEffect)]
+    pub fn set_effect(&mut self, id: &str, intensity: f32) -> Result<(), JsError> {
+        let effect = match id {
+            "aucun" => PostEffect::None,
+            "noir-et-blanc" => PostEffect::Monochrome,
+            _ => return Err(fail("bad-effect", format!("effet inconnu : {id}"))),
+        };
+        self.renderer.set_effect(effect, intensity);
+        Ok(())
     }
 
     /// Ce que le moteur sait de l'appareil (objet simple, lu par l'interface).
@@ -433,7 +789,105 @@ impl Engine {
         set(&o, "msaa", self.renderer.sample_count());
         set(&o, "maxTexture", self.max_texture);
         set(&o, "format", format!("{:?}", self.config.format));
+        set(&o, "maxEntities", MAX_ENTITIES as u32);
+        let limits = self.assets.limits();
+        let l = Object::new();
+        set(&l, "maxFileBytes", limits.max_file_bytes as f64);
+        set(&l, "maxImageSide", limits.max_image_side);
+        set(&l, "maxVertices", limits.max_vertices as f64);
+        set(&l, "maxSoundSeconds", limits.max_sound_seconds);
+        set(&l, "budgetBytes", limits.budget_bytes as f64);
+        set(&o, "assetLimits", l);
         o.into()
+    }
+
+    /// Reçoit un fichier importé (et, pour un modèle `.gltf`, les fichiers qui l'accompagnent :
+    /// `file_names[i]` ↔ `files[i]`). Rien n'est décodé ici : le décodage avance à chaque image.
+    /// Renvoie le numéro de la ressource (le même si ce fichier a déjà été reçu).
+    #[wasm_bindgen(js_name = loadAsset)]
+    pub fn load_asset(
+        &mut self,
+        name: String,
+        bytes: Vec<u8>,
+        file_names: Vec<String>,
+        files: Array,
+    ) -> Result<u32, JsError> {
+        if file_names.len() != files.length() as usize {
+            return Err(fail("bad-files", "noms et fichiers en nombre différent"));
+        }
+        let mut bundle = Bundle::new();
+        for (name, file) in file_names.iter().zip(files.iter()) {
+            let file = file
+                .dyn_into::<Uint8Array>()
+                .map_err(|_| fail("bad-files", "fichier illisible"))?;
+            bundle.insert(name, file.to_vec());
+        }
+        self.assets
+            .load(&name, bytes, bundle)
+            .map(|id| id.0)
+            .map_err(|e| fail(e.code(), e))
+    }
+
+    /// Importe le modèle d'exemple (une petite maison en briques, fabriquée par le moteur).
+    #[wasm_bindgen(js_name = loadSampleAsset)]
+    pub fn load_sample_asset(&mut self) -> Result<u32, JsError> {
+        self.assets
+            .load(
+                "maison.glb",
+                engine_assets::sample::house_glb(),
+                Bundle::new(),
+            )
+            .map(|id| id.0)
+            .map_err(|e| fail(e.code(), e))
+    }
+
+    /// Où en est une ressource (`null` si inconnue).
+    #[wasm_bindgen(js_name = assetInfo)]
+    pub fn asset_info(&self, id: u32) -> JsValue {
+        let id = AssetId(id);
+        let Some(info) = self.assets.info(id) else {
+            return JsValue::NULL;
+        };
+        asset_object(&info, self.assets.peek(id).as_ref())
+    }
+
+    /// Toutes les ressources, dans l'ordre d'arrivée.
+    #[wasm_bindgen(js_name = assetList)]
+    pub fn asset_list(&self) -> Array {
+        let list = self.assets.list();
+        list.iter()
+            .map(|info| asset_object(info, self.assets.peek(info.id).as_ref()))
+            .collect()
+    }
+
+    /// Montre une ressource dans la scène « ressources » : tout de suite si elle est prête
+    /// (`true`), sinon dès qu'elle le sera (`false`).
+    #[wasm_bindgen(js_name = showAsset)]
+    pub fn show_asset(&mut self, id: u32) -> Result<bool, JsError> {
+        self.show_error = None;
+        self.try_show(AssetId(id))
+            .map_err(|(code, message)| fail(&code, message))
+    }
+
+    /// Oublie une ressource importée : la retire de la scène si elle y était, et libère sa
+    /// mémoire.
+    #[wasm_bindgen(js_name = releaseAsset)]
+    pub fn release_asset(&mut self, id: u32) {
+        let id = AssetId(id);
+        if self.wanted == Some(id) {
+            self.wanted = None;
+        }
+        if self.shown.as_ref().map(Shown::asset) == Some(id) {
+            self.hide();
+            if self.demo == demo::Demo::Showcase {
+                self.load(demo::Demo::Showcase);
+            }
+        }
+        self.assets.release(id);
+        // Plus personne ne l'utilise : la mémoire est rendue tout de suite (pas de cache ici).
+        if self.assets.info(id).is_some_and(|info| info.refs == 0) {
+            self.assets.remove(id);
+        }
     }
 
     /// Mesures du moment : images par seconde, durée d'une image, taille de dessin.
@@ -447,6 +901,47 @@ impl Engine {
         set(&o, "lost", self.lost.load(Ordering::Relaxed) == 1);
         set(&o, "width", self.config.width);
         set(&o, "height", self.config.height);
+        set(&o, "entities", self.scene.len() as u32);
+        set(
+            &o,
+            "scene",
+            match self.demo {
+                demo::Demo::Cubes(_) => "cubes",
+                demo::Demo::Objects => "objets",
+                demo::Demo::Flat => "plan",
+                demo::Demo::Showcase => "ressources",
+            },
+        );
+        let (effect, intensity) = self.renderer.effect();
+        set(
+            &o,
+            "effect",
+            match effect {
+                PostEffect::None => "aucun",
+                PostEffect::Monochrome => "noir-et-blanc",
+            },
+        );
+        set(&o, "intensity", intensity);
+        set(&o, "updateMs", self.update_ms.value());
+        set(&o, "steps", self.step.steps() as f64);
+        set(&o, "droppedSteps", self.step.dropped() as f64);
+        set(&o, "drawCalls", self.renderer.draw_calls() as u32);
+        set(&o, "assetsPending", self.assets.pending() as u32);
+        set(&o, "assetsBytes", self.assets.used_bytes() as f64);
+        set(&o, "assetMs", self.asset_ms.value());
+        let (meshes, textures, gpu_bytes) = self.renderer.loaded_stats();
+        set(&o, "gpuMeshes", meshes as u32);
+        set(&o, "gpuTextures", textures as u32);
+        set(&o, "gpuBytes", gpu_bytes as f64);
+        set(
+            &o,
+            "shownAsset",
+            self.shown.as_ref().map_or(0, |s| s.asset().0),
+        );
+        set(&o, "wantedAsset", self.wanted.map_or(0, |id| id.0));
+        if let Some((code, message)) = &self.show_error {
+            set(&o, "showError", asset_error(code, message));
+        }
         o.into()
     }
 }

@@ -1,0 +1,21 @@
+//! La scène du moteur (phases 14b et 14c) : des entités, leurs composants et les systèmes qui les
+//! font vivre, la caméra et l'éclairage d'ensemble.
+//!
+//! **Façade** : l'ECS est `bevy_ecs`, mais rien de Bevy ne sort de ce crate. Le reste du moteur,
+//! l'éditeur et, plus tard, les projets ne voient que [`Scene`], [`EntityId`] et nos composants
+//! ([`Transform`], [`Shape`], [`Material`], [`Light`], [`Sprite`], [`Text`], [`Spin`]). On
+//! pourra changer d'ECS sans toucher aux projets (ADR-112). La scène produit un
+//! [`engine_core::frame::FrameData`] : le rendu ne connaît pas l'ECS.
+//!
+//! > En clair : une **entité** est un objet du jeu (un cube, un personnage), sans rien dedans.
+//! > On lui ajoute des **composants** (une position, une couleur, une vitesse de rotation), et
+//! > des **systèmes** font évoluer tous les objets qui ont les mêmes composants, à chaque pas.
+
+mod components;
+pub mod demo;
+mod model;
+mod scene;
+
+pub use components::{Light, Material, Shape, Spin, Sprite, SpriteShape, Text, Transform};
+pub use model::{ModelPiece, fit_on_floor};
+pub use scene::{EntityDesc, EntityId, MAX_ENTITIES, Scene, SceneCamera};

@@ -1,0 +1,16 @@
+[package]
+name = "engine-assets"
+description = "Ressources du moteur : images, modèles glTF et sons, décodés en Rust avec des limites, mis en cache et chargés par tranches."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+engine-core.workspace = true
+gltf.workspace = true
+hound.workspace = true
+lewton.workspace = true
+png.workspace = true
+zune-jpeg.workspace = true

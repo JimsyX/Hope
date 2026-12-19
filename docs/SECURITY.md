@@ -150,7 +150,7 @@ Détail : [DOGFOODING](DOGFOODING.md) · ADR-076 à ADR-089, ADR-104 à ADR-110.
 
 ## 14. Moteur graphique (phase 14)
 
-- **Aucun code d'utilisateur** dans le moteur jusqu'à la logique de jeu (14h) ; ensuite, seulement dans la bulle isolée du Runtime (ADR-114). Le moteur ne lit ni fichiers, ni réseau, ni secrets.
+- **Aucun code d'utilisateur** dans le moteur jusqu'à la logique de jeu (14i) ; ensuite, seulement dans la bulle isolée du Runtime (ADR-114). Le moteur ne lit ni fichiers, ni réseau, ni secrets.
 - **CSP inchangée** : elle autorisait déjà le WebAssembly (`script-src 'self' 'wasm-unsafe-eval'`) ; le moteur est un fichier de l'application, chargé à l'ouverture du Laboratoire, rien ne vient d'Internet.
 - **Construction en Core** : `Cargo.toml`, `Cargo.lock`, `packages/engine/scripts/` et `.github/actions/engine` ne peuvent pas être modifiés par Forge lui-même. `build.mjs` vérifie la version de `wasm-bindgen` et la taille, et note l'empreinte SHA-256 du résultat.
-- **Publication d'APK (14g, prévue)** : clé de publication par utilisateur dans le coffre-fort, jamais affichée ni synchronisée ; aucune clé créée sans ton accord ; permission humaine uniquement « Publier une application » (ADR-115).
+- **Publication d'APK (14h, prévue)** : clé de publication par utilisateur dans le coffre-fort, jamais affichée ni synchronisée ; aucune clé créée sans ton accord ; permission humaine uniquement « Publier une application » (ADR-115).

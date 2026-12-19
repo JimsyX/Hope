@@ -1,5 +1,5 @@
 /**
- * @eco/engine — chargeur du moteur graphique de l'écosystème (phase 14a, ADR-111 à 114).
+ * @eco/engine — chargeur du moteur graphique de l'écosystème (phases 14a à 14d, ADR-111 à 121).
  *
  * Le moteur est écrit en Rust (engine/) et compilé en WebAssembly. Ce paquet ne dessine rien
  * lui-même : il charge le module, démarre le moteur dans un `<canvas>`, fait tourner la boucle
@@ -26,6 +26,20 @@ export interface EngineInfo {
   msaa: number;
   maxTexture: number;
   format: string;
+  /** Nombre d'objets au-delà duquel la scène refuse d'en créer. */
+  maxEntities: number;
+  /** Limites des fichiers importés, selon la qualité de l'appareil. */
+  assetLimits: AssetLimits;
+}
+
+/** Limites des fichiers importés (engine-assets : Limits). */
+export interface AssetLimits {
+  maxFileBytes: number;
+  maxImageSide: number;
+  maxVertices: number;
+  maxSoundSeconds: number;
+  /** Mémoire réservée aux ressources décodées. */
+  budgetBytes: number;
 }
 
 export interface EngineStats {
@@ -38,6 +52,178 @@ export interface EngineStats {
   lost: boolean;
   width: number;
   height: number;
+  /** Objets dans la scène (entités de l'ECS). */
+  entities: number;
+  /** Temps de mise à jour de la scène par image (ECS), en millisecondes, lissé. */
+  updateMs: number;
+  /** Pas de jeu exécutés depuis le démarrage (60 par seconde). */
+  steps: number;
+  /** Pas abandonnés parce que l'appareil était en retard. */
+  droppedSteps: number;
+  /** Scène d'essai affichée. */
+  scene: SceneId;
+  /** Effet d'image et son intensité (0 à 1). */
+  effect: EffectId;
+  intensity: number;
+  /** Appels de dessin de la dernière image (3D). */
+  drawCalls: number;
+  /** Fichiers importés en attente ou en cours de décodage. */
+  assetsPending: number;
+  /** Mémoire des ressources décodées. */
+  assetsBytes: number;
+  /** Temps de décodage par image, en millisecondes, lissé (au plus quelques millisecondes). */
+  assetMs: number;
+  /** Formes et images envoyées à la carte graphique, et leur mémoire. */
+  gpuMeshes: number;
+  gpuTextures: number;
+  gpuBytes: number;
+  /** Ressource montrée dans la scène « ressources » (0 : aucune). */
+  shownAsset: number;
+  /** Ressource qui sera montrée dès qu'elle sera prête (0 : aucune). */
+  wantedAsset: number;
+  /** Pourquoi la dernière ressource demandée n'a pas pu être montrée. */
+  showError?: AssetProblem;
+}
+
+/** Les scènes d'essai du Laboratoire (engine-scene : demo::Demo). */
+export type SceneId = 'cubes' | 'objets' | 'plan' | 'ressources';
+export const SCENES: readonly { id: SceneId; label: string; hint: string }[] = [
+  { id: 'cubes', label: 'Cubes', hint: 'De 1 à 10 000 cubes qui tournent.' },
+  { id: 'objets', label: 'Objets 3D', hint: 'Formes, matériaux et lampes. Glisser pour tourner, molette ou pincement pour zoomer.' },
+  { id: 'plan', label: 'Plan 2D', hint: 'Sprites, calques, transparence et texte.' },
+  { id: 'ressources', label: 'Ressources', hint: 'Importer un modèle 3D (glTF, GLB), une image (PNG, JPEG) ou un son (WAV, Ogg).' },
+];
+export const isSceneId = (id: string): id is SceneId => SCENES.some((s) => s.id === id);
+
+/** Les effets d'image de la passe d'effets (engine-render : PostEffect). Les styles graphiques viendront ici. */
+export type EffectId = 'aucun' | 'noir-et-blanc';
+export const EFFECTS: readonly { id: EffectId; label: string }[] = [
+  { id: 'aucun', label: 'Aucun' },
+  { id: 'noir-et-blanc', label: 'Noir et blanc' },
+];
+export const isEffectId = (id: string): id is EffectId => EFFECTS.some((e) => e.id === id);
+
+/** Rotation de la caméra en orbite pour un glissement d'un pixel CSS, en radians. */
+export const ORBIT_RADIANS_PER_PIXEL = 0.008;
+
+/** Facteur de zoom pour un cran de molette (deltaY > 0 : on s'éloigne). */
+export function wheelZoomFactor(deltaY: number): number {
+  if (!Number.isFinite(deltaY)) return 1;
+  return Math.exp(Math.max(-500, Math.min(500, deltaY)) * 0.0015);
+}
+
+/** Facteur de zoom d'un pincement : les doigts s'écartent → on se rapproche. */
+export function pinchZoomFactor(previousDistance: number, distance: number): number {
+  if (!(previousDistance > 0) || !(distance > 0)) return 1;
+  return Math.max(0.5, Math.min(2, previousDistance / distance));
+}
+
+/** Les tailles de scène proposées dans le Laboratoire (engine-scene : demo::COUNTS). */
+export const ENTITY_COUNTS = [1, 100, 1000, 10000] as const;
+
+/**
+ * Budget d'une image à 60 images par seconde (16,7 ms) : la mise à jour de la scène doit en
+ * laisser la plus grande part au dessin. Au-delà de ce seuil, l'interface le signale.
+ */
+export const UPDATE_BUDGET_MS = 4;
+
+/** Les sortes de ressources (engine-assets : AssetKind). */
+export type AssetKind = 'image' | 'model' | 'sound';
+export const ASSET_KIND_LABELS: Record<AssetKind, string> = { image: 'Image', model: 'Modèle 3D', sound: 'Son' };
+/** Où en est une ressource (engine-assets : Status). */
+export type AssetStatusId = 'queued' | 'loading' | 'ready' | 'failed';
+export const ASSET_STATUS_LABELS: Record<AssetStatusId, string> = {
+  queued: 'En attente',
+  loading: 'Chargement',
+  ready: 'Prête',
+  failed: 'Refusée',
+};
+
+/** Une erreur de ressource : un code stable (engine-assets : AssetError::code) et une phrase. */
+export interface AssetProblem {
+  code: string;
+  message: string;
+}
+
+/** Ce que le moteur sait d'une ressource importée. */
+export interface AssetInfo {
+  id: number;
+  name: string;
+  kind: AssetKind;
+  format: string;
+  status: AssetStatusId;
+  /** De 0 à 1. */
+  progress: number;
+  /** Mémoire occupée une fois prête. */
+  bytes: number;
+  error?: AssetProblem;
+  // Image
+  width?: number;
+  height?: number;
+  // Modèle
+  parts?: number;
+  vertices?: number;
+  triangles?: number;
+  images?: number;
+  // Son
+  seconds?: number;
+  channels?: number;
+  sampleRate?: number;
+}
+
+/** Un fichier à importer. */
+export interface AssetFile {
+  name: string;
+  bytes: Uint8Array;
+}
+
+/** Les fichiers proposés par le sélecteur de fichiers. */
+export const ASSET_ACCEPT = '.glb,.gltf,.bin,.png,.jpg,.jpeg,.wav,.ogg';
+
+const MODEL_EXT = /\.(glb|gltf)$/i;
+const MAIN_EXT = /\.(glb|gltf|png|jpe?g|wav|ogg)$/i;
+
+/**
+ * Parmi les fichiers choisis, le fichier principal (un modèle d'abord) et ceux qui
+ * l'accompagnent (données `.bin` et textures d'un `.gltf`). `null` si aucun n'est utilisable.
+ */
+export function splitImport<T extends { name: string }>(files: readonly T[]): { main: T; extra: T[] } | null {
+  const main = files.find((f) => MODEL_EXT.test(f.name)) ?? files.find((f) => MAIN_EXT.test(f.name));
+  if (!main) return null;
+  const extra = /\.gltf$/i.test(main.name) ? files.filter((f) => f !== main) : [];
+  return { main, extra };
+}
+
+/** Une taille en octets, lisible (« 1,5 Mo »). */
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '—';
+  const units = ['o', 'Ko', 'Mo', 'Go'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  const text = unit === 0 ? String(Math.round(value)) : value.toFixed(value < 10 ? 1 : 0).replace('.', ',');
+  return `${text} ${units[unit]}`;
+}
+
+/** Un import refusé tout de suite (trop lourd, format inconnu…) : ce n'est pas une panne. */
+export class AssetLoadError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'AssetLoadError';
+  }
+}
+
+/** Le moteur renvoie « code: phrase ». */
+export function toAssetLoadError(error: unknown): AssetLoadError {
+  const text = error instanceof Error ? error.message : String(error);
+  const match = /^([a-z-]+): (.*)$/s.exec(text);
+  return match ? new AssetLoadError(match[1]!, match[2]!) : new AssetLoadError('failed', text);
 }
 
 /** Le moteur tel que wasm-bindgen l'expose (packages/engine/pkg/engine_web.d.ts). */
@@ -47,6 +233,17 @@ export interface RawEngine {
   info(): EngineInfo;
   stats(): EngineStats;
   capture(width: number, height: number): Promise<Uint8Array>;
+  setEntityCount(count: number): number;
+  setScene(id: string): number;
+  orbit(dYaw: number, dPitch: number): boolean;
+  zoom(factor: number): boolean;
+  setEffect(id: string, intensity: number): void;
+  loadAsset(name: string, bytes: Uint8Array, fileNames: string[], files: Uint8Array[]): number;
+  loadSampleAsset(): number;
+  assetInfo(id: number): AssetInfo | null;
+  assetList(): AssetInfo[];
+  showAsset(id: number): boolean;
+  releaseAsset(id: number): void;
   free(): void;
 }
 
@@ -149,6 +346,34 @@ export interface EngineHandle {
   capture(width: number, height: number): Promise<EnginePhoto>;
   /** Nouvelle taille du canvas, en pixels CSS. */
   resize(cssWidth: number, cssHeight: number): void;
+  /** Remplace la scène d'essai par `count` cubes ; renvoie le nombre réellement créé. */
+  setEntityCount(count: number): number;
+  /** Change de scène d'essai ; renvoie le nombre d'objets créés (0 si refusé). */
+  setScene(id: SceneId): number;
+  /** Tourne la caméra en orbite d'un glissement en pixels CSS ; `false` si la scène n'en a pas. */
+  orbit(dxPixels: number, dyPixels: number): boolean;
+  /** Zoom de la caméra en orbite (`factor` < 1 : plus près) ; `false` si la scène n'en a pas. */
+  zoom(factor: number): boolean;
+  /** Effet d'image et intensité (0 à 1). */
+  setEffect(id: EffectId, intensity: number): void;
+  /**
+   * Importe un fichier (et, pour un `.gltf`, ceux qui l'accompagnent). Il est décodé par petites
+   * étapes à chaque image. Renvoie son numéro ; lève {@link AssetLoadError} s'il est refusé tout
+   * de suite (trop lourd, format inconnu).
+   */
+  loadAsset(file: AssetFile, extra?: readonly AssetFile[]): number;
+  /** Importe le modèle d'exemple (une maison en briques fabriquée par le moteur). */
+  loadSampleAsset(): number;
+  assetInfo(id: number): AssetInfo | null;
+  /** Les ressources importées, dans l'ordre d'arrivée. */
+  assets(): AssetInfo[];
+  /**
+   * Montre la ressource dans la scène « ressources » : `true` tout de suite, `false` dès qu'elle
+   * sera prête. Lève {@link AssetLoadError} si elle ne peut pas être montrée (refusée, son).
+   */
+  showAsset(id: number): boolean;
+  /** Oublie une ressource (et la retire de la scène). */
+  releaseAsset(id: number): void;
   /** Arrête la boucle et libère la mémoire du moteur. Sans effet la deuxième fois. */
   stop(): void;
 }
@@ -231,6 +456,91 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
       } catch (e) {
         crash(e);
       }
+    },
+    setEntityCount(count) {
+      if (stopped) return 0;
+      const wanted = Number.isFinite(count) ? Math.min(info.maxEntities ?? count, Math.max(1, Math.round(count))) : 1;
+      try {
+        return raw.setEntityCount(wanted);
+      } catch (e) {
+        crash(e);
+        return 0;
+      }
+    },
+    setScene(id) {
+      if (stopped || !isSceneId(id)) return 0;
+      try {
+        return raw.setScene(id);
+      } catch (e) {
+        crash(e);
+        return 0;
+      }
+    },
+    orbit(dx, dy) {
+      if (stopped || !Number.isFinite(dx) || !Number.isFinite(dy)) return false;
+      try {
+        // Glisser vers la droite fait tourner la scène vers la droite (la caméra part à gauche).
+        return raw.orbit(-dx * ORBIT_RADIANS_PER_PIXEL, dy * ORBIT_RADIANS_PER_PIXEL);
+      } catch (e) {
+        crash(e);
+        return false;
+      }
+    },
+    zoom(factor) {
+      if (stopped || !(factor > 0) || !Number.isFinite(factor)) return false;
+      try {
+        return raw.zoom(factor);
+      } catch (e) {
+        crash(e);
+        return false;
+      }
+    },
+    setEffect(id, intensity) {
+      if (stopped || !isEffectId(id)) return;
+      const amount = Number.isFinite(intensity) ? Math.min(1, Math.max(0, intensity)) : 0;
+      try {
+        raw.setEffect(id, amount);
+      } catch (e) {
+        crash(e);
+      }
+    },
+    loadAsset(file, extra = []) {
+      if (stopped) throw new AssetLoadError('stopped', 'moteur arrêté');
+      try {
+        return raw.loadAsset(
+          file.name,
+          file.bytes,
+          extra.map((f) => f.name),
+          extra.map((f) => f.bytes),
+        );
+      } catch (e) {
+        throw toAssetLoadError(e);
+      }
+    },
+    loadSampleAsset() {
+      if (stopped) throw new AssetLoadError('stopped', 'moteur arrêté');
+      try {
+        return raw.loadSampleAsset();
+      } catch (e) {
+        throw toAssetLoadError(e);
+      }
+    },
+    assetInfo(id) {
+      return stopped ? null : raw.assetInfo(id);
+    },
+    assets() {
+      return stopped ? [] : raw.assetList();
+    },
+    showAsset(id) {
+      if (stopped) throw new AssetLoadError('stopped', 'moteur arrêté');
+      try {
+        return raw.showAsset(id);
+      } catch (e) {
+        throw toAssetLoadError(e);
+      }
+    },
+    releaseAsset(id) {
+      if (!stopped) raw.releaseAsset(id);
     },
     stop() {
       if (stopped) return;

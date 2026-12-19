@@ -1,6 +1,6 @@
 [package]
 name = "engine-render"
-description = "Rendu du moteur avec wgpu : maillages, shaders WGSL, rendu d'une image."
+description = "Rendu du moteur avec wgpu : maillages, images de surface, shaders WGSL, rendu d'une image."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,12 +8,16 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+engine-assets.workspace = true
 engine-core.workspace = true
 bytemuck.workspace = true
+font8x8.workspace = true
 wgpu.workspace = true
 
 [dev-dependencies]
+engine-scene.workspace = true
 naga.workspace = true
+png.workspace = true
 pollster.workspace = true
 # Pour les tests seulement : rendu réel hors écran sur l'ordinateur (Vulkan, ou OpenGL).
 wgpu = { workspace = true, features = ["vulkan", "gles"] }
