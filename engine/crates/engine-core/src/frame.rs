@@ -163,6 +163,9 @@ pub struct FrameData {
     /// l'origine. Sur un écran plus large ou plus haut, on en voit davantage ; rien n'est coupé.
     pub overlay_area: Vec2,
     pub quads: Vec<Quad>,
+    /// Les objets entourés d'un contour (l'objet choisi dans l'éditeur de scène, 14e). Ils sont
+    /// aussi dans `items` : le contour s'ajoute autour.
+    pub outlined: Vec<DrawItem>,
 }
 
 impl Default for FrameData {
@@ -174,6 +177,7 @@ impl Default for FrameData {
             lights: Vec::new(),
             overlay_area: DEFAULT_OVERLAY_AREA,
             quads: Vec::new(),
+            outlined: Vec::new(),
         }
     }
 }

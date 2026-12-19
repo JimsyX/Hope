@@ -1,0 +1,290 @@
+import { readFile } from 'node:fs/promises';
+import { test, expect, devices, type Browser, type CDPSession, type Page } from '@playwright/test';
+import { decodePng } from './png.ts';
+
+// Éditeur de scène (phase 14e). Le critère de sortie : une scène faite au doigt (téléphone
+// Android émulé, vrais événements tactiles) est identique, au millimètre près, à la même scène
+// faite à la souris sur un ordinateur, alors que les deux écrans n'ont pas la même taille.
+//
+// Les points visés sont calculés depuis la caméra de départ de la scène « Éditeur »
+// (engine-scene : demo::EDITOR_EYE, EDITOR_TARGET, 45° de champ vertical). Si ce calcul ne
+// correspondait pas au moteur, le premier toucher sur le cube échouerait aussitôt.
+
+const EYE = [4.5, 4.5, 7] as const;
+const TARGET = [0, 0.3, 0] as const;
+const FOV_Y = (45 * Math.PI) / 180;
+const STORAGE_KEY = 'forge.engine.scene.v1';
+
+type V3 = readonly [number, number, number];
+const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit = (a: V3): V3 => {
+  const l = Math.hypot(...a);
+  return [a[0] / l, a[1] / l, a[2] / l];
+};
+
+/** Où un point de la scène (en mètres) apparaît sur l'écran normalisé (caméra main droite, comme glam). */
+function project(p: V3, aspect: number) {
+  const f = unit(sub(TARGET, EYE));
+  const s = unit(cross(f, [0, 1, 0]));
+  const u = cross(s, f);
+  const v = sub(p, EYE);
+  const depth = dot(f, v);
+  const t = Math.tan(FOV_Y / 2);
+  return { x: dot(s, v) / depth / (t * aspect), y: dot(u, v) / depth / t };
+}
+
+/** Sur le sol, la direction qui va de gauche à droite de l'écran. */
+const SIDE = unit(cross(unit(sub(TARGET, EYE)), [0, 1, 0]));
+
+/** La souris ou le doigt : les mêmes gestes, par deux chemins différents du navigateur. */
+interface Hand {
+  tap(x: number, y: number): Promise<void>;
+  drag(from: { x: number; y: number }, to: { x: number; y: number }): Promise<void>;
+  press(testId: string): Promise<void>;
+}
+
+const STEPS = 10;
+
+function mouseHand(page: Page): Hand {
+  return {
+    tap: async (x, y) => page.mouse.click(x, y),
+    drag: async (a, b) => {
+      await page.mouse.move(a.x, a.y);
+      await page.mouse.down();
+      for (let i = 1; i <= STEPS; i++) await page.mouse.move(a.x + ((b.x - a.x) * i) / STEPS, a.y + ((b.y - a.y) * i) / STEPS);
+      await page.mouse.up();
+    },
+    press: async (id) => page.getByTestId(id).click(),
+  };
+}
+
+/** De vrais événements tactiles (Chromium les transforme en « pointer events » de type touch). */
+const touchOf =
+  (cdp: CDPSession) =>
+  (type: 'touchStart' | 'touchMove' | 'touchEnd', points: { x: number; y: number }[]) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map((p, id) => ({ x: p.x, y: p.y, id })) });
+
+function touchHand(page: Page, cdp: CDPSession): Hand {
+  const touch = touchOf(cdp);
+  return {
+    tap: async (x, y) => {
+      await touch('touchStart', [{ x, y }]);
+      await touch('touchEnd', []);
+    },
+    drag: async (a, b) => {
+      await touch('touchStart', [a]);
+      for (let i = 1; i <= STEPS; i++) await touch('touchMove', [{ x: a.x + ((b.x - a.x) * i) / STEPS, y: a.y + ((b.y - a.y) * i) / STEPS }]);
+      await touch('touchEnd', []);
+    },
+    press: async (id) => page.getByTestId(id).tap(),
+  };
+}
+
+const canvasOf = (page: Page) => page.locator('canvas.engine-canvas');
+
+/** Le canvas tout en haut de l'écran (sur téléphone, le panneau des propriétés reste en bas). */
+async function screenPoint(page: Page, p: V3) {
+  await canvasOf(page).evaluate((c) => c.scrollIntoView({ block: 'start' }));
+  const box = (await canvasOf(page).boundingBox())!;
+  const ndc = project(p, box.width / box.height);
+  return { x: box.x + ((ndc.x + 1) / 2) * box.width, y: box.y + ((1 - ndc.y) / 2) * box.height };
+}
+
+async function openEditor(page: Page) {
+  const errors: string[] = [];
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.goto('/#/moteur');
+  await expect(page.getByRole('heading', { name: 'Laboratoire moteur' })).toBeVisible();
+  // WebGL2 : Chromium sans écran montre ses canvas dans les captures (voir engine.spec.ts).
+  await page.getByLabel(/Forcer WebGL2/).check();
+  await page.getByTestId('engine-scene').selectOption('editeur');
+  await page.getByRole('button', { name: 'Démarrer le moteur' }).click();
+  await expect(canvasOf(page)).toHaveAttribute('data-engine-scene', 'editeur', { timeout: 20_000 });
+  await expect.poll(async () => Number(await canvasOf(page).getAttribute('data-engine-frames')), { timeout: 20_000 }).toBeGreaterThan(5);
+  await expect(page.getByTestId('editor')).toBeVisible();
+  return errors;
+}
+
+const editor = (page: Page) => page.getByTestId('editor');
+const expectSelection = (page: Page, id: number | '') => expect(editor(page)).toHaveAttribute('data-editor-selection', String(id));
+const saved = (page: Page) => page.evaluate((key) => localStorage.getItem(key), STORAGE_KEY);
+
+/** Toute la scène d'essai, faite avec une main (souris ou doigt). Renvoie le document gardé. */
+async function buildScene(page: Page, hand: Hand) {
+  const at = (p: V3) => screenPoint(page, p);
+
+  // Un cube, posé au sol sous le milieu de la vue (aimanté à 10 cm).
+  await hand.press('editor-add-cube');
+  await expect(editor(page)).toHaveAttribute('data-editor-objects', '1');
+  await expectSelection(page, 0);
+  await expect(page.getByTestId('editor-pos-x')).toHaveValue('-30');
+  await expect(page.getByTestId('editor-pos-z')).toHaveValue('-50');
+
+  // Toucher le vide : plus rien n'est choisi ; toucher le cube : il est choisi.
+  let p = await at([-2.5, 0, 2]);
+  await hand.tap(p.x, p.y);
+  await expectSelection(page, '');
+  p = await at([-0.3, 0.5, -0.5]);
+  await hand.tap(p.x, p.y);
+  await expectSelection(page, 0);
+
+  // Déplacer : de 1,5 m vers la droite et 1 m vers l'avant, en un seul geste (une étape).
+  await hand.press('editor-tool-move');
+  await hand.drag(await at([-0.3, 0, -0.2]), await at([1.2, 0, 0.8]));
+  await expect(page.getByTestId('editor-pos-x')).toHaveValue('120');
+  await expect(page.getByTestId('editor-pos-z')).toHaveValue('50');
+
+  // Tourner d'un quart de tour (aimanté à 15°).
+  await hand.press('editor-tool-turn');
+  await hand.drag(await at([1.6, 0, 0.5]), await at([1.2, 0, -0.5]));
+  await expect(page.getByTestId('editor-yaw')).toHaveValue('90');
+
+  // Tripler la taille : de 0,4 m à 1,2 m du centre, en travers de l'écran.
+  await hand.press('editor-tool-resize');
+  const across = (d: number): V3 => [1.2 + SIDE[0] * d, 0, 0.5 + SIDE[2] * d];
+  await hand.drag(await at(across(0.4)), await at(across(1.2)));
+  await expect(page.getByTestId('editor-size-x')).toHaveValue('300');
+  await expect(page.getByTestId('editor-size-y')).toHaveValue('300');
+
+  // Une sphère, puis retour au cube, dupliqué ; la copie est supprimée puis revient (annuler).
+  await hand.press('editor-add-sphere');
+  await expectSelection(page, 1);
+  p = await at([1.2, 1.5, 0.5]);
+  await hand.tap(p.x, p.y);
+  await expectSelection(page, 0);
+  await hand.press('editor-duplicate');
+  await expectSelection(page, 2);
+  await expect(page.getByTestId('editor-pos-x')).toHaveValue('170');
+  await hand.press('editor-delete');
+  await expect(editor(page)).toHaveAttribute('data-editor-objects', '2');
+  await hand.press('editor-undo');
+  await expect(editor(page)).toHaveAttribute('data-editor-objects', '3');
+
+  await expect.poll(() => saved(page)).toContain('"id": 2');
+  return (await saved(page))!;
+}
+
+/** Les pixels orange du contour de sélection (engine-render : OUTLINE_COLOR). */
+async function outlinePixels(page: Page) {
+  const image = decodePng(await canvasOf(page).screenshot());
+  let n = 0;
+  for (let y = 0; y < image.height; y++)
+    for (let x = 0; x < image.width; x++) {
+      const [r, g, b] = image.pixel(x, y);
+      if (r! > 220 && g! > 140 && g! < 200 && b! < 90) n++;
+    }
+  return n;
+}
+
+async function phone(browser: Browser) {
+  const context = await browser.newContext({ ...devices['Pixel 7'], baseURL: 'http://localhost:4173/' });
+  const page = await context.newPage();
+  const cdp = await context.newCDPSession(page);
+  return { context, page, cdp };
+}
+
+test('Éditeur : la même scène au doigt (téléphone) et à la souris (ordinateur), au millimètre près', async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  // À la souris, sur l'écran d'ordinateur.
+  const desktopErrors = await openEditor(page);
+  const withMouse = await buildScene(page, mouseHand(page));
+
+  // Au doigt, sur un téléphone Android (écran étroit, densité ×2,6, événements tactiles).
+  const { context, page: mobile, cdp } = await phone(browser);
+  const mobileErrors = await openEditor(mobile);
+  expect(await mobile.evaluate(() => navigator.maxTouchPoints)).toBeGreaterThan(0);
+  const withFinger = await buildScene(mobile, touchHand(mobile, cdp));
+
+  expect(withFinger).toBe(withMouse);
+  const doc = JSON.parse(withMouse) as { objects: { id: number; kind: string; position: number[]; yaw: number; size: number[] }[] };
+  expect(doc.objects.map((o) => [o.id, o.kind, o.position, o.yaw, o.size])).toEqual([
+    [0, 'cube', [1200, 0, 500], 90, [3000, 3000, 3000]],
+    // La sphère, posée sous le milieu de la vue, s'est mise à côté du grand cube.
+    [1, 'sphere', [-1500, 0, -500], 0, [1000, 1000, 1000]],
+    [2, 'cube', [1700, 0, 500], 90, [3000, 3000, 3000]],
+  ]);
+
+  // Pincer la copie du cube (deux doigts qui s'écartent) l'agrandit, en une seule étape.
+  // Un point de la copie qui dépasse du cube d'origine (x de 2,7 à 3,2 m).
+  const center = await screenPoint(mobile, [3.0, 1.5, 0.5]);
+  const touch = touchOf(cdp);
+  await touch('touchStart', [center]);
+  // Le second doigt, au-dessus du premier, s'écarte de 40 à 60 points : ×1,5.
+  await touch('touchStart', [center, { x: center.x, y: center.y - 40 }]);
+  for (let i = 1; i <= STEPS; i++) await touch('touchMove', [center, { x: center.x, y: center.y - 40 - i * 2 }]);
+  await touch('touchEnd', [center]);
+  await touch('touchEnd', []);
+  await expectSelection(mobile, 2);
+  await expect(mobile.getByTestId('editor-size-x')).toHaveValue('450');
+  await mobile.getByTestId('editor-undo').tap();
+  await expect(mobile.getByTestId('editor-size-x')).toHaveValue('300');
+
+  // La scène est retrouvée après un rechargement de la page (gardée sur l'appareil).
+  await mobile.reload();
+  await openEditor(mobile);
+  await expect(editor(mobile)).toHaveAttribute('data-editor-objects', '3');
+  expect(await saved(mobile)).toBe(withMouse);
+
+  await context.close();
+  expect(desktopErrors).toEqual([]);
+  expect(mobileErrors).toEqual([]);
+});
+
+test('Éditeur : contour de sélection, raccourcis clavier, propriétés et fichier de scène', async ({ page }) => {
+  const errors = await openEditor(page);
+  await page.getByTestId('editor-add-cube').click();
+  await expectSelection(page, 0);
+  // Échap ne choisit plus rien ; choisi à nouveau (dans la liste), le cube a son contour orange.
+  await page.keyboard.press('Escape');
+  await expectSelection(page, '');
+  await page.waitForTimeout(500);
+  const plain = await outlinePixels(page);
+  await page.getByTestId('editor-objects').getByRole('option', { name: 'Cube' }).click();
+  await expectSelection(page, 0);
+  await expect.poll(() => outlinePixels(page), { timeout: 10_000 }).toBeGreaterThan(plain + 150);
+
+  // Le panneau des propriétés : en centimètres et en degrés ; une valeur refusée est expliquée.
+  await page.getByTestId('editor-name').fill('Table');
+  await page.getByTestId('editor-name').press('Enter');
+  await expect(page.getByTestId('editor-objects').getByRole('option', { name: 'Table' })).toBeVisible();
+  await page.getByTestId('editor-pos-y').fill('25,5');
+  await page.getByTestId('editor-pos-y').press('Enter');
+  await expect(page.getByTestId('editor-pos-y')).toHaveValue('25,5');
+  await page.getByTestId('editor-size-x').fill('0');
+  await page.getByTestId('editor-size-x').press('Enter');
+  await expect(page.getByTestId('editor-note')).toContainText('Les dimensions vont de 1 cm à 100 m.');
+  await expect(page.getByTestId('editor-size-x')).toHaveValue('100');
+
+  // Raccourcis (hors des champs) : Ctrl+Z annule la hauteur, Ctrl+Y la rétablit, Ctrl+D duplique, Suppr supprime.
+  await page.getByTestId('editor-size-x').blur();
+  await page.keyboard.press('Control+z');
+  await expect(page.getByTestId('editor-pos-y')).toHaveValue('0');
+  await page.keyboard.press('Control+y');
+  await expect(page.getByTestId('editor-pos-y')).toHaveValue('25,5');
+  await page.keyboard.press('Control+d');
+  await expect(editor(page)).toHaveAttribute('data-editor-objects', '2');
+  await page.keyboard.press('Delete');
+  await expect(editor(page)).toHaveAttribute('data-editor-objects', '1');
+
+  // Enregistrer : un fichier de scène ; l'ouvrir (après « Nouvelle scène ») redonne la même scène.
+  const download = page.waitForEvent('download');
+  await page.getByTestId('editor-save').click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('scene.forge-scene.json');
+  const text = await readFile(await file.path(), 'utf8');
+  expect(JSON.parse(text)).toMatchObject({ format: 'forge-scene', version: 1, objects: [{ id: 0, name: 'Table', position: [-300, 255, -500] }] });
+  page.on('dialog', (d) => void d.accept());
+  await page.getByTestId('editor-new').click();
+  await expect(editor(page)).toHaveAttribute('data-editor-objects', '0');
+  await page.getByTestId('editor-open-input').setInputFiles({ name: 'scene.forge-scene.json', mimeType: 'application/json', buffer: Buffer.from(text) });
+  await expect(editor(page)).toHaveAttribute('data-editor-objects', '1');
+  await expect(page.getByTestId('editor-note')).toContainText('1 objet(s) ouvert(s)');
+  // Un fichier abîmé est refusé, sans toucher à la scène.
+  await page.getByTestId('editor-open-input').setInputFiles({ name: 'faux.json', mimeType: 'application/json', buffer: Buffer.from('{"format":"autre"}') });
+  await expect(page.getByTestId('editor-note')).toContainText('n’est pas une scène de Forge');
+  await expect(editor(page)).toHaveAttribute('data-editor-objects', '1');
+  expect(errors).toEqual([]);
+});

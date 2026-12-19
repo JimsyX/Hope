@@ -1,0 +1,525 @@
+import {
+  ASSET_ACCEPT,
+  AssetLoadError,
+  EDITOR_LIMITS,
+  EDITOR_SHAPES,
+  EDITOR_TOOLS,
+  EditorGestures,
+  loadLocalScene,
+  readSceneFile,
+  saveLocalScene,
+  SCENE_FILE_EXTENSION,
+  SCENE_FILE_MAX_BYTES,
+  splitImport,
+  toEditorError,
+  writeSceneFile,
+  type AssetInfo,
+  type EditorObject,
+  type EditorState,
+  type EditorTool,
+  type EngineHandle,
+  type GestureTarget,
+  type PointerInput,
+} from '@eco/engine';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
+import { Badge } from '../components/ui.tsx';
+
+type Note = { ok: boolean; text: string };
+
+const KIND_ICONS: Record<string, string> = { cube: '🟦', sphere: '⚪', cylinder: '🛢️', plane: '⬜', asset: '🏠' };
+
+/** Millimètres → centimètres affichés (« 12,5 »). */
+const cm = (mm: number) => String(mm / 10).replace('.', ',');
+/** Texte saisi en centimètres → millimètres entiers (ou `null` s'il n'est pas lisible). */
+function parseCm(text: string): number | null {
+  const n = Number(text.trim().replace(',', '.'));
+  return Number.isFinite(n) && text.trim() !== '' ? Math.round(n * 10) : null;
+}
+
+/** Un champ numérique qui n'envoie sa valeur qu'à la fin de la saisie (une seule étape d'historique). */
+function NumberField({ label, value, unit, onCommit, testId }: { label: string; value: string; unit: string; onCommit: (text: string) => void; testId: string }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  // Une saisie refusée (ou illisible) revient à la valeur de l'objet.
+  const commit = () => {
+    if (draft !== value) onCommit(draft);
+    setDraft(value);
+  };
+  return (
+    <label className="editor-field">
+      <span>{label}</span>
+      <span className="editor-input">
+        <input
+          inputMode="decimal"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commit();
+            if (e.key === 'Escape') setDraft(value);
+          }}
+          data-testid={testId}
+        />
+        <small className="muted">{unit}</small>
+      </span>
+    </label>
+  );
+}
+
+/** Le panneau des propriétés de l'objet choisi : nom, position, rotation, taille, couleur. */
+function Properties({ object, onChange }: { object: EditorObject; onChange: (next: EditorObject) => void }) {
+  const [name, setName] = useState(object.name);
+  useEffect(() => setName(object.name), [object.name]);
+  const color = useRef<HTMLInputElement>(null);
+  // La couleur n'est envoyée qu'une fois choisie (événement « change »), pas à chaque nuance survolée.
+  useEffect(() => {
+    const input = color.current;
+    if (!input) return;
+    input.value = object.color;
+    const done = () => {
+      if (input.value.toLowerCase() !== object.color) onChange({ ...object, color: input.value.toLowerCase() });
+    };
+    input.addEventListener('change', done);
+    return () => input.removeEventListener('change', done);
+  }, [object, onChange]);
+
+  const axis = (field: 'position' | 'size', i: 0 | 1 | 2) => (text: string) => {
+    const mm = parseCm(text);
+    if (mm === null) return;
+    const next = [...object[field]] as [number, number, number];
+    next[i] = mm;
+    onChange({ ...object, [field]: next });
+  };
+  const commitName = () => {
+    if (name.trim() && name !== object.name) onChange({ ...object, name: name.trim() });
+    else setName(object.name);
+  };
+  return (
+    <div className="editor-props" data-testid="editor-properties" data-object-id={object.id}>
+      <label className="editor-field editor-wide">
+        <span>Nom</span>
+        <input value={name} maxLength={EDITOR_LIMITS.maxNameChars} onChange={(e) => setName(e.target.value)} onBlur={commitName} onKeyDown={(e) => e.key === 'Enter' && commitName()} data-testid="editor-name" />
+      </label>
+      <fieldset className="editor-group">
+        <legend>Position</legend>
+        <NumberField label="X" unit="cm" value={cm(object.position[0])} onCommit={axis('position', 0)} testId="editor-pos-x" />
+        <NumberField label="Hauteur" unit="cm" value={cm(object.position[1])} onCommit={axis('position', 1)} testId="editor-pos-y" />
+        <NumberField label="Z" unit="cm" value={cm(object.position[2])} onCommit={axis('position', 2)} testId="editor-pos-z" />
+      </fieldset>
+      <fieldset className="editor-group">
+        <legend>Taille</legend>
+        <NumberField label="Largeur" unit="cm" value={cm(object.size[0])} onCommit={axis('size', 0)} testId="editor-size-x" />
+        <NumberField label="Hauteur" unit="cm" value={cm(object.size[1])} onCommit={axis('size', 1)} testId="editor-size-y" />
+        <NumberField label="Profondeur" unit="cm" value={cm(object.size[2])} onCommit={axis('size', 2)} testId="editor-size-z" />
+      </fieldset>
+      <div className="editor-group">
+        <NumberField
+          label="Rotation"
+          unit="°"
+          value={String(object.yaw)}
+          onCommit={(text) => {
+            const n = Number(text.trim().replace(',', '.'));
+            if (Number.isFinite(n) && text.trim() !== '') onChange({ ...object, yaw: ((Math.round(n) % 360) + 360) % 360 });
+          }}
+          testId="editor-yaw"
+        />
+        <label className="editor-field">
+          <span>Couleur</span>
+          <input ref={color} type="color" defaultValue={object.color} data-testid="editor-color" />
+        </label>
+      </div>
+    </div>
+  );
+}
+
+/** Le clavier sert à écrire dans ce champ : pas de raccourci de l'éditeur. */
+const isEditable = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
+
+/**
+ * L'éditeur de scène (phase 14e) : la barre d'outils, la liste des objets et les propriétés. Les
+ * gestes sur le canvas passent par {@link EditorGestures} : souris, doigt et stylet donnent les
+ * mêmes ordres au moteur. La scène est gardée sur l'appareil à chaque étape, et peut être
+ * enregistrée dans un fichier ou rouverte.
+ */
+export default function SceneEditor({ engine, canvas, assets }: { engine: EngineHandle; canvas: RefObject<HTMLCanvasElement | null>; assets: AssetInfo[] }) {
+  const editor = engine.editor;
+  const [state, setState] = useState<EditorState>(() => editor.state());
+  const [tool, setTool] = useState<EditorTool>('move');
+  const [note, setNote] = useState<Note>();
+  const [sheetOpen, setSheetOpen] = useState(true);
+  const [model, setModel] = useState<number>();
+  const toolRef = useRef(tool);
+  toolRef.current = tool;
+  const savedRevision = useRef<number>(-1);
+  const pendingModel = useRef<number>(undefined);
+  const sceneInput = useRef<HTMLInputElement>(null);
+  const modelInput = useRef<HTMLInputElement>(null);
+
+  /** Relit l'état du moteur et garde la scène sur l'appareil si elle a changé. */
+  const refresh = useCallback(() => {
+    const next = editor.state();
+    setState(next);
+    if (!next.gesture && next.revision !== savedRevision.current) {
+      savedRevision.current = next.revision;
+      if (!saveLocalScene(next.objects)) setNote({ ok: false, text: 'La scène n’a pas pu être gardée sur cet appareil (stockage plein ou refusé). Enregistre-la dans un fichier.' });
+    }
+  }, [editor]);
+
+  /** Lance un ordre ; un refus du moteur devient un message clair. */
+  const act = useCallback(
+    <T,>(run: () => T): T | undefined => {
+      try {
+        const out = run();
+        setNote(undefined);
+        return out;
+      } catch (e) {
+        setNote({ ok: false, text: toEditorError(e).message });
+        return undefined;
+      } finally {
+        refresh();
+      }
+    },
+    [refresh],
+  );
+
+  // Au premier passage : la scène gardée sur l'appareil revient.
+  useEffect(() => {
+    try {
+      if (editor.state().objects.length === 0) {
+        const saved = loadLocalScene();
+        if (saved.length) editor.load(saved);
+      }
+    } catch (e) {
+      setNote({ ok: false, text: `La scène gardée n’a pas pu être rouverte : ${toEditorError(e).message}` });
+    }
+    const now = editor.state();
+    savedRevision.current = now.revision;
+    setState(now);
+  }, [editor]);
+
+  // Les gestes sur le canvas.
+  useEffect(() => {
+    const target = canvas.current;
+    if (!target) return;
+    // Un ordre refusé pendant un geste (objet supprimé entre-temps…) ne doit pas casser la page.
+    const guard =
+      <A extends unknown[], R>(run: (...args: A) => R, fallback: R) =>
+      (...args: A): R => {
+        try {
+          return run(...args);
+        } catch (e) {
+          setNote({ ok: false, text: toEditorError(e).message });
+          return fallback;
+        }
+      };
+    const safe: GestureTarget = {
+      pick: guard(editor.pick, null),
+      select: guard(editor.select, undefined),
+      begin: guard(editor.begin, false),
+      drag: guard(editor.drag, undefined),
+      resizeBy: guard(editor.resizeBy, undefined),
+      end: guard(editor.end, undefined),
+      cancel: guard(editor.cancel, undefined),
+      orbit: guard(editor.orbit, undefined),
+      zoom: guard(editor.zoom, undefined),
+      selection: guard(editor.selection, null),
+    };
+    const gestures = new EditorGestures(safe, () => ({ width: target.clientWidth, height: target.clientHeight }), () => toolRef.current);
+    const input = (e: PointerEvent): PointerInput => {
+      const box = target.getBoundingClientRect();
+      return { id: e.pointerId, x: e.clientX - box.left, y: e.clientY - box.top, button: e.button };
+    };
+    const down = (e: PointerEvent) => {
+      target.setPointerCapture?.(e.pointerId);
+      gestures.down(input(e));
+    };
+    const move = (e: PointerEvent) => gestures.move(input(e));
+    const up = (e: PointerEvent) => {
+      gestures.up(input(e));
+      refresh();
+    };
+    const cancel = (e: PointerEvent) => {
+      gestures.cancel(input(e));
+      refresh();
+    };
+    const wheel = (e: WheelEvent) => {
+      if (gestures.wheel(e.deltaY, e.shiftKey)) e.preventDefault();
+      if (e.shiftKey) refresh();
+    };
+    const menu = (e: Event) => e.preventDefault();
+    target.addEventListener('pointerdown', down);
+    target.addEventListener('pointermove', move);
+    target.addEventListener('pointerup', up);
+    target.addEventListener('pointercancel', cancel);
+    target.addEventListener('wheel', wheel, { passive: false });
+    target.addEventListener('contextmenu', menu);
+    return () => {
+      target.removeEventListener('pointerdown', down);
+      target.removeEventListener('pointermove', move);
+      target.removeEventListener('pointerup', up);
+      target.removeEventListener('pointercancel', cancel);
+      target.removeEventListener('wheel', wheel);
+      target.removeEventListener('contextmenu', menu);
+      editor.cancel();
+    };
+  }, [canvas, editor, refresh]);
+
+  const selected = state.objects.find((o) => o.id === state.selection);
+  const models = assets.filter((a) => a.kind === 'model' && a.status === 'ready');
+
+  const remove = () => selected && act(() => editor.remove(selected.id));
+  const duplicate = () => selected && act(() => editor.duplicate(selected.id));
+
+  // Clavier : annuler, rétablir, supprimer, dupliquer, ne plus rien choisir.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (isEditable(e.target)) return;
+      const mod = e.ctrlKey || e.metaKey;
+      const k = e.key.toLowerCase();
+      if (mod && k === 'z' && !e.shiftKey) act(() => editor.undo());
+      else if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) act(() => editor.redo());
+      else if (mod && k === 'd') {
+        const id = editor.selection();
+        if (id !== null) act(() => editor.duplicate(id));
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        const id = editor.selection();
+        if (id === null) return;
+        act(() => editor.remove(id));
+      } else if (e.key === 'Escape') act(() => (editor.state().gesture ? editor.cancel() : editor.select(null)));
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [act, editor]);
+
+  // Un modèle importé (ou l'exemple) est placé dès qu'il est prêt.
+  useEffect(() => {
+    const id = pendingModel.current;
+    if (id === undefined) return;
+    const asset = assets.find((a) => a.id === id);
+    if (!asset || asset.status === 'failed') {
+      pendingModel.current = undefined;
+      setNote({ ok: false, text: asset?.error?.message ?? 'Le modèle n’a pas pu être chargé.' });
+    } else if (asset.status === 'ready') {
+      pendingModel.current = undefined;
+      setModel(id);
+      act(() => editor.addAsset(id));
+    }
+  }, [assets, act, editor]);
+
+  const placeModel = (id: number) => {
+    try {
+      editor.addAsset(id);
+      setModel(id);
+      setNote(undefined);
+      refresh();
+    } catch (e) {
+      const error = toEditorError(e);
+      if (error.code === 'not-ready') {
+        pendingModel.current = id;
+        setNote({ ok: true, text: 'Le modèle se charge : il sera placé dès qu’il sera prêt.' });
+      } else setNote({ ok: false, text: error.message });
+    }
+  };
+
+  const importModel = async (list: FileList | null) => {
+    if (!list?.length) return;
+    try {
+      const picked = splitImport([...list]);
+      if (!picked || !/\.(glb|gltf)$/i.test(picked.main.name)) {
+        setNote({ ok: false, text: 'Choisis un modèle 3D (.glb, ou .gltf avec ses fichiers .bin et ses images).' });
+        return;
+      }
+      const read = async (f: File) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
+      placeModel(engine.loadAsset(await read(picked.main), await Promise.all(picked.extra.map(read))));
+    } catch (e) {
+      setNote({ ok: false, text: e instanceof AssetLoadError ? e.message : String(e) });
+    } finally {
+      if (modelInput.current) modelInput.current.value = '';
+    }
+  };
+
+  const sample = () => {
+    try {
+      placeModel(engine.loadSampleAsset());
+    } catch (e) {
+      setNote({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
+  // Ouvrir ou vider remplace la scène et son historique : on demande d'abord.
+  const confirmReplace = (what: string) => state.objects.length === 0 || window.confirm(`${what} La scène actuelle (${state.objects.length} objet(s)) sera remplacée, et l’historique effacé.`);
+
+  const saveFile = () => {
+    const blob = new Blob([writeSceneFile(state.objects)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `scene${SCENE_FILE_EXTENSION}`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setNote({ ok: true, text: `Scène enregistrée dans le fichier scene${SCENE_FILE_EXTENSION}.` });
+  };
+
+  const openFile = async (list: FileList | null) => {
+    const file = list?.[0];
+    if (sceneInput.current) sceneInput.current.value = '';
+    if (!file) return;
+    if (file.size > SCENE_FILE_MAX_BYTES) {
+      setNote({ ok: false, text: 'Ce fichier est trop lourd pour être une scène.' });
+      return;
+    }
+    let objects: EditorObject[];
+    try {
+      objects = readSceneFile(await file.text());
+    } catch (e) {
+      setNote({ ok: false, text: toEditorError(e).message });
+      return;
+    }
+    if (!confirmReplace('Ouvrir ce fichier ?')) return;
+    const n = act(() => editor.load(objects));
+    if (n !== undefined) setNote({ ok: true, text: `${n} objet(s) ouvert(s) depuis ${file.name}.` });
+  };
+
+  const clear = () => {
+    if (!confirmReplace('Commencer une nouvelle scène ?')) return;
+    act(() => editor.load([]));
+  };
+
+  const commit = useCallback((next: EditorObject) => act(() => editor.update(next)), [act, editor]);
+
+  const listKey = (e: ReactKeyboardEvent, id: number) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      act(() => editor.select(id));
+    }
+  };
+
+  const toolHint = EDITOR_TOOLS.find((t) => t.id === tool)?.hint;
+  return (
+    <div className="editor" aria-label="Éditeur de scène" data-testid="editor" data-editor-objects={state.objects.length} data-editor-selection={state.selection ?? ''} data-editor-revision={state.revision}>
+      <div className="editor-bar" role="toolbar" aria-label="Outils">
+        <div className="editor-tools" role="group" aria-label="Glisser un objet pour…">
+          {EDITOR_TOOLS.map((t) => (
+            <button key={t.id} className={tool === t.id ? 'btn btn-small btn-primary' : 'btn btn-small'} aria-pressed={tool === t.id} title={t.hint} onClick={() => setTool(t.id)} data-testid={`editor-tool-${t.id}`}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <div className="editor-tools" role="group" aria-label="Historique et objet choisi">
+          <button className="btn btn-small" onClick={() => act(() => editor.undo())} disabled={!state.canUndo} title="Annuler (Ctrl+Z)" data-testid="editor-undo">
+            ↶ Annuler
+          </button>
+          <button className="btn btn-small" onClick={() => act(() => editor.redo())} disabled={!state.canRedo} title="Rétablir (Ctrl+Y)" data-testid="editor-redo">
+            ↷ Rétablir
+          </button>
+          <button className="btn btn-small" onClick={duplicate} disabled={!selected} title="Dupliquer (Ctrl+D)" data-testid="editor-duplicate">
+            Dupliquer
+          </button>
+          <button className="btn btn-small" onClick={remove} disabled={!selected} title="Supprimer (Suppr)" data-testid="editor-delete">
+            Supprimer
+          </button>
+          <label className="check editor-snap">
+            <input type="checkbox" checked={state.snap} onChange={(e) => act(() => editor.setSnap(e.target.checked))} data-testid="editor-snap" />
+            <span>Aimantation <small className="muted">(10 cm, 15°)</small></span>
+          </label>
+        </div>
+      </div>
+      <p className="muted editor-hint">
+        <small>
+          {toolHint} Toucher un objet le choisit ; glisser sur le vide tourne la vue ; pincer (ou molette) zoome, et pincer un objet change sa taille (Maj + molette à la souris).
+        </small>
+      </p>
+
+      <div className="editor-add" role="group" aria-label="Ajouter">
+        <span className="muted">Ajouter :</span>
+        {EDITOR_SHAPES.map((s) => (
+          <button key={s.id} className="btn btn-small" onClick={() => act(() => editor.add(s.id))} data-testid={`editor-add-${s.id}`}>
+            {KIND_ICONS[s.id]} {s.label}
+          </button>
+        ))}
+        {models.length > 0 && (
+          <>
+            <select value={model ?? models[0]!.id} onChange={(e) => setModel(Number(e.target.value))} aria-label="Modèle importé" data-testid="editor-model">
+              {models.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+            <button className="btn btn-small" onClick={() => placeModel(model !== undefined && models.some((m) => m.id === model) ? model : models[0]!.id)} data-testid="editor-add-model">
+              {KIND_ICONS.asset} Placer
+            </button>
+          </>
+        )}
+        <button className="btn btn-small" onClick={() => modelInput.current?.click()} data-testid="editor-import-model">
+          📂 Modèle…
+        </button>
+        <button className="btn btn-small" onClick={sample} data-testid="editor-sample">
+          🏠 Maison
+        </button>
+        <input ref={modelInput} type="file" multiple accept={ASSET_ACCEPT} hidden onChange={(e) => void importModel(e.target.files)} data-testid="editor-model-input" />
+      </div>
+
+      {note && (
+        <p className={note.ok ? 'status-ok' : 'status-warn'} role={note.ok ? 'status' : 'alert'} data-testid="editor-note">
+          {note.ok ? '✔ ' : '⚠ '}
+          {note.text}
+        </p>
+      )}
+      {state.missing.length > 0 && (
+        <p className="status-warn" role="status" data-testid="editor-missing">
+          ⚠ {state.missing.length === 1 ? 'Un modèle de la scène est introuvable' : `${state.missing.length} modèles de la scène sont introuvables`} sur cet appareil : il apparaît en boîte grise. Réimporte le fichier d’origine pour le
+          retrouver.
+        </p>
+      )}
+
+      <div className="editor-panels">
+        <section className="editor-list" aria-label="Objets de la scène">
+          <h3>
+            Objets <Badge tone="neutral">{state.objects.length}</Badge>
+          </h3>
+          {state.objects.length === 0 ? (
+            <p className="muted">
+              <small>La scène est vide : ajoute une forme ou un modèle.</small>
+            </p>
+          ) : (
+            <ul role="listbox" aria-label="Objets" data-testid="editor-objects">
+              {state.objects.map((o) => (
+                <li key={o.id} role="option" tabIndex={0} aria-selected={o.id === state.selection} data-object-id={o.id} onClick={() => act(() => editor.select(o.id))} onKeyDown={(e) => listKey(e, o.id)}>
+                  <span aria-hidden="true">{KIND_ICONS[o.kind]}</span> {o.name}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        <section className={sheetOpen ? 'editor-sheet open' : 'editor-sheet'} aria-label="Propriétés">
+          <button className="editor-sheet-toggle" onClick={() => setSheetOpen(!sheetOpen)} aria-expanded={sheetOpen}>
+            {sheetOpen ? '▾' : '▴'} Propriétés{selected ? ` · ${selected.name}` : ''}
+          </button>
+          <div className="editor-sheet-body">
+            <h3>Propriétés</h3>
+            {selected ? <Properties key={selected.id} object={selected} onChange={commit} /> : <p className="muted"><small>Touche un objet (ou choisis-le dans la liste) pour voir et changer ses mesures.</small></p>}
+          </div>
+        </section>
+      </div>
+
+      <div className="row editor-files">
+        <button className="btn btn-small" onClick={saveFile} disabled={state.objects.length === 0} data-testid="editor-save">
+          💾 Enregistrer
+        </button>
+        <button className="btn btn-small" onClick={() => sceneInput.current?.click()} data-testid="editor-open">
+          📂 Ouvrir
+        </button>
+        <button className="btn btn-small" onClick={clear} disabled={state.objects.length === 0} data-testid="editor-new">
+          Nouvelle scène
+        </button>
+        <input ref={sceneInput} type="file" accept={`${SCENE_FILE_EXTENSION},.json,application/json`} hidden onChange={(e) => void openFile(e.target.files)} data-testid="editor-open-input" />
+      </div>
+      <p className="muted">
+        <small>La scène est gardée sur cet appareil à chaque étape, sans jamais être envoyée ailleurs. « Enregistrer » en fait un fichier pour la garder ou la passer à un autre appareil.</small>
+      </p>
+    </div>
+  );
+}

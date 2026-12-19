@@ -75,6 +75,14 @@ pub struct AssetInfo {
     pub bytes: u64,
     /// Nombre d'utilisateurs (0 : gardée en cache, libérable).
     pub refs: u32,
+    /// Empreinte du contenu (chiffres hexadécimaux) : la même pour le même fichier, d'une visite à
+    /// l'autre. Les documents de scène désignent les modèles importés par elle (14e).
+    pub key: String,
+}
+
+/// La clé d'une empreinte de contenu.
+fn key_of(print: (u64, u64)) -> String {
+    format!("{:016x}-{:x}", print.0, print.1)
 }
 
 /// Ce qu'a fait un appel à [`Assets::pump`].
@@ -335,11 +343,20 @@ impl Assets {
                 _ => 0.0,
             },
             bytes: e.asset.as_ref().map_or(0, Asset::bytes),
+            key: key_of(e.print),
             refs: e.refs,
         })
     }
 
     /// Toutes les ressources, dans l'ordre d'arrivée.
+    /// La ressource (non refusée) dont le contenu a cette clé.
+    pub fn find_key(&self, key: &str) -> Option<AssetId> {
+        self.entries
+            .iter()
+            .find(|(_, e)| key_of(e.print) == key && !matches!(e.status, Status::Failed(_)))
+            .map(|(id, _)| *id)
+    }
+
     pub fn list(&self) -> Vec<AssetInfo> {
         self.entries
             .keys()

@@ -13,18 +13,22 @@ mod renderer;
 
 pub use model::UploadedModel;
 pub use renderer::{
-    DEPTH_FORMAT, PostEffect, Renderer, SCENE_FORMAT, UploadError, supported_sample_count,
+    DEPTH_FORMAT, OUTLINE_COLOR, OUTLINE_WIDTH, PostEffect, Renderer, SCENE_FORMAT, UploadError,
+    supported_sample_count,
 };
 
 /// Le shader de la passe 3D.
 pub const SCENE_SHADER: &str = include_str!("scene.wgsl");
+/// Le shader du contour de l'objet choisi (éditeur de scène, 14e).
+pub const OUTLINE_SHADER: &str = include_str!("outline.wgsl");
 /// Le shader de la couche 2D (sprites et lettres).
 pub const OVERLAY_SHADER: &str = include_str!("overlay.wgsl");
 /// Le shader de la passe d'effets.
 pub const POST_SHADER: &str = include_str!("post.wgsl");
 /// Tous les shaders, avec leur nom.
-pub const SHADERS: [(&str, &str); 3] = [
+pub const SHADERS: [(&str, &str); 4] = [
     ("scene", SCENE_SHADER),
+    ("contour", OUTLINE_SHADER),
     ("couche 2D", OVERLAY_SHADER),
     ("effets", POST_SHADER),
 ];

@@ -13,6 +13,7 @@
 
 mod components;
 pub mod demo;
+pub mod editor;
 mod model;
 mod scene;
 

@@ -30,6 +30,8 @@ pub enum Demo {
     Objects,
     Flat,
     Showcase,
+    /// L'éditeur de scène (14e) : un sol quadrillé, vide ; les objets viennent du document.
+    Editor,
 }
 
 impl Demo {
@@ -40,6 +42,7 @@ impl Demo {
             "objets" => Some(Demo::Objects),
             "plan" => Some(Demo::Flat),
             "ressources" => Some(Demo::Showcase),
+            "editeur" => Some(Demo::Editor),
             _ => None,
         }
     }
@@ -52,7 +55,53 @@ pub fn load(scene: &mut Scene, demo: Demo) -> usize {
         Demo::Objects => objects(scene),
         Demo::Flat => flat(scene),
         Demo::Showcase => showcase(scene),
+        Demo::Editor => editor(scene),
     }
+}
+
+/// Le sol de l'éditeur : des dalles de 1 m sur 1 m, en damier, sur 20 m de côté.
+pub const EDITOR_FLOOR_TILES: i32 = 20;
+/// D'où l'éditeur regarde au départ.
+pub const EDITOR_EYE: Vec3 = Vec3::new(4.5, 4.5, 7.0);
+pub const EDITOR_TARGET: Vec3 = Vec3::new(0.0, 0.3, 0.0);
+
+/// La scène de l'éditeur : le sol en damier, le soleil, une lampe, la caméra en orbite. Les
+/// objets que l'on place sont ajoutés par la vue de l'éditeur.
+pub fn editor(scene: &mut Scene) -> usize {
+    scene.clear();
+    scene.set_environment(Environment {
+        ambient: Vec3::splat(0.25),
+        sun_direction: Vec3::new(0.4, 1.0, 0.6),
+        sun_color: Vec3::splat(0.75),
+    });
+    scene.set_camera(SceneCamera::Orbit(Orbit::looking_at(
+        EDITOR_EYE,
+        EDITOR_TARGET,
+        45.0,
+    )));
+    let half = EDITOR_FLOOR_TILES / 2;
+    let (dark, light) = (srgb(52, 58, 72), srgb(66, 73, 90));
+    for x in -half..half {
+        for z in -half..half {
+            // Juste sous la hauteur 0 : une dalle posée au sol par l'utilisateur reste visible.
+            let at = Vec3::new(x as f32 + 0.5, -0.002, z as f32 + 0.5);
+            let color = if (x + z).rem_euclid(2) == 0 {
+                dark
+            } else {
+                light
+            };
+            scene.spawn(EntityDesc::shape(
+                Shape::Plane,
+                Transform::at(at),
+                Material::color(color),
+            ));
+        }
+    }
+    scene.spawn(EntityDesc::light(
+        Vec3::new(-2.5, 3.0, 2.5),
+        Light::point(srgb(255, 220, 180), 0.6, 9.0),
+    ));
+    scene.len()
 }
 
 /// Taille (plus grande mesure) donnée à un modèle posé dans la scène « ressources ».
@@ -466,11 +515,32 @@ mod tests {
     }
 
     #[test]
+    fn the_editor_floor_is_a_checkerboard_under_an_orbit_camera() {
+        let mut scene = Scene::new();
+        let n = load(&mut scene, Demo::Editor);
+        assert_eq!(n, (EDITOR_FLOOR_TILES * EDITOR_FLOOR_TILES) as usize + 1);
+        let mut f = FrameData::default();
+        scene.frame(&mut f);
+        assert!(
+            f.items.iter().all(|i| i.model.w_axis.y < 0.0),
+            "sous la hauteur 0"
+        );
+        assert!(scene.orbit(0.1, 0.0));
+        let colors: std::collections::HashSet<[u32; 3]> = f
+            .items
+            .iter()
+            .map(|i| i.material.color.to_array().map(f32::to_bits))
+            .collect();
+        assert_eq!(colors.len(), 2, "un damier");
+    }
+
+    #[test]
     fn demo_ids() {
         assert_eq!(Demo::parse("cubes", 3), Some(Demo::Cubes(3)));
         assert_eq!(Demo::parse("objets", 3), Some(Demo::Objects));
         assert_eq!(Demo::parse("plan", 3), Some(Demo::Flat));
         assert_eq!(Demo::parse("ressources", 3), Some(Demo::Showcase));
+        assert_eq!(Demo::parse("editeur", 3), Some(Demo::Editor));
         assert_eq!(Demo::parse("autre", 3), None);
     }
 

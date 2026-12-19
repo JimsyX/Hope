@@ -289,6 +289,8 @@ pub struct Renderer {
     scene_pipeline: wgpu::RenderPipeline,
     /// La même, sans écarter les faces de dos (matériaux « double face »).
     double_pipeline: wgpu::RenderPipeline,
+    /// Le contour de l'objet choisi (éditeur de scène).
+    outline_pipeline: wgpu::RenderPipeline,
     overlay_pipeline: wgpu::RenderPipeline,
     post_pipeline: wgpu::RenderPipeline,
     meshes: Vec<GpuMesh>,
@@ -317,8 +319,15 @@ pub struct Renderer {
     batch: Vec<Instance>,
     order: Vec<(BatchKey, u32)>,
     draws: Vec<Draw>,
+    /// Les contours : une forme et la place de son instance.
+    outlines: Vec<(MeshKind, u32)>,
     quad_data: Vec<QuadInstance>,
 }
+
+/// Couleur du contour de l'objet choisi (linéaire) : l'ambre de Forge.
+pub const OUTLINE_COLOR: [f32; 3] = [1.0, 0.45, 0.06];
+/// Largeur du contour, en points de l'image.
+pub const OUTLINE_WIDTH: f32 = 3.0;
 
 fn texture_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
@@ -608,6 +617,27 @@ impl Renderer {
         };
         let scene_pipeline = scene("scene", Some(wgpu::Face::Back));
         let double_pipeline = scene("scene double face", None);
+        // Le contour : seulement les faces de dos de la forme agrandie, derrière l'objet.
+        let outline_pipeline = pipeline(
+            device,
+            PipelineDesc {
+                label: "contour",
+                source: crate::OUTLINE_SHADER,
+                layouts: &[&globals_layout],
+                buffers: &[Vertex::layout(), Instance::layout()],
+                format: SCENE_FORMAT,
+                samples: sample_count,
+                blend: wgpu::BlendState::REPLACE,
+                cull: Some(wgpu::Face::Front),
+                depth: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+            },
+        );
         // La couche 2D se dessine par-dessus tout, dans l'ordre des calques, sans profondeur.
         let overlay_pipeline = pipeline(
             device,
@@ -655,6 +685,7 @@ impl Renderer {
         Self {
             scene_pipeline,
             double_pipeline,
+            outline_pipeline,
             overlay_pipeline,
             post_pipeline,
             meshes,
@@ -682,6 +713,7 @@ impl Renderer {
             batch: Vec::new(),
             order: Vec::new(),
             draws: Vec::new(),
+            outlines: Vec::new(),
             quad_data: Vec::new(),
         }
     }
@@ -1018,6 +1050,25 @@ impl Renderer {
                 }),
             }
         }
+        // Les contours viennent après, dans le même tampon d'instances.
+        self.outlines.clear();
+        for item in &frame.outlined {
+            if self.gpu_mesh(item.mesh).is_none() || !item.model.is_finite() {
+                continue;
+            }
+            self.outlines.push((item.mesh, self.batch.len() as u32));
+            let [r, g, b] = OUTLINE_COLOR;
+            self.batch.push(Instance {
+                model: item.model.to_cols_array_2d(),
+                color: [r, g, b, 0.0],
+                params: [OUTLINE_WIDTH, 0.0, 0.0, 0.0],
+            });
+        }
+    }
+
+    /// Nombre de contours dessinés à la dernière image.
+    pub fn outline_calls(&self) -> usize {
+        self.outlines.len()
     }
 
     /// Nombre d'appels de dessin de la dernière image (3D).
@@ -1065,6 +1116,8 @@ impl Renderer {
             g.point_color[k] = light.color.extend(0.0).to_array();
         }
         g.counts[0] = lights.len() as f32;
+        g.counts[1] = self.width as f32;
+        g.counts[2] = self.height as f32;
         g
     }
 
@@ -1149,6 +1202,17 @@ impl Renderer {
                     pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                     pass.set_index_buffer(mesh.indices.slice(..), mesh.index_format);
                     pass.draw_indexed(0..mesh.index_count, 0, draw.range.clone());
+                }
+                if !self.outlines.is_empty() {
+                    pass.set_pipeline(&self.outline_pipeline);
+                    for &(kind, at) in &self.outlines {
+                        let Some(mesh) = self.gpu_mesh(kind) else {
+                            continue;
+                        };
+                        pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                        pass.set_index_buffer(mesh.indices.slice(..), mesh.index_format);
+                        pass.draw_indexed(0..mesh.index_count, 0, at..at + 1);
+                    }
                 }
             }
             if !self.quad_data.is_empty() {

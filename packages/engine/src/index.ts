@@ -1,5 +1,5 @@
 /**
- * @eco/engine — chargeur du moteur graphique de l'écosystème (phases 14a à 14d, ADR-111 à 121).
+ * @eco/engine — chargeur du moteur graphique de l'écosystème (phases 14a à 14e, ADR-111 à 122).
  *
  * Le moteur est écrit en Rust (engine/) et compilé en WebAssembly. Ce paquet ne dessine rien
  * lui-même : il charge le module, démarre le moteur dans un `<canvas>`, fait tourner la boucle
@@ -8,6 +8,7 @@
  *
  * Il ne dépend pas de Vite : l'application fournit `load` (voir apps/forge-web/src/engine.ts).
  */
+import { toEditorError, type EditorObject, type EditorShape, type EditorState, type GestureTarget, type NdcPoint } from './editor.ts';
 
 /** Identifiants partagés avec engine-core (GraphicsApi::id). */
 export type GraphicsApiId = 'webgpu' | 'webgl2' | 'vulkan' | 'metal' | 'dx12' | 'opengl' | 'autre';
@@ -67,6 +68,8 @@ export interface EngineStats {
   intensity: number;
   /** Appels de dessin de la dernière image (3D). */
   drawCalls: number;
+  /** Objets du document de l'éditeur de scène (14e). */
+  editorObjects?: number;
   /** Fichiers importés en attente ou en cours de décodage. */
   assetsPending: number;
   /** Mémoire des ressources décodées. */
@@ -86,12 +89,13 @@ export interface EngineStats {
 }
 
 /** Les scènes d'essai du Laboratoire (engine-scene : demo::Demo). */
-export type SceneId = 'cubes' | 'objets' | 'plan' | 'ressources';
+export type SceneId = 'cubes' | 'objets' | 'plan' | 'ressources' | 'editeur';
 export const SCENES: readonly { id: SceneId; label: string; hint: string }[] = [
   { id: 'cubes', label: 'Cubes', hint: 'De 1 à 10 000 cubes qui tournent.' },
   { id: 'objets', label: 'Objets 3D', hint: 'Formes, matériaux et lampes. Glisser pour tourner, molette ou pincement pour zoomer.' },
   { id: 'plan', label: 'Plan 2D', hint: 'Sprites, calques, transparence et texte.' },
   { id: 'ressources', label: 'Ressources', hint: 'Importer un modèle 3D (glTF, GLB), une image (PNG, JPEG) ou un son (WAV, Ogg).' },
+  { id: 'editeur', label: 'Éditeur', hint: 'Construire une scène : ajouter, choisir, déplacer, tourner, agrandir, annuler.' },
 ];
 export const isSceneId = (id: string): id is SceneId => SCENES.some((s) => s.id === id);
 
@@ -238,6 +242,24 @@ export interface RawEngine {
   orbit(dYaw: number, dPitch: number): boolean;
   zoom(factor: number): boolean;
   setEffect(id: string, intensity: number): void;
+  editorPick(x: number, y: number): number;
+  editorSelect(id: number): boolean;
+  editorBegin(id: number, tool: string, x: number, y: number): boolean;
+  editorDrag(x: number, y: number): boolean;
+  editorResizeBy(factor: number): boolean;
+  editorEnd(): boolean;
+  editorCancel(): boolean;
+  editorAdd(kind: string): number;
+  editorAddAsset(asset: number): number;
+  editorUpdate(object: EditorObject): void;
+  editorRemove(id: number): void;
+  editorDuplicate(id: number): number;
+  editorUndo(): boolean;
+  editorRedo(): boolean;
+  editorSetSnap(on: boolean): void;
+  editorState(): EditorState;
+  editorLoad(objects: EditorObject[]): number;
+  editorProject(x: number, y: number, z: number): Float32Array | undefined;
   loadAsset(name: string, bytes: Uint8Array, fileNames: string[], files: Uint8Array[]): number;
   loadSampleAsset(): number;
   assetInfo(id: number): AssetInfo | null;
@@ -374,9 +396,32 @@ export interface EngineHandle {
   showAsset(id: number): boolean;
   /** Oublie une ressource (et la retire de la scène). */
   releaseAsset(id: number): void;
+  /** L'éditeur de scène (scène « editeur »). Les ordres refusés lèvent {@link EditorError}. */
+  readonly editor: EditorApi;
   /** Arrête la boucle et libère la mémoire du moteur. Sans effet la deuxième fois. */
   stop(): void;
 }
+
+/** Les ordres de l'éditeur de scène ; les points de l'écran sont normalisés (de -1 à 1, Y vers le haut). */
+export interface EditorApi extends GestureTarget {
+  state(): EditorState;
+  /** Ajoute une forme de base au milieu de la vue ; renvoie son numéro. */
+  add(shape: EditorShape): number;
+  /** Ajoute un modèle importé (prêt) au milieu de la vue. */
+  addAsset(asset: number): number;
+  update(object: EditorObject): void;
+  remove(id: number): void;
+  duplicate(id: number): number;
+  undo(): boolean;
+  redo(): boolean;
+  setSnap(on: boolean): void;
+  /** Remplace tout le document (fichier ouvert, scène retrouvée) ; renvoie le nombre d'objets. */
+  load(objects: readonly EditorObject[]): number;
+  /** Où un point de la scène (en mètres) apparaît à l'écran (`null` s'il est derrière la caméra). */
+  project(x: number, y: number, z: number): NdcPoint | null;
+}
+
+const EMPTY_EDITOR: EditorState = { objects: [], selection: null, canUndo: false, canRedo: false, snap: true, revision: 0, gesture: false, missing: [] };
 
 const browserScheduler = (): Scheduler => ({
   request: (cb) => requestAnimationFrame(cb),
@@ -420,8 +465,51 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
     options.onError?.(toEngineError(e));
   };
 
+  /** Un ordre de l'éditeur : refusé → {@link EditorError} ; moteur arrêté → rien. */
+  const order = <T>(fallback: T, run: () => T): T => {
+    if (stopped) return fallback;
+    try {
+      return run();
+    } catch (e) {
+      throw toEditorError(e);
+    }
+  };
+  const finite = (p: NdcPoint) => Number.isFinite(p.x) && Number.isFinite(p.y);
+  const editor: EditorApi = {
+    state: () => (stopped ? EMPTY_EDITOR : raw.editorState()),
+    pick: (p) => {
+      if (stopped || !finite(p)) return null;
+      const id = raw.editorPick(p.x, p.y);
+      return id >= 0 ? id : null;
+    },
+    select: (id) => void order(false, () => raw.editorSelect(id ?? -1)),
+    selection: () => (stopped ? null : raw.editorState().selection),
+    begin: (id, tool, p) => finite(p) && order(false, () => raw.editorBegin(id, tool, p.x, p.y)),
+    drag: (p) => void (finite(p) && order(false, () => raw.editorDrag(p.x, p.y))),
+    resizeBy: (factor) => void (factor > 0 && Number.isFinite(factor) && order(false, () => raw.editorResizeBy(factor))),
+    end: () => void order(false, () => raw.editorEnd()),
+    cancel: () => void order(false, () => raw.editorCancel()),
+    orbit: (dx, dy) => void handle.orbit(dx, dy),
+    zoom: (factor) => void handle.zoom(factor),
+    add: (shape) => order(-1, () => raw.editorAdd(shape)),
+    addAsset: (asset) => order(-1, () => raw.editorAddAsset(asset)),
+    update: (object) => order(undefined, () => raw.editorUpdate(object)),
+    remove: (id) => order(undefined, () => raw.editorRemove(id)),
+    duplicate: (id) => order(-1, () => raw.editorDuplicate(id)),
+    undo: () => order(false, () => raw.editorUndo()),
+    redo: () => order(false, () => raw.editorRedo()),
+    setSnap: (on) => order(undefined, () => raw.editorSetSnap(on)),
+    load: (objects) => order(0, () => raw.editorLoad([...objects])),
+    project: (x, y, z) => {
+      if (stopped) return null;
+      const p = raw.editorProject(x, y, z);
+      return p && p.length === 2 ? { x: p[0]!, y: p[1]! } : null;
+    },
+  };
+
   const handle: EngineHandle = {
     info,
+    editor,
     get running() {
       return frameId !== null;
     },
@@ -620,3 +708,5 @@ export const QUALITY_LABELS: Record<QualityProfile, string> = {
   'rt-quality': 'Standard',
   'rt-low': 'Légère',
 };
+
+export * from './editor.ts';

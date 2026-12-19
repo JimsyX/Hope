@@ -1,0 +1,214 @@
+import { describe, expect, it } from 'vitest';
+import { checkObject, EDITOR_LIMITS, EditorError, EditorGestures, loadLocalScene, readSceneFile, saveLocalScene, SCENE_STORAGE_KEY, TAP_SLOP_PX, toEditorError, writeSceneFile, type EditorObject, type EditorTool, type GestureTarget, type NdcPoint } from '../src/index.ts';
+
+const cube = (id: number, extra: Partial<EditorObject> = {}): EditorObject => ({
+  id,
+  name: 'Cube',
+  kind: 'cube',
+  position: [0, 0, 0],
+  yaw: 0,
+  size: [1000, 1000, 1000],
+  color: '#e07a5f',
+  ...extra,
+});
+
+describe('fichier de scène', () => {
+  it('s’écrit et se relit à l’identique, rangé par numéro', () => {
+    const objects = [cube(4, { name: 'Table', position: [1200, 0, -300] }), cube(1), { ...cube(2), kind: 'asset' as const, asset: '00ff-12', color: '#FFFFFF' }];
+    const text = writeSceneFile(objects);
+    const back = readSceneFile(text);
+    expect(back.map((o) => o.id)).toEqual([1, 2, 4]);
+    expect(back[1]).toMatchObject({ kind: 'asset', asset: '00ff-12', color: '#ffffff' });
+    expect(writeSceneFile(back)).toBe(writeSceneFile([...back].reverse()));
+    expect(JSON.parse(text)).toMatchObject({ format: 'forge-scene', version: 1 });
+  });
+
+  it('refuse tout fichier abîmé, sans rien prendre', () => {
+    const wrap = (objects: unknown) => JSON.stringify({ format: 'forge-scene', version: 1, objects });
+    const refused = (text: string) => {
+      try {
+        readSceneFile(text);
+        return 'accepté';
+      } catch (e) {
+        expect(e).toBeInstanceOf(EditorError);
+        return (e as EditorError).code;
+      }
+    };
+    expect(refused('{')).toBe('bad-file');
+    expect(refused(JSON.stringify({ format: 'autre', version: 1, objects: [] }))).toBe('bad-file');
+    expect(refused(JSON.stringify({ format: 'forge-scene', version: 2, objects: [] }))).toBe('bad-file');
+    expect(refused(wrap([cube(1), cube(1)]))).toBe('duplicate-id');
+    expect(refused(wrap(Array.from({ length: EDITOR_LIMITS.maxObjects + 1 }, (_, i) => cube(i))))).toBe('too-many-objects');
+    for (const bad of [
+      { ...cube(1), position: [0, 0.5, 0] },
+      { ...cube(1), position: [EDITOR_LIMITS.maxPositionMm + 1, 0, 0] },
+      { ...cube(1), size: [9, 1000, 1000] },
+      { ...cube(1), yaw: 360 },
+      { ...cube(1), name: '' },
+      { ...cube(1), name: 'a\nb' },
+      { ...cube(1), name: 'é'.repeat(61) },
+      { ...cube(1), color: 'red' },
+      { ...cube(1), kind: 'teapot' },
+      { ...cube(1), kind: 'asset' },
+      { ...cube(1), kind: 'asset', asset: '../secret' },
+      { ...cube(1), asset: 'abc' },
+      { ...cube(-1) },
+      'texte',
+    ]) {
+      expect(refused(wrap([bad])), JSON.stringify(bad)).toBe('bad-file');
+    }
+    expect(refused(' '.repeat(3 * 1024 * 1024))).toBe('bad-file');
+    expect(checkObject({ ...cube(1), name: 'é'.repeat(60) })).not.toBeNull();
+  });
+
+  it('est gardé sur l’appareil, et une scène abîmée est ignorée', () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    };
+    expect(loadLocalScene(storage)).toEqual([]);
+    expect(saveLocalScene([cube(3)], storage)).toBe(true);
+    expect(loadLocalScene(storage)).toEqual([cube(3)]);
+    store.set(SCENE_STORAGE_KEY, '{abîmé');
+    expect(loadLocalScene(storage)).toEqual([]);
+    expect(saveLocalScene([], storage)).toBe(true);
+    expect(store.has(SCENE_STORAGE_KEY)).toBe(false);
+    const full = { ...storage, setItem: () => { throw new Error('plein'); } };
+    expect(saveLocalScene([cube(1)], full)).toBe(false);
+  });
+
+  it('traduit les erreurs du moteur en français', () => {
+    expect(toEditorError(new Error('invalid-size: …')).message).toContain('1 cm à 100 m');
+    expect(toEditorError(new Error('quelque-chose: détail')).message).toBe('détail');
+    expect(toEditorError('bizarre').code).toBe('failed');
+  });
+});
+
+/** Un faux moteur qui note les ordres ; un objet (n°3) occupe la moitié gauche de l'écran. */
+function fakeTarget() {
+  const log: string[] = [];
+  let selection: number | null = null;
+  const fmt = (p: NdcPoint) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`;
+  const target: GestureTarget = {
+    pick: (p) => (p.x < 0 ? 3 : null),
+    select: (id) => {
+      selection = id;
+      log.push(`select ${id}`);
+    },
+    selection: () => selection,
+    begin: (id, tool, p) => {
+      selection = id;
+      log.push(`begin ${id} ${tool} ${fmt(p)}`);
+      return true;
+    },
+    drag: (p) => void log.push(`drag ${fmt(p)}`),
+    resizeBy: (f) => void log.push(`resize ${f.toFixed(2)}`),
+    end: () => void log.push('end'),
+    cancel: () => void log.push('cancel'),
+    orbit: (dx, dy) => void log.push(`orbit ${dx},${dy}`),
+    zoom: (f) => void log.push(`zoom ${f.toFixed(2)}`),
+  };
+  let tool: EditorTool = 'move';
+  const gestures = new EditorGestures(target, () => ({ width: 200, height: 100 }), () => tool);
+  return { gestures, log, setTool: (t: EditorTool) => (tool = t) };
+}
+
+describe('traducteur de gestes', () => {
+  it('convertit les pixels en coordonnées normalisées (Y vers le haut)', () => {
+    const { gestures } = fakeTarget();
+    expect(gestures.ndc({ x: 0, y: 0 })).toEqual({ x: -1, y: 1 });
+    expect(gestures.ndc({ x: 200, y: 100 })).toEqual({ x: 1, y: -1 });
+    expect(gestures.ndc({ x: 100, y: 50 })).toEqual({ x: 0, y: 0 });
+  });
+
+  it('un toucher choisit l’objet, un toucher sur le vide ne choisit plus rien', () => {
+    const { gestures, log } = fakeTarget();
+    gestures.down({ id: 1, x: 40, y: 50 });
+    gestures.move({ id: 1, x: 40 + TAP_SLOP_PX - 1, y: 50 }); // tremblement du doigt
+    gestures.up({ id: 1, x: 40, y: 50 });
+    gestures.down({ id: 1, x: 150, y: 50 });
+    gestures.up({ id: 1, x: 150, y: 50 });
+    expect(log).toEqual(['select 3', 'select null']);
+    expect(gestures.phase).toBe('idle');
+  });
+
+  it('glisser un objet le modifie avec l’outil choisi, en une seule étape', () => {
+    const { gestures, log, setTool } = fakeTarget();
+    setTool('turn');
+    gestures.down({ id: 1, x: 50, y: 50 });
+    gestures.move({ id: 1, x: 70, y: 50 });
+    gestures.move({ id: 1, x: 90, y: 40 });
+    gestures.up({ id: 1, x: 90, y: 40 });
+    expect(log).toEqual(['begin 3 turn -0.50,0.00', 'drag -0.30,0.00', 'drag -0.10,0.20', 'end']);
+  });
+
+  it('glisser sur le vide tourne la caméra ; le bouton droit aussi, même sur un objet', () => {
+    const { gestures, log } = fakeTarget();
+    gestures.down({ id: 1, x: 150, y: 50 });
+    gestures.move({ id: 1, x: 170, y: 50 });
+    gestures.move({ id: 1, x: 175, y: 45 });
+    gestures.up({ id: 1, x: 175, y: 45 });
+    gestures.down({ id: 2, x: 50, y: 50, button: 2 });
+    gestures.move({ id: 2, x: 30, y: 50, button: 2 });
+    gestures.up({ id: 2, x: 30, y: 50, button: 2 });
+    expect(log).toEqual(['orbit 20,0', 'orbit 5,-5', 'orbit -20,0']);
+  });
+
+  it('pincer sur un objet change sa taille ; sur le vide, zoome', () => {
+    const { gestures, log } = fakeTarget();
+    gestures.down({ id: 1, x: 40, y: 50 });
+    gestures.down({ id: 2, x: 60, y: 50 });
+    gestures.move({ id: 2, x: 80, y: 50 }); // écart 20 → 40 : ×2
+    gestures.up({ id: 2, x: 80, y: 50 });
+    gestures.move({ id: 1, x: 10, y: 10 }); // le doigt qui reste ne fait rien
+    gestures.up({ id: 1, x: 10, y: 10 });
+    expect(log).toEqual(['begin 3 resize -0.60,0.00', 'resize 2.00', 'end']);
+    log.length = 0;
+    gestures.down({ id: 1, x: 120, y: 50 });
+    gestures.down({ id: 2, x: 160, y: 50 });
+    gestures.move({ id: 2, x: 200, y: 50 }); // écart 40 → 80 : on se rapproche (×0,5)
+    gestures.up({ id: 1, x: 120, y: 50 });
+    gestures.up({ id: 2, x: 200, y: 50 });
+    expect(log).toEqual(['zoom 0.50']);
+    expect(gestures.phase).toBe('idle');
+  });
+
+  it('un deuxième doigt pendant un déplacement l’annule et passe au pincement', () => {
+    const { gestures, log } = fakeTarget();
+    gestures.down({ id: 1, x: 40, y: 50 });
+    gestures.move({ id: 1, x: 60, y: 50 });
+    gestures.down({ id: 2, x: 80, y: 50 });
+    gestures.move({ id: 2, x: 100, y: 50 });
+    gestures.up({ id: 2, x: 100, y: 50 });
+    gestures.up({ id: 1, x: 60, y: 50 });
+    expect(log).toEqual(['begin 3 move -0.60,0.00', 'drag -0.40,0.00', 'cancel', 'begin 3 resize -0.20,0.00', 'resize 2.00', 'end']);
+  });
+
+  it('un geste interrompu par le système est annulé', () => {
+    const { gestures, log } = fakeTarget();
+    gestures.down({ id: 1, x: 40, y: 50 });
+    gestures.move({ id: 1, x: 60, y: 50 });
+    gestures.cancel({ id: 1, x: 60, y: 50 });
+    expect(log.at(-1)).toBe('cancel');
+    expect(gestures.phase).toBe('idle');
+    // Des valeurs invalides sont ignorées.
+    gestures.down({ id: 1, x: Number.NaN, y: 0 });
+    gestures.move({ id: 9, x: 1, y: 1 });
+    gestures.up({ id: 9, x: 1, y: 1 });
+    expect(gestures.phase).toBe('idle');
+  });
+
+  it('la molette zoome ; avec Maj, elle change la taille de l’objet choisi, un cran à la fois', () => {
+    const { gestures, log } = fakeTarget();
+    expect(gestures.wheel(100, true)).toBe(true); // rien de choisi : zoom
+    gestures.down({ id: 1, x: 40, y: 50 });
+    gestures.up({ id: 1, x: 40, y: 50 });
+    log.length = 0;
+    gestures.wheel(-100, true);
+    gestures.wheel(100, true);
+    expect(log).toEqual(['begin 3 resize 0.00,0.00', 'resize 1.10', 'end', 'begin 3 resize 0.00,0.00', 'resize 0.91', 'end']);
+    expect(gestures.wheel(0, false)).toBe(false);
+  });
+});

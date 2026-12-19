@@ -1,0 +1,421 @@
+/**
+ * L'éditeur de scène (phase 14e), côté page : les types du document, le fichier de scène et le
+ * **traducteur de gestes**.
+ *
+ * En clair : le doigt, la souris et le stylet arrivent tous comme des « pointer events » du
+ * navigateur. Le traducteur en fait des ordres simples pour le moteur (« qu'y a-t-il sous ce
+ * point ? », « commence à déplacer cet objet », « glisse jusque-là », « fin du geste »). Les
+ * calculs de position se font dans le moteur, en mètres : la même scène sort, au doigt comme à
+ * la souris, sur un téléphone comme sur un grand écran.
+ */
+
+/** Les formes de base (engine-scene : ObjectKind). */
+export type EditorShape = 'cube' | 'sphere' | 'cylinder' | 'plane';
+export type EditorKind = EditorShape | 'asset';
+export const EDITOR_SHAPES: readonly { id: EditorShape; label: string }[] = [
+  { id: 'cube', label: 'Cube' },
+  { id: 'sphere', label: 'Sphère' },
+  { id: 'cylinder', label: 'Cylindre' },
+  { id: 'plane', label: 'Dalle' },
+];
+
+/** Ce que fait un glissement sur un objet (engine-scene : Tool). */
+export type EditorTool = 'move' | 'lift' | 'turn' | 'resize';
+export const EDITOR_TOOLS: readonly { id: EditorTool; label: string; hint: string }[] = [
+  { id: 'move', label: 'Déplacer', hint: 'Glisser l’objet sur le sol.' },
+  { id: 'lift', label: 'Hauteur', hint: 'Monter ou descendre l’objet.' },
+  { id: 'turn', label: 'Tourner', hint: 'Tourner l’objet autour de lui-même.' },
+  { id: 'resize', label: 'Taille', hint: 'Agrandir ou rapetisser l’objet.' },
+];
+export const isEditorTool = (id: string): id is EditorTool => EDITOR_TOOLS.some((t) => t.id === id);
+
+/** Un objet du document : positions et tailles en millimètres, angle en degrés. */
+export interface EditorObject {
+  id: number;
+  name: string;
+  kind: EditorKind;
+  /** Clé du contenu du modèle importé (seulement pour `asset`). */
+  asset?: string;
+  position: [number, number, number];
+  yaw: number;
+  size: [number, number, number];
+  /** Couleur `#rrggbb`. */
+  color: string;
+}
+
+export interface EditorState {
+  objects: EditorObject[];
+  selection: number | null;
+  canUndo: boolean;
+  canRedo: boolean;
+  snap: boolean;
+  revision: number;
+  gesture: boolean;
+  /** Modèles introuvables (montrés en boîtes grises) : à réimporter. */
+  missing: string[];
+}
+
+/** Les mêmes limites que le moteur (engine-scene : editor::doc). */
+export const EDITOR_LIMITS = {
+  maxObjects: 2000,
+  maxNameChars: 60,
+  maxAssetKey: 64,
+  maxPositionMm: 500_000,
+  minSizeMm: 10,
+  maxSizeMm: 100_000,
+} as const;
+
+/** Codes d'erreur de l'éditeur, en français. */
+export const EDITOR_MESSAGES: Record<string, string> = {
+  'too-many-objects': `La scène a déjà ${EDITOR_LIMITS.maxObjects} objets, le maximum.`,
+  'invalid-name': 'Le nom doit faire de 1 à 60 caractères.',
+  'invalid-position': 'La position doit rester à moins de 500 m du centre.',
+  'invalid-size': 'Les dimensions vont de 1 cm à 100 m.',
+  'invalid-angle': 'L’angle va de 0 à 359 degrés.',
+  'invalid-asset': 'Le modèle désigné n’est pas valable.',
+  'duplicate-id': 'Deux objets ont le même numéro.',
+  'unknown-object': 'Cet objet n’existe plus.',
+  'invalid-object': 'Un objet de la scène est illisible.',
+  'not-a-model': 'Seul un modèle 3D peut être placé dans la scène.',
+  'not-ready': 'Le modèle n’est pas encore prêt.',
+  'bad-file': 'Ce fichier n’est pas une scène de Forge.',
+};
+
+export class EditorError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'EditorError';
+  }
+}
+
+/** Une erreur du moteur (« code: message ») devient une {@link EditorError} lisible. */
+export function toEditorError(error: unknown): EditorError {
+  if (error instanceof EditorError) return error;
+  const text = error instanceof Error ? error.message : String(error);
+  const match = /^([a-z-]+): (.*)$/s.exec(text);
+  const code = match ? match[1]! : 'failed';
+  return new EditorError(code, EDITOR_MESSAGES[code] ?? (match ? match[2]! : text));
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* Fichier de scène                                                                           */
+/* ------------------------------------------------------------------------------------------ */
+
+/** Le format du fichier (première version ; deviendra le format v2 des projets en 14g). */
+export const SCENE_FILE_FORMAT = 'forge-scene';
+export const SCENE_FILE_VERSION = 1;
+export const SCENE_FILE_EXTENSION = '.forge-scene.json';
+/** Où la scène est gardée sur l'appareil (jamais synchronisée). */
+export const SCENE_STORAGE_KEY = 'forge.engine.scene.v1';
+/** Un fichier de scène plus lourd est refusé avant même d'être lu. */
+export const SCENE_FILE_MAX_BYTES = 2 * 1024 * 1024;
+
+export interface SceneFile {
+  format: typeof SCENE_FILE_FORMAT;
+  version: typeof SCENE_FILE_VERSION;
+  objects: EditorObject[];
+}
+
+const isInt = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
+
+const isTriple = (v: unknown, min: number, max: number): v is [number, number, number] => Array.isArray(v) && v.length === 3 && v.every((n) => isInt(n, min, max));
+
+/** Vérifie un objet comme le moteur le fera (le moteur revérifie quand même tout). */
+export function checkObject(value: unknown): EditorObject | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const o = value as Record<string, unknown>;
+  const L = EDITOR_LIMITS;
+  if (!isInt(o.id, 0, 0xffff_ffff)) return null;
+  if (typeof o.name !== 'string') return null;
+  const chars = [...o.name].length;
+  // eslint-disable-next-line no-control-regex
+  if (chars < 1 || chars > L.maxNameChars || /[\u0000-\u001f\u007f-\u009f]/.test(o.name)) return null;
+  const kinds: readonly string[] = ['cube', 'sphere', 'cylinder', 'plane', 'asset'];
+  if (typeof o.kind !== 'string' || !kinds.includes(o.kind)) return null;
+  if (o.kind === 'asset') {
+    if (typeof o.asset !== 'string' || !/^[0-9a-z-]{1,64}$/.test(o.asset)) return null;
+  } else if (o.asset !== undefined) return null;
+  if (!isTriple(o.position, -L.maxPositionMm, L.maxPositionMm)) return null;
+  if (!isTriple(o.size, L.minSizeMm, L.maxSizeMm)) return null;
+  if (!isInt(o.yaw, 0, 359)) return null;
+  if (typeof o.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(o.color)) return null;
+  const object: EditorObject = {
+    id: o.id,
+    name: o.name,
+    kind: o.kind as EditorKind,
+    position: [...o.position] as [number, number, number],
+    yaw: o.yaw,
+    size: [...o.size] as [number, number, number],
+    color: o.color.toLowerCase(),
+  };
+  if (o.kind === 'asset') object.asset = o.asset as string;
+  return object;
+}
+
+/** Le texte d'un fichier de scène (objets rangés par numéro : le même document donne le même texte). */
+export function writeSceneFile(objects: readonly EditorObject[]): string {
+  const file: SceneFile = {
+    format: SCENE_FILE_FORMAT,
+    version: SCENE_FILE_VERSION,
+    objects: [...objects].sort((a, b) => a.id - b.id),
+  };
+  return JSON.stringify(file, null, 2) + '\n';
+}
+
+/** Lit un fichier de scène : tout est vérifié, ou rien n'est pris. */
+export function readSceneFile(text: string): EditorObject[] {
+  const bad = (why: string) => new EditorError('bad-file', `${EDITOR_MESSAGES['bad-file']} (${why})`);
+  if (text.length > SCENE_FILE_MAX_BYTES) throw bad('fichier trop lourd');
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw bad('texte illisible');
+  }
+  if (typeof data !== 'object' || data === null) throw bad('contenu inattendu');
+  const file = data as Record<string, unknown>;
+  if (file.format !== SCENE_FILE_FORMAT) throw bad('format inconnu');
+  if (file.version !== SCENE_FILE_VERSION) throw bad(`version ${String(file.version)} non prise en charge`);
+  if (!Array.isArray(file.objects)) throw bad('liste d’objets absente');
+  if (file.objects.length > EDITOR_LIMITS.maxObjects) throw new EditorError('too-many-objects', EDITOR_MESSAGES['too-many-objects']!);
+  const objects: EditorObject[] = [];
+  const ids = new Set<number>();
+  for (const [i, raw] of file.objects.entries()) {
+    const object = checkObject(raw);
+    if (!object) throw bad(`objet n°${i + 1} invalide`);
+    if (ids.has(object.id)) throw new EditorError('duplicate-id', EDITOR_MESSAGES['duplicate-id']!);
+    ids.add(object.id);
+    objects.push(object);
+  }
+  return objects;
+}
+
+/** Garde la scène sur l'appareil. Renvoie `false` si le stockage est plein ou refusé. */
+export function saveLocalScene(objects: readonly EditorObject[], storage: Pick<Storage, 'setItem' | 'removeItem'> | undefined = globalThis.localStorage): boolean {
+  try {
+    if (objects.length === 0) storage?.removeItem(SCENE_STORAGE_KEY);
+    else storage?.setItem(SCENE_STORAGE_KEY, writeSceneFile(objects));
+    return storage !== undefined;
+  } catch {
+    return false;
+  }
+}
+
+/** Retrouve la scène gardée sur l'appareil (`[]` s'il n'y en a pas ou si elle est abîmée). */
+export function loadLocalScene(storage: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage): EditorObject[] {
+  try {
+    const text = storage?.getItem(SCENE_STORAGE_KEY);
+    return text ? readSceneFile(text) : [];
+  } catch {
+    return [];
+  }
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* Traducteur de gestes                                                                       */
+/* ------------------------------------------------------------------------------------------ */
+
+/** Un point de l'écran normalisé : de -1 à 1, Y vers le haut (celui du moteur). */
+export interface NdcPoint {
+  x: number;
+  y: number;
+}
+
+/** Ce que le traducteur demande au moteur. */
+export interface GestureTarget {
+  pick(p: NdcPoint): number | null;
+  select(id: number | null): void;
+  begin(id: number, tool: EditorTool, p: NdcPoint): boolean;
+  drag(p: NdcPoint): void;
+  resizeBy(factor: number): void;
+  end(): void;
+  cancel(): void;
+  /** Tourne la caméra d'un glissement en pixels CSS. */
+  orbit(dx: number, dy: number): void;
+  /** Zoom de la caméra (`factor` < 1 : plus près). */
+  zoom(factor: number): void;
+  selection(): number | null;
+}
+
+export interface PointerInput {
+  id: number;
+  /** Position en pixels CSS, depuis le coin haut gauche du canvas. */
+  x: number;
+  y: number;
+  /** 0 : bouton principal (ou doigt), 1 : milieu, 2 : droit. */
+  button?: number;
+}
+
+/** En dessous de ce déplacement (pixels CSS), un appui est un simple toucher. */
+export const TAP_SLOP_PX = 8;
+/** Agrandissement par cran de molette avec Maj. */
+export const WHEEL_RESIZE_STEP = 1.1;
+
+type State =
+  | { kind: 'idle' }
+  | { kind: 'pressed'; pointer: number; start: Pt; last: Pt; picked: number | null; camera: boolean }
+  | { kind: 'editing'; pointer: number; last: Pt }
+  | { kind: 'orbiting'; pointer: number; last: Pt }
+  | { kind: 'pinching'; resize: boolean; startSpread: number; lastSpread: number }
+  // Un doigt reste après un pincement : on attend qu'il se lève (pas de saut).
+  | { kind: 'waiting' };
+
+interface Pt {
+  x: number;
+  y: number;
+}
+
+/**
+ * Le traducteur de gestes. Un appui sur un objet puis un glissement le modifie avec l'outil
+ * choisi ; sur le vide, il tourne la caméra. Un toucher sans glisser choisit (ou ne choisit plus
+ * rien). Deux doigts pincent : sur un objet, ils changent sa taille ; sur le vide, ils zooment.
+ */
+export class EditorGestures {
+  private state: State = { kind: 'idle' };
+  private readonly pointers = new Map<number, Pt>();
+
+  constructor(
+    private readonly target: GestureTarget,
+    private readonly viewport: () => { width: number; height: number },
+    private readonly tool: () => EditorTool,
+  ) {}
+
+  /** Le point normalisé d'une position en pixels CSS. */
+  ndc(p: Pt): NdcPoint {
+    const { width, height } = this.viewport();
+    const w = Math.max(1, width);
+    const h = Math.max(1, height);
+    return { x: (p.x / w) * 2 - 1, y: 1 - (p.y / h) * 2 };
+  }
+
+  get phase(): State['kind'] {
+    return this.state.kind;
+  }
+
+  private spread(): number {
+    const [a, b] = [...this.pointers.values()];
+    return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+  }
+
+  down(e: PointerInput): void {
+    if (!Number.isFinite(e.x) || !Number.isFinite(e.y)) return;
+    const p = { x: e.x, y: e.y };
+    this.pointers.set(e.id, p);
+    if (this.pointers.size === 1) {
+      // Bouton droit ou du milieu : toujours la caméra.
+      const camera = (e.button ?? 0) !== 0;
+      const picked = camera ? null : this.target.pick(this.ndc(p));
+      this.state = { kind: 'pressed', pointer: e.id, start: p, last: p, picked, camera };
+      return;
+    }
+    if (this.pointers.size === 2) {
+      const s = this.state;
+      // L'objet sous le premier doigt (ou celui qu'on déplaçait) : le pincement change sa taille.
+      let target: number | null = null;
+      if (s.kind === 'pressed') target = s.picked;
+      if (s.kind === 'editing') {
+        target = this.target.selection();
+        this.target.cancel();
+      }
+      let resize = false;
+      if (target !== null) {
+        const first = s.kind === 'pressed' ? s.start : p;
+        resize = this.target.begin(target, 'resize', this.ndc(first));
+      }
+      const spread = this.spread();
+      this.state = { kind: 'pinching', resize, startSpread: spread, lastSpread: spread };
+    }
+  }
+
+  move(e: PointerInput): void {
+    if (!this.pointers.has(e.id) || !Number.isFinite(e.x) || !Number.isFinite(e.y)) return;
+    const p = { x: e.x, y: e.y };
+    this.pointers.set(e.id, p);
+    const s = this.state;
+    switch (s.kind) {
+      case 'pressed': {
+        if (e.id !== s.pointer) return;
+        if (Math.hypot(p.x - s.start.x, p.y - s.start.y) < TAP_SLOP_PX) return;
+        if (s.picked !== null && this.target.begin(s.picked, this.tool(), this.ndc(s.start))) {
+          this.state = { kind: 'editing', pointer: s.pointer, last: p };
+          this.target.drag(this.ndc(p));
+        } else {
+          this.state = { kind: 'orbiting', pointer: s.pointer, last: p };
+          this.target.orbit(p.x - s.start.x, p.y - s.start.y);
+        }
+        return;
+      }
+      case 'editing':
+        if (e.id === s.pointer) {
+          s.last = p;
+          this.target.drag(this.ndc(p));
+        }
+        return;
+      case 'orbiting':
+        if (e.id === s.pointer) {
+          this.target.orbit(p.x - s.last.x, p.y - s.last.y);
+          s.last = p;
+        }
+        return;
+      case 'pinching': {
+        const spread = this.spread();
+        if (!(spread > 0) || !(s.startSpread > 0)) return;
+        if (s.resize) this.target.resizeBy(spread / s.startSpread);
+        else if (s.lastSpread > 0) this.target.zoom(Math.max(0.5, Math.min(2, s.lastSpread / spread)));
+        s.lastSpread = spread;
+        return;
+      }
+      default:
+        return;
+    }
+  }
+
+  up(e: PointerInput): void {
+    if (!this.pointers.delete(e.id)) return;
+    const s = this.state;
+    switch (s.kind) {
+      case 'pressed':
+        // Un simple toucher : choisit l'objet touché, ou plus rien sur le vide.
+        if (!s.camera) this.target.select(s.picked);
+        break;
+      case 'editing':
+        this.target.end();
+        break;
+      case 'pinching':
+        if (s.resize) this.target.end();
+        if (this.pointers.size > 0) {
+          this.state = { kind: 'waiting' };
+          return;
+        }
+        break;
+      default:
+        break;
+    }
+    this.state = this.pointers.size > 0 ? { kind: 'waiting' } : { kind: 'idle' };
+  }
+
+  /** Le geste est interrompu (appel, notification, fenêtre perdue) : rien n'est gardé. */
+  cancel(e: PointerInput): void {
+    if (!this.pointers.delete(e.id)) return;
+    const s = this.state;
+    if (s.kind === 'editing' || (s.kind === 'pinching' && s.resize)) this.target.cancel();
+    this.state = this.pointers.size > 0 ? { kind: 'waiting' } : { kind: 'idle' };
+  }
+
+  /** Molette : zoom ; avec Maj, la taille de l'objet choisi (un cran = une étape). */
+  wheel(deltaY: number, shift: boolean): boolean {
+    if (!Number.isFinite(deltaY) || deltaY === 0) return false;
+    const selected = this.target.selection();
+    if (shift && selected !== null && this.state.kind === 'idle') {
+      if (!this.target.begin(selected, 'resize', { x: 0, y: 0 })) return false;
+      this.target.resizeBy(deltaY < 0 ? WHEEL_RESIZE_STEP : 1 / WHEEL_RESIZE_STEP);
+      this.target.end();
+      return true;
+    }
+    this.target.zoom(Math.exp(Math.max(-500, Math.min(500, deltaY)) * 0.0015));
+    return true;
+  }
+}

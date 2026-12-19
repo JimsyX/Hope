@@ -1,19 +1,21 @@
 # Le moteur graphique de Forge
 
-_Statut : **phases 14a à 14d terminées** (fondations, ECS et boucle de jeu, rendu 3D/2D, ressources) · Zone : **Builder** (sauf les fichiers de construction, en Core) · Décisions : ADR-111 à ADR-121_
+_Statut : **phases 14a à 14e terminées** (fondations, ECS et boucle de jeu, rendu 3D/2D, ressources, éditeur de scène) · Zone : **Builder** (sauf les fichiers de construction, en Core) · Décisions : ADR-111 à ADR-122_
 
 > **En clair** : un moteur graphique est le programme qui dessine une scène (des objets, une caméra, de la lumière) plusieurs dizaines de fois par seconde. Forge construit le sien, en **Rust**, pour qu'il soit rapide, sûr et identique sur le web, l'ordinateur et Android. Le jeu ou l'application que tu crées avec Forge, et que Boreal lira, tournera sur ce moteur.
 
-## 1. Ce qui existe après 14d
+## 1. Ce qui existe après 14e
 
-- Quatre **scènes d'essai** :
+- Cinq **scènes d'essai** :
   - **Cubes** : de 1 à 10 000 cubes colorés qui tournent, éclairés, sur un fond sombre. Chaque cube est un **objet du jeu** (une entité de l'ECS) mis à jour 60 fois par seconde, et tous sont dessinés en un seul appel à la carte graphique.
   - **Objets 3D** : un sol, une sphère rouge brillante, un cylindre bleu mat, un cube doré qui tourne, le cube d'essai, deux lampes colorées (orange et bleue) et un soleil discret. **Caméra en orbite** : glisser (souris ou doigt) pour tourner autour, molette ou pincement à deux doigts pour zoomer.
   - **Plan 2D** : un paysage en sprites (rectangles, ellipses, un toit tourné, des nuages transparents, des calques) et du texte accentué (« Forge 2D : été ! »).
   - **Ressources** : un sol et une lampe, prêts à recevoir un **modèle 3D** (glTF) ou une **image** importés. « Exemple : maison » charge une petite maison en briques fournie avec le moteur (murs texturés, toit, porte, fenêtre).
+  - **Éditeur** : un sol en damier de 20 × 20 m où l'on **construit sa scène** : ajouter des formes (cube, sphère, cylindre, dalle) ou un modèle importé, choisir, déplacer, monter, tourner, agrandir, recolorer, dupliquer, supprimer, annuler, à la souris **comme au doigt** (§4 quater).
 - La page **« Laboratoire moteur »** de Forge (dans le menu, ou Ctrl K puis « webgpu » ; adresse `#/moteur`) :
   - démarrer, mettre en pause, reprendre, arrêter le moteur ;
-  - « Scène » : Cubes, Objets 3D, Plan 2D ou Ressources, même pendant que le moteur tourne ;
+  - « Scène » : Cubes, Objets 3D, Plan 2D, Ressources ou Éditeur, même pendant que le moteur tourne ;
+  - « Éditeur » : les outils (Déplacer, Hauteur, Tourner, Taille), Annuler et Rétablir, Dupliquer, Supprimer, l'**aimantation** (10 cm et 15°), « Ajouter » (formes, modèle importé, maison d'exemple), la liste des objets, les **propriétés** en centimètres et en degrés (une feuille qui glisse du bas sur téléphone), et les fichiers (Enregistrer, Ouvrir, Nouvelle scène) ;
   - « Ressources » : **Importer un fichier** (modèle `.glb`/`.gltf` avec ses `.bin` et images, image `.png`/`.jpg`, son `.wav`/`.ogg`), « Exemple : maison », la liste des ressources (taille, état, raison d'un refus en français), « Afficher » et « Oublier » ;
   - « Objets dans la scène » (scène Cubes) : 1, 100, 1 000 ou 10 000 cubes ;
   - « Effet d'image » : aucun, ou noir et blanc avec une barre d'**intensité** (0 à 100 %) : c'est l'emplacement des futurs **styles graphiques** (14k) ;
@@ -53,7 +55,7 @@ apps/forge-web/src/views/EngineLab.tsx   Page « Laboratoire moteur »
 ```
 
 - **Une seule direction** : la page parle à `@eco/engine`, qui parle au WebAssembly. Le moteur ne connaît ni React, ni Forge Core, ni le stockage.
-- **Chargé à la demande** : le WebAssembly (≈ 3,8 Mo, ≈ 1,35 Mo compressé) n'est téléchargé qu'à l'ouverture du Laboratoire.
+- **Chargé à la demande** : le WebAssembly (≈ 3,75 Mo, ≈ 1,4 Mo compressé) n'est téléchargé qu'à l'ouverture du Laboratoire.
 - **Un seul nuanceur** écrit en WGSL ; wgpu le traduit pour WebGPU, WebGL2, Vulkan, Metal ou DirectX. Un test vérifie qu'il se traduit bien en GLSL ES 3.0 (WebGL2).
 - **La scène ne connaît pas la carte graphique** : `engine-scene` produit une liste d'objets à dessiner (matrice et teinte) ; `engine-web` la passe à `engine-render`.
 - **Plus tard** (après 14g) : le même code Rust pourra être compilé **nativement** (sans WebAssembly) pour les exports Windows/Linux (14l).
@@ -115,6 +117,25 @@ apps/forge-web/src/views/EngineLab.tsx   Page « Laboratoire moteur »
 - **Rendu** : les maillages et images chargés sont envoyés une fois à la carte graphique, avec leurs niveaux réduits (« mipmaps ») ; les formes reçoivent des coordonnées de texture ; les objets sont regroupés par maillage, image et « deux faces » pour limiter les appels de dessin. Une image importée s'affiche sur un panneau debout ; un modèle est posé sur le sol, à une taille lisible.
 - **Essais** : des fichiers abîmés au hasard (80 000 variantes) ne provoquent jamais de plantage (`cargo test -p engine-assets --test fuzz -- --ignored`). C'est ainsi qu'un plantage dans la bibliothèque glTF a été trouvé, puis évité par nos propres contrôles.
 
+## 4 quater. Éditeur de scène (14e)
+
+> **En clair** : l'éditeur est l'endroit où l'on **pose et arrange des objets** dans une scène 3D. Chaque geste (glisser, toucher, pincer) devient un **ordre simple** (« déplace cet objet jusque-là ») que le moteur applique en Rust, en **millimètres**. C'est pourquoi une scène faite au doigt sur un téléphone est **exactement** la même que celle faite à la souris sur un grand écran.
+
+- **Le document de scène** (`engine-scene/src/editor/`) ne contient que des **données entières** : position en millimètres (le milieu du dessous de l'objet, à moins de 500 m du centre), angle en degrés entiers (0 à 359), dimensions en millimètres (de 1 cm à 100 m), couleur sRGB, nom (1 à 60 caractères), et pour un modèle importé la **clé de son contenu** (son empreinte, pas son nom de fichier). Au plus 2 000 objets. Tout est vérifié à chaque ordre ; une erreur a un code (`invalid-size`, `too-many-objects`…) et une phrase en français.
+- **Les ordres** : ajouter (au sol, sous le milieu de la vue, **à côté** des objets déjà là ; une dalle sert de sol), changer un objet (panneau des propriétés), supprimer, dupliquer (50 cm à côté), annuler, rétablir, ouvrir une scène.
+- **Les gestes** : un glissement sur un objet le modifie avec l'outil choisi :
+  - **Déplacer** : sur le sol, à la hauteur de l'objet ;
+  - **Hauteur** : sur un plan debout face à la caméra (jamais sous le sol) ;
+  - **Tourner** : autour de son centre, comme une aiguille ;
+  - **Taille** : en s'éloignant ou en se rapprochant de son centre ; les proportions sont gardées.
+  Un **toucher** sans glisser choisit l'objet (ou plus rien, sur le vide) ; glisser **sur le vide** tourne la caméra ; **pincer** un objet change sa taille, pincer le vide zoome. À la souris : molette pour zoomer, Maj + molette pour la taille, clic droit pour tourner la vue. Clavier : Ctrl+Z, Ctrl+Y (ou Ctrl+Maj+Z), Ctrl+D, Suppr, Échap.
+- **Une seule étape par geste** : pendant le glissement, l'objet suit le doigt **sans** rien noter ; au lever du doigt, le geste devient **une** étape de l'historique (500 étapes au plus). Un geste interrompu (appel, notification) est annulé.
+- **Aimantation** (activée par défaut, à décocher) : positions sur une grille de 10 cm, angles par 15°, tailles par 10 %. Sans aimantation, la précision est le millimètre.
+- **Choisir un objet** se fait sur le processeur (pas de lecture de la carte graphique) : un rayon part de l'œil à travers le point touché, et l'objet le plus proche touché est choisi (calcul exact pour la sphère et le cylindre, boîte pour les autres).
+- **Contour de sélection** : l'objet choisi est entouré d'un trait orange de 3 points (`outline.wgsl`, méthode de la « coque inversée »), caché par les objets qui sont devant lui.
+- **Modèles importés** : posés à 1,60 m pour leur plus grande mesure, teintés par leur couleur. Une scène ouverte dont le modèle n'est pas sur l'appareil le montre en **boîte grise** et prévient : il suffit de réimporter le fichier d'origine.
+- **Garder sa scène** : elle est gardée **sur l'appareil** à chaque étape (`forge.engine.scene.v1`), et retrouvée au retour. « Enregistrer » en fait un fichier `scene.forge-scene.json` (format `forge-scene`, version 1, objets rangés par numéro : la même scène donne le même fichier) ; « Ouvrir » le relit en vérifiant tout (2 Mio au plus). Rien n'est envoyé sur Internet ni synchronisé automatiquement. Ce format deviendra le format de projet v2 en 14g.
+
 ## 5. Principe « Android à égalité »
 
 Tu veux créer et publier autant que possible depuis **toutes** les versions, Android compris (ADR-115). Cinq règles :
@@ -141,7 +162,7 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
 | **14b · ECS et boucle de jeu** ✅ | `bevy_ecs` derrière une façade, entités/composants, pas de temps fixe, dessin par instances | 10 000 entités mises à jour dans le budget d'une image (0,25 ms mesurées en CI ; téléphone à vérifier) |
 | **14c · Rendu 3D/2D** ✅ | Caméras (orbite), formes de base, matériaux, lumières, sprites, texte, passe d'effets | Scène 3D et scène 2D de référence comparées au pixel (Vulkan et OpenGL logiciels, 0 point hors tolérance) |
 | **14d · Ressources en Rust** ✅ | Images, modèles glTF, sons ; cache ; budgets | Chargement sans blocage (au plus 3 ms par image), limites de taille respectées (testé, y compris sur des fichiers abîmés) |
-| 14e · Éditeur de scène | Placer, déplacer, sélectionner (souris **et** tactile), annuler | Une scène créée au doigt sur Android est identique à celle de l'ordinateur |
+| **14e · Éditeur de scène** ✅ | Placer, déplacer, sélectionner (souris **et** tactile), annuler | Une scène créée au doigt sur Android est identique à celle de l'ordinateur (vérifié au millimètre : téléphone Android émulé contre ordinateur) |
 | 14f · Conception 3D : ton IA architecte | Ta propre IA, sans carte graphique ni Internet : la phrase (ou une photo, par le type d'objet et ses proportions) devient un **plan vérifié** (parties, dimensions réelles en cm, matières) ; l'objet est construit pièce par pièce avec ta **bibliothèque de formes**, que tu enrichis dans Forge ; tes corrections l'améliorent. Collection d'objets ; page de l'objet avec grande vue 3D orbitale. Place prévue pour un affinage par un modèle libre plus tard (chemin C) | « une chaise en bois » donne une chaise aux dimensions réelles, hors ligne, sur Android comme sur ordinateur |
 | 14g · Lecteur universel et format v2 | Format de projet v2, lecteur unique utilisé par Boreal | Un jeu créé dans Forge se lance dans Boreal |
 | 14h · Publication APK | Lecteurs modèles, injection, signature en Rust, permission « Publier » | Un APK publié depuis Android s'installe et se lance |
@@ -161,7 +182,7 @@ Dans **Conception 3D**, on écrit un objet (« une chaise en bois ») et Forge l
 | Styles et intensité | Effets d'écran (aplats et contours, hachures, trame et contours épais, matériaux physiques) mélangés au rendu normal selon l'intensité ; compatibles WebGL2 | 14k |
 | Affinage réaliste (**chemin C**, plus tard) | Un modèle libre (par exemple TRELLIS.2, licence MIT) affine la forme et les textures du plan de ton IA architecte, sur une carte graphique ou un serveur que tu acceptes ; jamais sans ton autorisation. Le point de branchement est prévu dès 14f | Quand une carte graphique ou un serveur sera disponible, et sur ta décision |
 
-Fait en 14c : la caméra orbitale (doigt et souris) et la passe d'effets avec intensité, où se brancheront les styles. Fait en 14d : la lecture des modèles glTF et des images, et leur affichage texturé : c'est sur ces bases que l'IA architecte posera ses pièces.
+Fait en 14c : la caméra orbitale (doigt et souris) et la passe d'effets avec intensité, où se brancheront les styles. Fait en 14d : la lecture des modèles glTF et des images, et leur affichage texturé : c'est sur ces bases que l'IA architecte posera ses pièces. Fait en 14e : le document de scène en millimètres et l'éditeur au doigt : l'IA architecte produira ce même genre de données, que tu pourras ensuite retoucher à la main.
 
 ## 8. Plateformes
 
@@ -179,23 +200,24 @@ La CSP de l'application n'a pas changé : elle autorisait déjà le WebAssembly 
 ## 9. Comment c'est testé
 
 - **Ressources** (`engine-assets`) : chaque format, chaque limite, fichiers manquants ou interdits, cache (même fichier, oubli, budget, éviction), chargement par tranches, maison d'exemple ; et l'essai sur fichiers abîmés.
+- **Éditeur** (`engine-scene`, sans carte) : ajouter, annuler, rétablir ; un glissement = une étape ; aimantation et précision au millimètre ; hauteur, rotation, taille ; geste sans effet ou interrompu ; limites du document et de l'historique ; place libre pour un nouvel objet ; **suites d'ordres au hasard** (60 graines) : annuler puis rétablir redonne toujours le même document ; le même geste sur deux tailles d'écran donne le même document ; choix d'un objet par la caméra ; la vue suit le document et la sélection. Contour (`engine-render/tests/outline.rs`) : bord orange tout autour de l'objet et seulement à l'extérieur, caché par un objet devant ; scène de référence « éditeur ».
 - **Rust sans carte** (`engine-core`, `engine-scene`) : capacités, qualité, horloge, pas fixe (60, 120 et 30 images par seconde, longue pause, valeurs invalides), caméras (orbite bornée, valeurs invalides, zone 2D toujours visible), caméra d'essai (le cube et toute la grille restent visibles) ; scène : créer, retirer, identifiants périmés, rotation exacte, mêmes pas = même scène, limite de 50 000 objets, 10 000 objets qui tournent tous, matériaux, limite de lampes, sprites et texte (calques, accents, échelle, rotation), scènes d'essai complètes et visibles ; maillages (triangles vers l'extérieur, une unité de côté, normales unitaires) ; police (accents dessinés, caractère inconnu → « ? »).
 - **Rust avec une vraie carte** (`engine-render/tests/offscreen.rs`) : la scène est dessinée à 96 × 64, puis relue pixel par pixel : cube sur fond, sRGB manuel identique à une cible sRGB, MSAA, cube qui bouge, scène vide, grille de 100 cubes (des cubes dans les quatre quarts), 10 000 cubes, couleur du matériau, carré texturé (quatre couleurs), image sur une forme de base, deux faces, regroupement des appels de dessin, envois refusés (maillage invalide, index hors limites), ressources libérées et partagées avec la photo, chaque forme, lampe (éclaire à portée, plus au-delà), reflets, sans éclairage et lumière propre, rectangle à la bonne taille, calques et transparence (mélange exact), ellipse ronde, lettres et accent, 2D par-dessus la 3D, effet et intensité.
-- **Scènes de référence** (`engine-render/tests/reference.rs`) : « objets », « plan » et « ressources » (la maison texturée) dessinées à 320 × 200 et comparées aux images de `tests/reference/` (au plus 8/255 d'écart par point, au plus 1 % de points différents ; mesuré : 0 point hors tolérance en Vulkan comme en OpenGL). Un test vérifie que la comparaison refuse bien la scène privée de sa sphère, ou la maison privée de sa texture. Après un changement voulu : `ENGINE_UPDATE_REFERENCE=1 cargo test`. Dans la CI, la carte est **lavapipe** (Vulkan logiciel) et le test échoue si aucune carte n'est trouvée (`ENGINE_REQUIRE_GPU=1`).
+- **Scènes de référence** (`engine-render/tests/reference.rs`) : « objets », « plan », « ressources » (la maison texturée) et « éditeur » (une dalle, un cube, une sphère choisie avec son contour, un cylindre tourné) dessinées à 320 × 200 et comparées aux images de `tests/reference/` (au plus 8/255 d'écart par point, au plus 1 % de points différents ; mesuré : 0 point hors tolérance en Vulkan comme en OpenGL). Un test vérifie que la comparaison refuse bien la scène privée de sa sphère, ou la maison privée de sa texture. Après un changement voulu : `ENGINE_UPDATE_REFERENCE=1 cargo test`. Dans la CI, la carte est **lavapipe** (Vulkan logiciel) et le test échoue si aucune carte n'est trouvée (`ENGINE_REQUIRE_GPU=1`).
 - **Nuanceurs** (3D, couche 2D, effets) : validés par naga et traduits en GLSL ES 3.0.
-- **Façade TypeScript** (Vitest) : boucle, pause, arrêt, plantage, photo, WebGL2 forcé, messages d'erreur, choix de scène, orbite, zoom (molette et pincement), effet et intensité bornée.
-- **Navigateur** (Playwright, projet `engine`, carte logicielle SwiftShader) : démarrer, pause, reprendre, arrêter ; WebGL2 forcé (capture d'écran et photo analysées) ; 10 000 objets (mise à jour sous 4 ms, cubes dans les quatre quarts de l'image, retour à un cube sans redémarrer) ; Objets 3D (sphère rouge visible, orbite à la souris, zoom à la molette) ; Plan 2D (sol, soleil et texte aux bonnes places, noir et blanc à 100 % puis couleurs revenues à 0 %) ; repli WebGL2 quand `navigator.gpu` manque ; vérification WebGPU ; accès par la palette ; Ressources (la maison d'exemple s'affiche avec ses briques, puis « Oublier » rend la mémoire ; une grande image importée est réduite et affichée ; un fichier inconnu, abîmé ou trop gros est refusé avec sa raison, sans arrêter le moteur).
+- **Façade TypeScript** (Vitest) : boucle, pause, arrêt, plantage, photo, WebGL2 forcé, messages d'erreur, choix de scène, orbite, zoom (molette et pincement), effet et intensité bornée ; ordres de l'éditeur et refus traduits ; fichier de scène (écrit, relu, refusé s'il est abîmé, trop lourd ou en double) ; **traducteur de gestes** (toucher, glisser sur un objet ou sur le vide, petit tremblement ignoré, pincement sur un objet ou sur le vide, doigt restant, geste interrompu, molette et Maj + molette).
+- **Navigateur** (Playwright, projet `engine`, carte logicielle SwiftShader) : démarrer, pause, reprendre, arrêter ; WebGL2 forcé (capture d'écran et photo analysées) ; 10 000 objets (mise à jour sous 4 ms, cubes dans les quatre quarts de l'image, retour à un cube sans redémarrer) ; Objets 3D (sphère rouge visible, orbite à la souris, zoom à la molette) ; Plan 2D (sol, soleil et texte aux bonnes places, noir et blanc à 100 % puis couleurs revenues à 0 %) ; repli WebGL2 quand `navigator.gpu` manque ; vérification WebGPU ; accès par la palette ; **Éditeur** (la même scène faite à la souris sur l'ordinateur et au doigt sur un téléphone Android émulé, par de vrais événements tactiles : les deux fichiers gardés sont identiques ; pincement d'un objet ; scène retrouvée après rechargement ; contour visible ; raccourcis ; propriétés et refus expliqué ; enregistrer puis rouvrir un fichier, fichier étranger refusé) ; Ressources (la maison d'exemple s'affiche avec ses briques, puis « Oublier » rend la mémoire ; une grande image importée est réduite et affichée ; un fichier inconnu, abîmé ou trop gros est refusé avec sa raison, sans arrêter le moteur).
 - **Limite connue** : dans Chromium **sans écran**, configurer un canvas WebGPU détruit la carte virtuelle. Le test WebGPU dessine donc **hors écran** (« Vérifier WebGPU »). Sur un vrai appareil, le canvas WebGPU fonctionne normalement ; c'est à vérifier sur ton téléphone et ton ordinateur.
 
 ## 10. Budgets et construction
 
-- WebAssembly : **4 Mio au maximum** (vérifié par `build.mjs`) ; actuellement ≈ 3,8 Mo (≈ 1,35 Mo compressé), dont ≈ 0,5 Mo pour l'ECS, ≈ 70 Ko pour le rendu 14c (police comprise) et ≈ 0,8 Mo pour les ressources 14d (lecteurs PNG, JPEG, glTF, WAV, Ogg et la maison d'exemple).
+- WebAssembly : **4 Mio au maximum** (vérifié par `build.mjs`) ; actuellement ≈ 3,75 Mo (≈ 1,4 Mo compressé), dont ≈ 0,5 Mo pour l'ECS, ≈ 70 Ko pour le rendu 14c (police comprise), ≈ 0,8 Mo pour les ressources 14d (lecteurs PNG, JPEG, glTF, WAV, Ogg et la maison d'exemple) et ≈ 80 Ko pour l'éditeur 14e. Il reste ≈ 250 Ko : la suite devra surveiller ce budget (ou le revoir, avec ton accord).
 - `pnpm engine:build` construit le moteur ; `pnpm test:engine` lance les tests Rust.
 - Le dossier `packages/engine/pkg/` n'est **pas versionné** : la CI le construit avec l'action `.github/actions/engine` (même version de `wasm-bindgen` que `Cargo.lock`, vérifiée).
 - Outils nécessaires en local : Rust (cible `wasm32-unknown-unknown`) et `wasm-bindgen-cli` à la version de `Cargo.lock`. Sans eux, Forge fonctionne ; seul le Laboratoire affiche « Le moteur n'est pas construit ».
 
 ## 11. Sécurité
 
-- Le moteur **n'exécute aucun code d'utilisateur** (14a–14h) ; il ne lit ni réseau, ni secrets, et seulement les fichiers que tu lui donnes toi-même (importés dans la page), toujours vérifiés et bornés (§4 ter). L'ECS ne reçoit que des données (positions, couleurs, vitesses), jamais de code.
+- Le moteur **n'exécute aucun code d'utilisateur** (14a–14h) ; une scène de l'éditeur n'est que des **nombres et des textes vérifiés** (jamais de code), gardée sur l'appareil, jamais envoyée ni synchronisée automatiquement ; il ne lit ni réseau, ni secrets, et seulement les fichiers que tu lui donnes toi-même (importés dans la page), toujours vérifiés et bornés (§4 ter). L'ECS ne reçoit que des données (positions, couleurs, vitesses), jamais de code.
 - Les fichiers qui décident **quoi** est construit (`Cargo.toml`, `Cargo.lock`, `build.mjs`, l'action de CI) sont en **Core** : Forge ne peut pas les modifier lui-même.
 - Une erreur de la carte graphique est comptée et affichée ; une carte perdue arrête proprement le moteur, sans planter l'application.

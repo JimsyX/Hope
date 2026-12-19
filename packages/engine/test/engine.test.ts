@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AssetLoadError, EngineError, formatBytes, isSceneId, splitImport, toAssetLoadError, looksLikeTestScene, ORBIT_RADIANS_PER_PIXEL, pinchZoomFactor, wheelZoomFactor, probeGraphics, SCENE_BACKGROUND, startEngine, toEngineError, webgpuSelfTest, type AssetInfo, type EngineInfo, type EngineModule, type EngineStats, type RawEngine, type Scheduler } from '../src/index.ts';
+import { AssetLoadError, EditorError, EngineError, formatBytes, isSceneId, splitImport, toAssetLoadError, looksLikeTestScene, ORBIT_RADIANS_PER_PIXEL, pinchZoomFactor, wheelZoomFactor, probeGraphics, SCENE_BACKGROUND, startEngine, toEngineError, webgpuSelfTest, type AssetInfo, type EngineInfo, type EngineModule, type EngineStats, type RawEngine, type Scheduler } from '../src/index.ts';
 
 const INFO: EngineInfo = { version: '0.1.0', api: 'webgpu', adapter: 'test', software: false, mobile: false, compute: true, quality: 'rt-quality', msaa: 4, maxTexture: 8192, format: 'Bgra8Unorm', maxEntities: 50000, assetLimits: { maxFileBytes: 64 << 20, maxImageSide: 4096, maxVertices: 2e6, maxSoundSeconds: 180, budgetBytes: 512 << 20 } };
 
@@ -7,7 +7,7 @@ const ASSET: AssetInfo = { id: 42, name: 'maison.glb', kind: 'model', format: 'g
 
 function fakeRaw(overrides: Partial<RawEngine> = {}) {
   let frames = 0;
-  const calls = { loads: [] as [string, number, string[], number][], shown: [] as number[], released: [] as number[], resize: [] as number[][], freed: 0, counts: [] as number[], scenes: [] as string[], orbits: [] as number[][], zooms: [] as number[], effects: [] as [string, number][] };
+  const calls = { loads: [] as [string, number, string[], number][], shown: [] as number[], released: [] as number[], resize: [] as number[][], freed: 0, counts: [] as number[], scenes: [] as string[], orbits: [] as number[][], zooms: [] as number[], effects: [] as [string, number][], editor: [] as string[] };
   const raw: RawEngine = {
     frame: () => void frames++,
     resize: (w, h, r) => void calls.resize.push([w, h, r]),
@@ -34,6 +34,30 @@ function fakeRaw(overrides: Partial<RawEngine> = {}) {
       return id === 42;
     },
     releaseAsset: (id) => void calls.released.push(id),
+    editorPick: (x) => (x < 0 ? 3 : -1),
+    editorSelect: (id) => (calls.editor.push(`select ${id}`), true),
+    editorBegin: (id, tool, x, y) => (calls.editor.push(`begin ${id} ${tool} ${x} ${y}`), true),
+    editorDrag: (x, y) => (calls.editor.push(`drag ${x} ${y}`), true),
+    editorResizeBy: (f) => (calls.editor.push(`resize ${f}`), true),
+    editorEnd: () => (calls.editor.push('end'), true),
+    editorCancel: () => (calls.editor.push('cancel'), true),
+    editorAdd: (kind) => {
+      if (kind === 'plein') throw new Error('too-many-objects: La scène a déjà le nombre maximal d’objets.');
+      calls.editor.push(`add ${kind}`);
+      return 7;
+    },
+    editorAddAsset: () => {
+      throw new Error('not-a-model: seul un modèle 3D');
+    },
+    editorUpdate: (o) => void calls.editor.push(`update ${o.id}`),
+    editorRemove: (id) => void calls.editor.push(`remove ${id}`),
+    editorDuplicate: (id) => id + 1,
+    editorUndo: () => true,
+    editorRedo: () => false,
+    editorSetSnap: (on) => void calls.editor.push(`snap ${on}`),
+    editorState: () => ({ objects: [], selection: 5, canUndo: true, canRedo: false, snap: true, revision: 3, gesture: false, missing: [] }),
+    editorLoad: (objects) => objects.length,
+    editorProject: (x, y) => new Float32Array([x / 10, y / 10]),
     ...overrides,
   };
   return { raw, calls, frames: () => frames };
@@ -334,5 +358,33 @@ describe('ressources importées', () => {
 
   it('connaît la scène « ressources »', () => {
     expect(isSceneId('ressources')).toBe(true);
+  });
+
+  it('transmet les ordres de l’éditeur et traduit ses refus', async () => {
+    const { raw, calls } = fakeRaw();
+    const handle = await startEngine(canvas, { load: async () => moduleWith(raw), scheduler: manualScheduler().scheduler });
+    const ed = handle.editor;
+    expect(isSceneId('editeur')).toBe(true);
+    expect(ed.pick({ x: -0.5, y: 0 })).toBe(3);
+    expect(ed.pick({ x: 0.5, y: 0 })).toBeNull();
+    expect(ed.pick({ x: Number.NaN, y: 0 })).toBeNull();
+    expect(ed.add('cube')).toBe(7);
+    expect(ed.begin(7, 'move', { x: 0.1, y: 0.2 })).toBe(true);
+    ed.drag({ x: 0.3, y: 0.2 });
+    ed.drag({ x: Number.POSITIVE_INFINITY, y: 0 });
+    ed.resizeBy(-1);
+    ed.end();
+    ed.select(null);
+    expect(calls.editor).toEqual(['add cube', 'begin 7 move 0.1 0.2', 'drag 0.3 0.2', 'end', 'select -1']);
+    expect(ed.selection()).toBe(5);
+    expect(ed.project(1, 0, 0)?.x).toBeCloseTo(0.1, 6);
+    // Un refus du moteur devient une erreur lisible ; le moteur continue.
+    expect(() => ed.add('plein' as 'cube')).toThrow(EditorError);
+    expect(() => ed.addAsset(1)).toThrow('Seul un modèle 3D');
+    expect(handle.stopped).toBe(false);
+    handle.stop();
+    expect(ed.state().objects).toEqual([]);
+    expect(ed.add('cube')).toBe(-1);
+    expect(ed.pick({ x: -0.5, y: 0 })).toBeNull();
   });
 });
