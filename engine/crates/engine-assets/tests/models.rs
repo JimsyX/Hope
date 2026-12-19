@@ -1,0 +1,332 @@
+//! Modèles glTF : lecture correcte, et refus propre des fichiers abîmés ou piégés.
+
+mod common;
+
+use common::*;
+use engine_assets::{Bundle, Limits, decode_model};
+use engine_core::glam::{Mat4, Vec3};
+
+fn load(bytes: &[u8]) -> Result<engine_assets::ModelData, engine_assets::AssetError> {
+    decode_model(bytes, Bundle::new(), Limits::default())
+}
+
+fn code(bytes: &[u8]) -> &'static str {
+    load(bytes).expect_err("le fichier doit être refusé").code()
+}
+
+#[test]
+fn a_triangle_is_read_with_computed_normals() {
+    let model = load(&triangle_glb()).unwrap();
+    assert_eq!(model.parts.len(), 1);
+    let part = &model.parts[0];
+    assert_eq!(
+        part.positions,
+        [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]
+    );
+    assert_eq!(part.indices, [0, 1, 2]);
+    assert!(part.uvs.is_empty());
+    for n in &part.normals {
+        assert!((Vec3::from(*n) - Vec3::Z).length() < 1e-6, "{n:?}");
+    }
+    assert_eq!(model.instances.len(), 1);
+    assert_eq!(model.bounds.min, Vec3::ZERO);
+    assert_eq!(model.bounds.max, Vec3::new(1.0, 1.0, 0.0));
+    assert_eq!((model.vertices(), model.triangles()), (3, 1));
+}
+
+#[test]
+fn the_object_tree_places_each_shape() {
+    let nodes = r#""nodes": [
+        {"translation": [10, 0, 0], "children": [1, 2]},
+        {"mesh": 0, "scale": [2, 2, 2]},
+        {"mesh": 0, "translation": [0, 5, 0]}
+    ], "scenes": [{"nodes": [0]}]"#;
+    let model = load(&glb(
+        &triangle_json(r#"{"byteLength": 44}"#, INDICES, nodes),
+        &triangle_bin(),
+    ))
+    .unwrap();
+    assert_eq!(
+        model.parts.len(),
+        1,
+        "la forme est gardée une fois, placée deux fois"
+    );
+    assert_eq!(model.instances.len(), 2);
+    let first = model.instances[0].transform;
+    assert_eq!(
+        first,
+        Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0)) * Mat4::from_scale(Vec3::splat(2.0))
+    );
+    assert_eq!(model.bounds.min, Vec3::new(10.0, 0.0, 0.0));
+    assert_eq!(model.bounds.max, Vec3::new(12.0, 6.0, 0.0));
+}
+
+#[test]
+fn shapes_without_nodes_are_still_shown() {
+    let model = load(&glb(
+        &triangle_json(r#"{"byteLength": 44}"#, INDICES, r#""nodes": []"#),
+        &triangle_bin(),
+    ))
+    .unwrap();
+    assert_eq!(model.instances.len(), 1);
+    assert_eq!(model.instances[0].transform, Mat4::IDENTITY);
+}
+
+#[test]
+fn a_textured_model_brings_its_image_and_uvs() {
+    let image = png(4, 2);
+    let mut bin = f32s(&[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]); // 0..36
+    bin.extend(f32s(&[0.0, 0.0, 1.0, 0.0, 0.0, 1.0])); // 36..60 UV
+    let image_at = bin.len();
+    bin.extend(&image);
+    let json = format!(
+        r#"{{
+  "asset": {{"version": "2.0"}},
+  "buffers": [{{"byteLength": {len}}}],
+  "bufferViews": [
+    {{"buffer": 0, "byteOffset": 0, "byteLength": 36}},
+    {{"buffer": 0, "byteOffset": 36, "byteLength": 24}},
+    {{"buffer": 0, "byteOffset": {image_at}, "byteLength": {image_len}}}
+  ],
+  "accessors": [
+    {{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0,0,0], "max": [1,1,0]}},
+    {{"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC2"}}
+  ],
+  "images": [{{"bufferView": 2, "mimeType": "image/png"}}],
+  "textures": [{{"source": 0}}],
+  "materials": [{{"pbrMetallicRoughness": {{"baseColorFactor": [1, 0.5, 0.25, 1],
+     "baseColorTexture": {{"index": 0}}, "metallicFactor": 0, "roughnessFactor": 0.7}}}}],
+  "meshes": [{{"primitives": [{{"attributes": {{"POSITION": 0, "TEXCOORD_0": 1}}, "material": 0}}]}}],
+  "nodes": [{{"mesh": 0}}]
+}}"#,
+        len = bin.len(),
+        image_len = image.len(),
+    );
+    let model = load(&glb(&json, &bin)).unwrap();
+    let part = &model.parts[0];
+    assert_eq!(
+        part.indices,
+        [0, 1, 2],
+        "sans indices : sommets dans l'ordre"
+    );
+    assert_eq!(part.uvs, [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]);
+    assert_eq!(part.material, Some(0));
+    let material = model.materials[0];
+    assert_eq!(material.base_color, [1.0, 0.5, 0.25, 1.0]);
+    assert_eq!(material.base_color_image, Some(0));
+    assert_eq!((material.metallic, material.roughness), (0.0, 0.7));
+    assert_eq!((model.images[0].width, model.images[0].height), (4, 2));
+}
+
+#[test]
+fn a_gltf_reads_only_the_files_given_with_it() {
+    let json = triangle_json(
+        r#"{"byteLength": 44, "uri": "donnees/tri.bin"}"#,
+        INDICES,
+        ONE_NODE,
+    );
+    let mut bundle = Bundle::new();
+    bundle.insert("donnees/tri.bin", triangle_bin());
+    let model = decode_model(json.as_bytes(), bundle, Limits::default()).unwrap();
+    assert_eq!(model.triangles(), 1);
+
+    // Sans le fichier : erreur claire.
+    let error = decode_model(json.as_bytes(), Bundle::new(), Limits::default()).unwrap_err();
+    assert_eq!(error.code(), "missing-file");
+
+    // Données intégrées dans le texte.
+    let inline = format!(
+        r#"{{"byteLength": 44, "uri": "data:application/octet-stream;base64,{}"}}"#,
+        base64(&triangle_bin())
+    );
+    let json = triangle_json(&inline, INDICES, ONE_NODE);
+    assert!(decode_model(json.as_bytes(), Bundle::new(), Limits::default()).is_ok());
+
+    for uri in [
+        "https://exemple.com/tri.bin",
+        "../tri.bin",
+        "/etc/passwd",
+        "file:///tri.bin",
+    ] {
+        let json = triangle_json(
+            &format!(r#"{{"byteLength": 44, "uri": "{uri}"}}"#),
+            INDICES,
+            ONE_NODE,
+        );
+        let error = decode_model(json.as_bytes(), Bundle::new(), Limits::default()).unwrap_err();
+        assert_eq!(error.code(), "forbidden-path", "{uri}");
+    }
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
+        let n = (b[0] as u32) << 16 | (b[1] as u32) << 8 | b[2] as u32;
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(T[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// Remplace l'accesseur des indices par un accesseur piégé.
+fn with_indices(accessor: &str) -> Vec<u8> {
+    glb(
+        &triangle_json(r#"{"byteLength": 44}"#, accessor, ONE_NODE),
+        &triangle_bin(),
+    )
+}
+
+#[test]
+fn trapped_accessors_are_refused() {
+    // Un indice qui désigne un sommet inexistant.
+    let mut bin = triangle_bin();
+    bin[36..38].copy_from_slice(&7u16.to_le_bytes());
+    assert_eq!(
+        code(&glb(
+            &triangle_json(r#"{"byteLength": 44}"#, INDICES, ONE_NODE),
+            &bin
+        )),
+        "corrupt"
+    );
+
+    for (what, accessor) in [
+        (
+            "hors de la vue",
+            r#"{"bufferView": 1, "byteOffset": 4, "componentType": 5123, "count": 3, "type": "SCALAR"}"#,
+        ),
+        (
+            "trop d'éléments",
+            r#"{"bufferView": 1, "componentType": 5123, "count": 4, "type": "SCALAR"}"#,
+        ),
+        (
+            "nombre géant",
+            r#"{"bufferView": 1, "componentType": 5123, "count": 4611686018427387904, "type": "SCALAR"}"#,
+        ),
+        (
+            "vide",
+            r#"{"bufferView": 1, "componentType": 5123, "count": 0, "type": "SCALAR"}"#,
+        ),
+        (
+            "mauvais type",
+            r#"{"bufferView": 1, "componentType": 5126, "count": 1, "type": "VEC2"}"#,
+        ),
+        (
+            "triangles incomplets",
+            r#"{"bufferView": 1, "componentType": 5123, "count": 2, "type": "SCALAR"}"#,
+        ),
+    ] {
+        let error = load(&with_indices(accessor)).expect_err(what);
+        assert_eq!(error.code(), "corrupt", "{what} : {error}");
+    }
+
+    // Une vue qui dépasse les données.
+    let json = triangle_json(r#"{"byteLength": 44}"#, INDICES, ONE_NODE).replace(
+        r#""byteOffset": 36, "byteLength": 6"#,
+        r#""byteOffset": 40, "byteLength": 6"#,
+    );
+    assert_eq!(code(&glb(&json, &triangle_bin())), "corrupt");
+
+    // Des données annoncées plus longues qu'elles ne sont.
+    let json = triangle_json(r#"{"byteLength": 4000}"#, INDICES, ONE_NODE);
+    assert_eq!(code(&glb(&json, &triangle_bin())), "corrupt");
+
+    // Un pas entre éléments plus petit qu'un élément.
+    let json = triangle_json(r#"{"byteLength": 44}"#, INDICES, ONE_NODE).replace(
+        r#""byteOffset": 0, "byteLength": 36}"#,
+        r#""byteOffset": 0, "byteLength": 36, "byteStride": 4}"#,
+    );
+    assert!(load(&glb(&json, &triangle_bin())).is_err());
+}
+
+#[test]
+fn endless_or_huge_trees_are_refused() {
+    // Un objet qui se contient lui-même.
+    let cycle = r#""nodes": [{"mesh": 0, "children": [0]}], "scenes": [{"nodes": [0]}]"#;
+    let bytes = glb(
+        &triangle_json(r#"{"byteLength": 44}"#, INDICES, cycle),
+        &triangle_bin(),
+    );
+    assert!(load(&bytes).is_err());
+
+    // Un arbre qui se dédouble à chaque étage : 2^40 chemins.
+    let mut nodes = Vec::new();
+    for level in 0..40 {
+        let children = if level < 39 {
+            format!(r#", "children": [{}, {}]"#, 2 * level + 2, 2 * level + 3)
+        } else {
+            String::new()
+        };
+        for _ in 0..2 {
+            nodes.push(format!(r#"{{"mesh": 0{children}}}"#));
+        }
+    }
+    let tree = format!(
+        r#""nodes": [{}], "scenes": [{{"nodes": [0]}}]"#,
+        nodes.join(",")
+    );
+    let error = load(&glb(
+        &triangle_json(r#"{"byteLength": 44}"#, INDICES, &tree),
+        &triangle_bin(),
+    ))
+    .unwrap_err();
+    assert!(
+        matches!(error.code(), "model-too-large" | "corrupt"),
+        "{error}"
+    );
+}
+
+#[test]
+fn unsupported_or_oversized_models_say_why() {
+    let lines = triangle_json(r#"{"byteLength": 44}"#, INDICES, ONE_NODE)
+        .replace(r#""indices": 1}"#, r#""indices": 1, "mode": 1}"#);
+    assert_eq!(code(&glb(&lines, &triangle_bin())), "unsupported");
+
+    let sparse = r#"{"bufferView": 1, "componentType": 5123, "count": 3, "type": "SCALAR",
+        "sparse": {"count": 1, "indices": {"bufferView": 1, "componentType": 5123},
+                   "values": {"bufferView": 1}}}"#;
+    assert!(matches!(
+        load(&with_indices(sparse)).unwrap_err().code(),
+        "unsupported" | "corrupt"
+    ));
+
+    let limits = Limits {
+        max_vertices: 2,
+        ..Limits::default()
+    };
+    let error = decode_model(&triangle_glb(), Bundle::new(), limits).unwrap_err();
+    assert_eq!(error.code(), "model-too-large");
+    assert!(error.to_string().contains("sommets"));
+}
+
+#[test]
+fn broken_files_never_panic() {
+    let good = triangle_glb();
+    assert!(load(b"glTF").is_err());
+    assert!(load(b"{ pas du json").is_err());
+    assert!(
+        load(br#"{"asset": {"version": "2.0"}}"#).is_err(),
+        "aucune forme"
+    );
+    // Chaque longueur tronquée, et des octets changés un par un : jamais de plantage.
+    for cut in (0..good.len()).step_by(7) {
+        let _ = load(&good[..cut]);
+    }
+    for i in (0..good.len()).step_by(3) {
+        for value in [0u8, 0xFF, 0x7F] {
+            let mut bytes = good.clone();
+            bytes[i] = value;
+            let _ = load(&bytes);
+        }
+    }
+}

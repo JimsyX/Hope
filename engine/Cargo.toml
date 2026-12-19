@@ -4,7 +4,7 @@
 # d'entrée WebAssembly utilisée par Forge et, plus tard, Boreal).
 [workspace]
 resolver = "3"
-members = ["crates/engine-core", "crates/engine-render", "crates/engine-scene", "crates/engine-web"]
+members = ["crates/engine-assets", "crates/engine-core", "crates/engine-render", "crates/engine-scene", "crates/engine-web"]
 
 [workspace.package]
 version = "0.1.0"
@@ -14,6 +14,7 @@ license = "UNLICENSED"
 publish = false
 
 [workspace.dependencies]
+engine-assets = { path = "crates/engine-assets" }
 engine-core = { path = "crates/engine-core" }
 engine-render = { path = "crates/engine-render" }
 engine-scene = { path = "crates/engine-scene" }
@@ -27,8 +28,13 @@ pollster = "1"
 bevy_ecs = { version = "0.20", default-features = false, features = ["std"] }
 # Police bitmap 8 × 8 (phase 14c, licence MIT) : les lettres du texte 2D, sans fichier à charger.
 font8x8 = { version = "0.3", default-features = false }
-# Tests seulement : lecture et écriture des images de référence (phase 14c).
+# Images PNG : ressources du moteur (14d) et images de référence des tests (14c).
 png = "0.18"
+# Ressources du moteur (phase 14d) : décodeurs en Rust pur, sans accès aux fichiers ni au réseau.
+gltf = { version = "1.4", default-features = false, features = ["names"] }
+zune-jpeg = "0.5"
+hound = "3.5"
+lewton = "0.10"
 
 # Taille du fichier WebAssembly : optimisé pour la taille, une seule unité de compilation.
 [profile.release]
