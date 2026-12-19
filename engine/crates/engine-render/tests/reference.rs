@@ -55,10 +55,7 @@ fn read_png(path: &PathBuf) -> Option<Image> {
         png::ColorType::Rgba,
         "image de référence en RGBA"
     );
-    let pixels = data[..info.buffer_size()]
-        .chunks_exact(4)
-        .map(|p| [p[0], p[1], p[2], p[3]])
-        .collect();
+    let pixels = data[..info.buffer_size()].as_chunks::<4>().0.to_vec();
     Some(Image {
         width: info.width,
         height: info.height,
