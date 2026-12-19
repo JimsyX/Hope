@@ -1,12 +1,15 @@
-//! Porte d'entrée WebAssembly du moteur (phases 14a et 14b).
+//! Porte d'entrée WebAssembly du moteur (phases 14a à 14c).
 //!
 //! Le chargeur `@eco/engine` (TypeScript) appelle [`start_engine`] avec un `<canvas>`, puis
 //! [`Engine::frame`] à chaque image (requestAnimationFrame). Le moteur choisit WebGPU si
 //! l'appareil le permet, WebGL2 sinon, ou WebGL2 d'office si on le demande.
 //!
 //! À chaque image : l'horloge mesure le temps écoulé, la boucle à pas fixe dit combien de pas
-//! de jeu exécuter (60 par seconde), la scène (ECS) avance d'autant, puis tous ses objets sont
-//! dessinés en un seul appel.
+//! de jeu exécuter (60 par seconde), la scène (ECS) avance d'autant et remplit la description de
+//! l'image ([`FrameData`]), que le rendu dessine : 3D, couche 2D, puis passe d'effets.
+//!
+//! Trois scènes d'essai : « cubes » (1 à 10 000), « objets » (la scène 3D de référence, caméra en
+//! orbite) et « plan » (la scène 2D de référence).
 //!
 //! Ce crate ne contient rien en dehors de WebAssembly : sur l'ordinateur, il est vide.
 #![cfg(target_arch = "wasm32")]
@@ -19,10 +22,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use engine_core::caps::{self, Device, GraphicsApi, Quality};
 use engine_core::clock::FrameClock;
 use engine_core::demo::cube_model;
-use engine_core::glam::Vec3;
+use engine_core::frame::{DrawItem, FrameData, MaterialData, MeshKind};
 use engine_core::step::{FixedStep, Smoothed};
-use engine_render::{Instance, Renderer, supported_sample_count};
-use engine_scene::{Drawable, MAX_ENTITIES, Scene, demo};
+use engine_render::{PostEffect, Renderer, supported_sample_count};
+use engine_scene::{MAX_ENTITIES, Scene, demo};
 use js_sys::{Object, Promise, Reflect, Uint8Array};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
@@ -85,8 +88,15 @@ pub async fn webgpu_self_test(width: u32, height: u32) -> Result<Uint8Array, JsE
             )
         })?;
     let size = (width.clamp(1, 1024), height.clamp(1, 1024));
-    let cube = [Instance::new(cube_model(0.7), Vec3::ONE)];
-    let pixels = capture(&device, &queue, size, &cube)
+    let cube = FrameData {
+        items: vec![DrawItem {
+            model: cube_model(0.7),
+            mesh: MeshKind::ColorCube,
+            material: MaterialData::default(),
+        }],
+        ..Default::default()
+    };
+    let pixels = capture(&device, &queue, size, &cube, (PostEffect::None, 0.0))
         .await
         .map_err(|e| fail("crashed", e))?;
     device.destroy();
@@ -221,7 +231,7 @@ pub async fn start_engine(
         color_space: wgpu::SurfaceColorSpace::Auto,
     };
     configure(&canvas, &surface, &device, &config);
-    let samples = supported_sample_count(&adapter, format, quality.settings().msaa);
+    let samples = supported_sample_count(&adapter, quality.settings().msaa);
     let renderer = Renderer::new(&device, &queue, format, width, height, samples);
     let mut scene = Scene::new();
     demo::fill(&mut scene, 1);
@@ -242,8 +252,8 @@ pub async fn start_engine(
         skipped: 0,
         scene,
         step: FixedStep::new(),
-        draw: Vec::new(),
-        instances: Vec::new(),
+        demo: demo::Demo::Cubes(1),
+        frame: FrameData::default(),
         update_ms: Smoothed::default(),
         performance: web_sys::window().and_then(|w| w.performance()),
     };
@@ -266,10 +276,12 @@ async fn capture(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     (width, height): (u32, u32),
-    instances: &[Instance],
+    frame: &FrameData,
+    (effect, intensity): (PostEffect, f32),
 ) -> Result<Vec<u8>, String> {
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
     let mut renderer = Renderer::new(device, queue, format, width, height, 1);
+    renderer.set_effect(effect, intensity);
     let target = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("photo"),
         size: wgpu::Extent3d {
@@ -289,7 +301,7 @@ async fn capture(
         device,
         queue,
         &target.create_view(&Default::default()),
-        instances,
+        frame,
     );
     let row = (width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
         * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
@@ -374,8 +386,8 @@ pub struct Engine {
     skipped: u64,
     scene: Scene,
     step: FixedStep,
-    draw: Vec<Drawable>,
-    instances: Vec<Instance>,
+    demo: demo::Demo,
+    frame: FrameData,
     update_ms: Smoothed,
     performance: Option<web_sys::Performance>,
 }
@@ -385,12 +397,16 @@ impl Engine {
         self.performance.as_ref().map_or(0.0, |p| p.now())
     }
 
-    /// Recopie les objets de la scène dans la liste envoyée à la carte graphique.
+    /// Recopie la scène dans la description de l'image envoyée au rendu.
     fn collect(&mut self) {
-        self.scene.draw_list(&mut self.draw);
-        self.instances.clear();
-        self.instances
-            .extend(self.draw.iter().map(|d| Instance::new(d.model, d.tint)));
+        self.scene.frame(&mut self.frame);
+    }
+
+    fn load(&mut self, which: demo::Demo) -> u32 {
+        self.demo = which;
+        let created = demo::load(&mut self.scene, which);
+        self.collect();
+        created as u32
     }
 }
 
@@ -424,7 +440,7 @@ impl Engine {
         };
         let view = texture.texture.create_view(&Default::default());
         self.renderer
-            .render(&self.device, &self.queue, &view, &self.instances);
+            .render(&self.device, &self.queue, &view, &self.frame);
         self.queue.present(texture);
     }
 
@@ -452,13 +468,14 @@ impl Engine {
     pub fn capture(&self, width: u32, height: u32) -> Promise {
         let device = self.device.clone();
         let queue = self.queue.clone();
-        let instances = self.instances.clone();
+        let frame = self.frame.clone();
+        let effect = self.renderer.effect();
         let size = (
             width.clamp(1, self.max_texture.min(4096)),
             height.clamp(1, self.max_texture.min(4096)),
         );
         wasm_bindgen_futures::future_to_promise(async move {
-            let pixels = capture(&device, &queue, size, &instances)
+            let pixels = capture(&device, &queue, size, &frame, effect)
                 .await
                 .map_err(|e| JsValue::from(fail("crashed", e)))?;
             Ok(Uint8Array::from(pixels.as_slice()).into())
@@ -469,9 +486,51 @@ impl Engine {
     /// `MAX_ENTITIES`). Renvoie le nombre d'objets créés.
     #[wasm_bindgen(js_name = setEntityCount)]
     pub fn set_entity_count(&mut self, count: u32) -> u32 {
-        let created = demo::fill(&mut self.scene, count as usize);
-        self.collect();
-        created as u32
+        self.load(demo::Demo::Cubes(count as usize))
+    }
+
+    /// Change de scène d'essai : « cubes » (garde le nombre choisi), « objets » ou « plan ».
+    /// Renvoie le nombre d'objets créés.
+    #[wasm_bindgen(js_name = setScene)]
+    pub fn set_scene(&mut self, id: &str) -> Result<u32, JsError> {
+        let count = match self.demo {
+            demo::Demo::Cubes(count) => count,
+            _ => 1,
+        };
+        let which = demo::Demo::parse(id, count)
+            .ok_or_else(|| fail("bad-scene", format!("scène inconnue : {id}")))?;
+        Ok(self.load(which))
+    }
+
+    /// Tourne la caméra en orbite autour de la scène (angles en radians : à gauche/droite, en
+    /// haut/bas). Renvoie `false` si la scène n'a pas de caméra en orbite.
+    pub fn orbit(&mut self, d_yaw: f32, d_pitch: f32) -> bool {
+        let moved = self.scene.orbit(d_yaw, d_pitch);
+        if moved {
+            self.collect();
+        }
+        moved
+    }
+
+    /// Rapproche (`factor` < 1) ou éloigne (`factor` > 1) la caméra en orbite, dans ses limites.
+    pub fn zoom(&mut self, factor: f32) -> bool {
+        let moved = self.scene.zoom(factor);
+        if moved {
+            self.collect();
+        }
+        moved
+    }
+
+    /// Choisit l'effet d'image (« aucun » ou « noir-et-blanc ») et son intensité, de 0 à 1.
+    #[wasm_bindgen(js_name = setEffect)]
+    pub fn set_effect(&mut self, id: &str, intensity: f32) -> Result<(), JsError> {
+        let effect = match id {
+            "aucun" => PostEffect::None,
+            "noir-et-blanc" => PostEffect::Monochrome,
+            _ => return Err(fail("bad-effect", format!("effet inconnu : {id}"))),
+        };
+        self.renderer.set_effect(effect, intensity);
+        Ok(())
     }
 
     /// Ce que le moteur sait de l'appareil (objet simple, lu par l'interface).
@@ -503,6 +562,25 @@ impl Engine {
         set(&o, "width", self.config.width);
         set(&o, "height", self.config.height);
         set(&o, "entities", self.scene.len() as u32);
+        set(
+            &o,
+            "scene",
+            match self.demo {
+                demo::Demo::Cubes(_) => "cubes",
+                demo::Demo::Objects => "objets",
+                demo::Demo::Flat => "plan",
+            },
+        );
+        let (effect, intensity) = self.renderer.effect();
+        set(
+            &o,
+            "effect",
+            match effect {
+                PostEffect::None => "aucun",
+                PostEffect::Monochrome => "noir-et-blanc",
+            },
+        );
+        set(&o, "intensity", intensity);
         set(&o, "updateMs", self.update_ms.value());
         set(&o, "steps", self.step.steps() as f64);
         set(&o, "droppedSteps", self.step.dropped() as f64);

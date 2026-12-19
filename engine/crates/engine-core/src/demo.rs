@@ -1,6 +1,6 @@
 //! La scène de démonstration du Laboratoire moteur : un cube qui tourne sous une lumière.
 
-use glam::camera::rh::{proj::directx, view};
+use crate::camera::{Camera, Projection};
 use glam::{Mat4, Quat, Vec3};
 
 pub const FIELD_OF_VIEW_DEGREES: f32 = 45.0;
@@ -17,17 +17,23 @@ pub fn cube_model(seconds: f32) -> Mat4 {
     Mat4::from_quat(Quat::from_rotation_y(t * 0.9) * Quat::from_rotation_x(t * 0.4))
 }
 
+/// La caméra de la scène d'essai : elle regarde le centre depuis [`EYE`].
+pub fn camera() -> Camera {
+    Camera::new(
+        EYE,
+        Vec3::ZERO,
+        Projection::Perspective {
+            fov_y_degrees: FIELD_OF_VIEW_DEGREES,
+            near: NEAR,
+            far: FAR,
+        },
+    )
+}
+
 /// Caméra et perspective. WebGPU et wgpu attendent une profondeur de 0 à 1 et l'axe Y vers le
 /// haut : c'est la convention « directx » de glam.
 pub fn view_projection(aspect: f32) -> Mat4 {
-    let aspect = if aspect.is_finite() && aspect > 0.0 {
-        aspect
-    } else {
-        1.0
-    };
-    let projection = directx::perspective(FIELD_OF_VIEW_DEGREES.to_radians(), aspect, NEAR, FAR);
-    let view = view::look_at_mat4(EYE, Vec3::ZERO, Vec3::Y);
-    projection * view
+    camera().view_projection(aspect)
 }
 
 #[cfg(test)]

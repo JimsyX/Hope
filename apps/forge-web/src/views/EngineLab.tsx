@@ -1,4 +1,4 @@
-import { API_LABELS, ENGINE_MESSAGES, ENTITY_COUNTS, EngineError, followPage, probeGraphics, QUALITY_LABELS, startEngine, UPDATE_BUDGET_MS, webgpuSelfTest, type EngineHandle, type EnginePhoto, type EngineStats, type GraphicsSupport } from '@eco/engine';
+import { API_LABELS, EFFECTS, ENGINE_MESSAGES, ENTITY_COUNTS, EngineError, followPage, pinchZoomFactor, probeGraphics, QUALITY_LABELS, SCENES, startEngine, UPDATE_BUDGET_MS, webgpuSelfTest, wheelZoomFactor, type EffectId, type EngineHandle, type EnginePhoto, type EngineStats, type GraphicsSupport, type SceneId } from '@eco/engine';
 import { useEffect, useRef, useState } from 'react';
 import { Badge, Card } from '../components/ui.tsx';
 import { engineBuilt, loadEngine } from '../engine.ts';
@@ -14,11 +14,13 @@ const number = new Intl.NumberFormat('fr-FR');
 const mobile = isMobileApp || (typeof navigator !== 'undefined' && /Android|iPhone|iPad/i.test(navigator.userAgent));
 
 /**
- * Laboratoire moteur (phases 14a et 14b) : le moteur graphique de Forge (Rust + wgpu, en
- * WebAssembly) dessine une scène d'essai de 1 à 10 000 cubes, chacun étant un objet de l'ECS mis
- * à jour 60 fois par seconde. On voit si l'appareil utilise WebGPU ou WebGL2, la qualité choisie,
- * les images par seconde et le temps de mise à jour de la scène. C'est la base des futurs
- * éditeurs de scène et du lecteur Boreal.
+ * Laboratoire moteur (phases 14a à 14c) : le moteur graphique de Forge (Rust + wgpu, en
+ * WebAssembly) dessine trois scènes d'essai : 1 à 10 000 cubes (chacun est un objet de l'ECS mis
+ * à jour 60 fois par seconde), des objets 3D éclairés (caméra en orbite : glisser pour tourner,
+ * molette ou pincement pour zoomer) et un plan 2D (sprites et texte). Un effet d'image, avec son
+ * intensité, montre la passe d'effets où viendront les styles graphiques. On voit si l'appareil
+ * utilise WebGPU ou WebGL2, la qualité choisie, les images par seconde et le temps de mise à
+ * jour. C'est la base des futurs éditeurs de scène et du lecteur Boreal.
  */
 export default function EngineLab() {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -32,6 +34,9 @@ export default function EngineLab() {
   const [stats, setStats] = useState<EngineStats>();
   const [paused, setPaused] = useState(false);
   const [count, setCount] = useState<number>(ENTITY_COUNTS[0]);
+  const [sceneId, setSceneId] = useState<SceneId>('cubes');
+  const [effect, setEffect] = useState<EffectId>('aucun');
+  const [intensity, setIntensity] = useState(1);
   const check = useRef<HTMLCanvasElement>(null);
   const [checking, setChecking] = useState(false);
   const [verdict, setVerdict] = useState<{ ok: boolean; text: string }>();
@@ -52,6 +57,46 @@ export default function EngineLab() {
     };
   }, [engine]);
 
+  // Caméra en orbite : un doigt (ou la souris) tourne, deux doigts pincent pour zoomer, la
+  // molette zoome. Les gestes ne font rien dans les scènes sans orbite.
+  useEffect(() => {
+    const target = canvas.current;
+    if (!engine || !target) return;
+    const pointers = new Map<number, { x: number; y: number }>();
+    const spread = () => {
+      const [a, b] = [...pointers.values()];
+      return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+    };
+    const down = (e: PointerEvent) => {
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      target.setPointerCapture?.(e.pointerId);
+    };
+    const move = (e: PointerEvent) => {
+      const last = pointers.get(e.pointerId);
+      if (!last) return;
+      const before = spread();
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pointers.size === 1) engine.orbit(e.clientX - last.x, e.clientY - last.y);
+      else if (pointers.size === 2) engine.zoom(pinchZoomFactor(before, spread()));
+    };
+    const up = (e: PointerEvent) => void pointers.delete(e.pointerId);
+    const wheel = (e: WheelEvent) => {
+      if (engine.zoom(wheelZoomFactor(e.deltaY))) e.preventDefault();
+    };
+    target.addEventListener('pointerdown', down);
+    target.addEventListener('pointermove', move);
+    target.addEventListener('pointerup', up);
+    target.addEventListener('pointercancel', up);
+    target.addEventListener('wheel', wheel, { passive: false });
+    return () => {
+      target.removeEventListener('pointerdown', down);
+      target.removeEventListener('pointermove', move);
+      target.removeEventListener('pointerup', up);
+      target.removeEventListener('pointercancel', up);
+      target.removeEventListener('wheel', wheel);
+    };
+  }, [engine]);
+
   const start = async () => {
     if (!canvas.current || starting) return;
     setStarting(true);
@@ -64,6 +109,8 @@ export default function EngineLab() {
         onError: (e) => (setError(e), setEngine(undefined)),
       });
       handle.setEntityCount(count);
+      handle.setScene(sceneId);
+      handle.setEffect(effect, intensity);
       setPaused(false);
       setEngine(handle);
     } catch (e) {
@@ -111,6 +158,18 @@ export default function EngineLab() {
     if (engine) setStats(engine.stats());
   };
 
+  const changeScene = (id: SceneId) => {
+    setSceneId(id);
+    engine?.setScene(id);
+    if (engine) setStats(engine.stats());
+  };
+
+  const changeEffect = (id: EffectId, amount: number) => {
+    setEffect(id);
+    setIntensity(amount);
+    engine?.setEffect(id, amount);
+  };
+
   const togglePause = () => {
     if (!engine) return;
     if (paused) engine.resume();
@@ -138,7 +197,8 @@ export default function EngineLab() {
           <div className="engine-view">
             <canvas
               ref={canvas}
-              className="engine-canvas"
+              className={sceneId === 'objets' ? 'engine-canvas engine-orbit' : 'engine-canvas'}
+              data-engine-scene={stats?.scene ?? ''}
               aria-label="Scène 3D du moteur"
               data-engine-api={info?.api ?? ''}
               data-engine-frames={stats?.frames ?? 0}
@@ -159,16 +219,49 @@ export default function EngineLab() {
             )}
           </div>
           <canvas ref={photo} width={PHOTO.width} height={PHOTO.height} className="engine-photo" hidden={!hasPhoto} aria-label="Photo de la scène" />
-          <label className="field engine-count">
-            <span>Objets dans la scène</span>
-            <select value={count} onChange={(e) => changeCount(Number(e.target.value))}>
-              {ENTITY_COUNTS.map((n) => (
-                <option key={n} value={n}>
-                  {n === 1 ? '1 cube' : `${number.format(n)} cubes`}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="engine-controls">
+            <label className="field">
+              <span>Scène</span>
+              <select value={sceneId} onChange={(e) => changeScene(e.target.value as SceneId)} data-testid="engine-scene">
+                {SCENES.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {sceneId === 'cubes' && (
+              <label className="field">
+                <span>Objets dans la scène</span>
+                <select value={count} onChange={(e) => changeCount(Number(e.target.value))}>
+                  {ENTITY_COUNTS.map((n) => (
+                    <option key={n} value={n}>
+                      {n === 1 ? '1 cube' : `${number.format(n)} cubes`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label className="field">
+              <span>Effet d’image</span>
+              <select value={effect} onChange={(e) => changeEffect(e.target.value as EffectId, intensity)} data-testid="engine-effect">
+                {EFFECTS.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {effect !== 'aucun' && (
+              <label className="field">
+                <span>Intensité : {Math.round(intensity * 100)} %</span>
+                <input type="range" min={0} max={1} step={0.05} value={intensity} onChange={(e) => changeEffect(effect, Number(e.target.value))} data-testid="engine-intensity" />
+              </label>
+            )}
+          </div>
+          <p className="muted">
+            <small>{SCENES.find((s) => s.id === sceneId)?.hint} Les styles graphiques (animé, crayonné, comics, réaliste…) viendront dans la liste des effets.</small>
+          </p>
           <label className="check">
             <input type="checkbox" checked={forceWebgl2} disabled={Boolean(engine)} onChange={(e) => setForceWebgl2(e.target.checked)} />
             <span>

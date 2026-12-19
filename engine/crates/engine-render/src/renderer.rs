@@ -1,41 +1,93 @@
 use bytemuck::{Pod, Zeroable};
-use engine_core::demo;
-use engine_core::glam::{Mat4, Vec3};
+use engine_core::frame::{FrameData, MAX_POINT_LIGHTS, MeshKind, QuadKind};
 
+use crate::font;
 use crate::mesh::{self, Vertex};
 
 /// Format de la profondeur : disponible partout, WebGL2 compris.
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
 
+/// Format de l'image intermédiaire de la scène, avant la passe d'effets : sRGB, pour garder la
+/// précision dans les couleurs sombres ; accepté partout, WebGL2 compris.
+pub const SCENE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+
+/// Les effets d'image de la passe d'effets. Les styles graphiques (phase 14k) viendront ici.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PostEffect {
+    #[default]
+    None,
+    /// Noir et blanc (sert à vérifier que la passe d'effets fonctionne).
+    Monochrome,
+}
+
+impl PostEffect {
+    fn code(self) -> f32 {
+        match self {
+            PostEffect::None => 0.0,
+            PostEffect::Monochrome => 1.0,
+        }
+    }
+}
+
+/// Les valeurs communes à toute l'image (même disposition que `Globals` dans les shaders).
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
-struct Uniforms {
+struct Globals {
     view_proj: [[f32; 4]; 4],
-    light: [f32; 4],
+    overlay: [[f32; 4]; 4],
+    eye: [f32; 4],
+    ambient: [f32; 4],
+    sun_dir: [f32; 4],
+    sun_color: [f32; 4],
+    counts: [f32; 4],
+    point_pos: [[f32; 4]; MAX_POINT_LIGHTS],
+    point_color: [[f32; 4]; MAX_POINT_LIGHTS],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct PostUniforms {
     params: [f32; 4],
 }
 
-/// Un objet à dessiner : sa matrice « modèle » et sa teinte (données d'instance du shader).
+/// Un objet 3D tel que le shader le reçoit : matrice, couleur et réglages du matériau.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
-pub struct Instance {
-    pub model: [[f32; 4]; 4],
-    pub tint: [f32; 4],
+struct Instance {
+    model: [[f32; 4]; 4],
+    color: [f32; 4],
+    params: [f32; 4],
 }
 
 impl Instance {
-    pub const ATTRIBUTES: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![
-        3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4
+    const ATTRIBUTES: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
+        3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4,
+        8 => Float32x4
     ];
 
-    pub fn new(model: Mat4, tint: Vec3) -> Self {
-        Self {
-            model: model.to_cols_array_2d(),
-            tint: [tint.x, tint.y, tint.z, 1.0],
+    fn layout() -> wgpu::VertexBufferLayout<'static> {
+        wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<Self>() as u64,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &Self::ATTRIBUTES,
         }
     }
+}
 
-    pub fn layout() -> wgpu::VertexBufferLayout<'static> {
+/// Un rectangle de la couche 2D tel que le shader le reçoit.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
+struct QuadInstance {
+    rect: [f32; 4],
+    params: [f32; 4],
+    color: [f32; 4],
+}
+
+impl QuadInstance {
+    const ATTRIBUTES: [wgpu::VertexAttribute; 3] =
+        wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4];
+
+    fn layout() -> wgpu::VertexBufferLayout<'static> {
         wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<Self>() as u64,
             step_mode: wgpu::VertexStepMode::Instance,
@@ -47,13 +99,43 @@ impl Instance {
 /// Place minimale réservée pour les instances ; elle double ensuite selon les besoins.
 const MIN_INSTANCES: usize = 64;
 
-fn instance_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("instances"),
-        size: (capacity * std::mem::size_of::<Instance>()) as u64,
-        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    })
+/// Un tampon d'instances qui grandit par puissances de deux.
+struct Growing {
+    label: &'static str,
+    buffer: wgpu::Buffer,
+    capacity: usize,
+    stride: usize,
+}
+
+impl Growing {
+    fn new(device: &wgpu::Device, label: &'static str, stride: usize) -> Self {
+        Self {
+            label,
+            buffer: Self::create(device, label, MIN_INSTANCES * stride),
+            capacity: MIN_INSTANCES,
+            stride,
+        }
+    }
+
+    fn create(device: &wgpu::Device, label: &str, size: usize) -> wgpu::Buffer {
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(label),
+            size: size as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        })
+    }
+
+    fn write(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, data: &[u8]) {
+        let count = data.len() / self.stride;
+        if count > self.capacity {
+            self.capacity = count.next_power_of_two();
+            self.buffer = Self::create(device, self.label, self.capacity * self.stride);
+        }
+        if !data.is_empty() {
+            queue.write_buffer(&self.buffer, 0, data);
+        }
+    }
 }
 
 /// Un tampon GPU rempli avec `data` (taille arrondie à 4 octets, comme l'exige WebGPU).
@@ -78,12 +160,18 @@ fn filled_buffer(
     buffer
 }
 
-/// L'anticrénelage demandé s'il est permis pour ce format d'écran et pour la profondeur, sinon 1.
-pub fn supported_sample_count(
-    adapter: &wgpu::Adapter,
-    format: wgpu::TextureFormat,
-    wanted: u32,
-) -> u32 {
+fn uniform_buffer(device: &wgpu::Device, label: &str, size: usize) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size: size as u64,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+/// L'anticrénelage demandé s'il est permis pour l'image de la scène et pour la profondeur,
+/// sinon 1.
+pub fn supported_sample_count(adapter: &wgpu::Adapter, wanted: u32) -> u32 {
     if wanted <= 1 {
         return 1;
     }
@@ -93,29 +181,147 @@ pub fn supported_sample_count(
             .flags
             .sample_count_supported(wanted)
     };
-    if ok(format) && ok(DEPTH_FORMAT) {
+    if ok(SCENE_FORMAT) && ok(DEPTH_FORMAT) {
         wanted
     } else {
         1
     }
 }
 
-/// Dessine la scène de démonstration dans une texture (l'écran ou une image hors écran).
-pub struct Renderer {
-    pipeline: wgpu::RenderPipeline,
+/// Le maillage d'une forme, envoyé une fois pour toutes.
+struct GpuMesh {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     index_count: u32,
-    instances: wgpu::Buffer,
-    instance_capacity: usize,
-    uniforms: wgpu::Buffer,
-    bind_group: wgpu::BindGroup,
+}
+
+/// Les textures de travail, à refaire quand la taille change.
+struct Targets {
     depth: wgpu::TextureView,
     msaa: Option<wgpu::TextureView>,
+    scene: wgpu::TextureView,
+    post_group: wgpu::BindGroup,
+}
+
+/// Dessine une image ([`FrameData`]) dans une texture (l'écran ou une image hors écran) :
+/// 1. la **passe de scène** dessine la 3D puis la couche 2D dans une image intermédiaire ;
+/// 2. la **passe d'effets** recopie cette image vers l'écran en appliquant l'effet choisi.
+pub struct Renderer {
+    scene_pipeline: wgpu::RenderPipeline,
+    overlay_pipeline: wgpu::RenderPipeline,
+    post_pipeline: wgpu::RenderPipeline,
+    meshes: Vec<GpuMesh>,
+    instances: Growing,
+    quads: Growing,
+    globals: wgpu::Buffer,
+    globals_group: wgpu::BindGroup,
+    atlas_group: wgpu::BindGroup,
+    post_uniforms: wgpu::Buffer,
+    post_layout: wgpu::BindGroupLayout,
+    scene_sampler: wgpu::Sampler,
+    targets: Targets,
+    effect: PostEffect,
+    intensity: f32,
     format: wgpu::TextureFormat,
     sample_count: u32,
     width: u32,
     height: u32,
+    // Listes réutilisées d'une image à l'autre (pas d'allocation à chaque image).
+    batch: Vec<Instance>,
+    ranges: [std::ops::Range<u32>; MeshKind::ALL.len()],
+    quad_data: Vec<QuadInstance>,
+}
+
+fn texture_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    }
+}
+
+fn sampler_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+        count: None,
+    }
+}
+
+fn uniform_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    }
+}
+
+struct PipelineDesc<'a> {
+    label: &'a str,
+    source: &'a str,
+    layouts: &'a [&'a wgpu::BindGroupLayout],
+    buffers: &'a [wgpu::VertexBufferLayout<'a>],
+    format: wgpu::TextureFormat,
+    samples: u32,
+    blend: wgpu::BlendState,
+    cull: Option<wgpu::Face>,
+    depth: Option<wgpu::DepthStencilState>,
+}
+
+fn pipeline(device: &wgpu::Device, d: PipelineDesc) -> wgpu::RenderPipeline {
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(d.label),
+        source: wgpu::ShaderSource::Wgsl(d.source.into()),
+    });
+    let layouts: Vec<_> = d.layouts.iter().map(|l| Some(*l)).collect();
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some(d.label),
+        bind_group_layouts: &layouts,
+        immediate_size: 0,
+    });
+    let buffers: Vec<_> = d.buffers.iter().cloned().map(Some).collect();
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(d.label),
+        layout: Some(&layout),
+        vertex: wgpu::VertexState {
+            module: &module,
+            entry_point: Some("vs_main"),
+            compilation_options: Default::default(),
+            buffers: &buffers,
+        },
+        primitive: wgpu::PrimitiveState {
+            cull_mode: d.cull,
+            ..Default::default()
+        },
+        depth_stencil: d.depth,
+        multisample: wgpu::MultisampleState {
+            count: d.samples,
+            ..Default::default()
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some("fs_main"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: d.format,
+                blend: Some(d.blend),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
 }
 
 impl Renderer {
@@ -127,128 +333,214 @@ impl Renderer {
         height: u32,
         sample_count: u32,
     ) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("demo"),
-            source: wgpu::ShaderSource::Wgsl(crate::SHADER.into()),
-        });
-        let (vertex_data, index_data) = mesh::cube();
         // Tampons créés puis remplis par la file (et non « mappés à la création ») : c'est la voie
         // la plus sûre sur tous les navigateurs, y compris quand la page est déjà bien occupée.
-        let vertices = filled_buffer(
-            device,
-            queue,
-            "cube:sommets",
-            bytemuck::cast_slice(&vertex_data),
-            wgpu::BufferUsages::VERTEX,
-        );
-        let indices = filled_buffer(
-            device,
-            queue,
-            "cube:indices",
-            bytemuck::cast_slice(&index_data),
-            wgpu::BufferUsages::INDEX,
-        );
-        let uniforms = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("uniformes"),
-            size: std::mem::size_of::<Uniforms>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
+        let meshes = MeshKind::ALL
+            .iter()
+            .map(|&kind| {
+                let (vertices, indices) = mesh::build(kind);
+                GpuMesh {
+                    vertices: filled_buffer(
+                        device,
+                        queue,
+                        "maillage:sommets",
+                        bytemuck::cast_slice(&vertices),
+                        wgpu::BufferUsages::VERTEX,
+                    ),
+                    indices: filled_buffer(
+                        device,
+                        queue,
+                        "maillage:indices",
+                        bytemuck::cast_slice(&indices),
+                        wgpu::BufferUsages::INDEX,
+                    ),
+                    index_count: indices.len() as u32,
+                }
+            })
+            .collect();
+
+        let globals = uniform_buffer(device, "globales", std::mem::size_of::<Globals>());
+        let globals_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("globales"),
+            entries: &[uniform_entry(0)],
         });
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("uniformes"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
-        });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("uniformes"),
-            layout: &layout,
+        let globals_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("globales"),
+            layout: &globals_layout,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
-                resource: uniforms.as_entire_binding(),
+                resource: globals.as_entire_binding(),
             }],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("demo"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
+
+        // La police : une petite image d'un octet par point, lue sans lissage (lettres nettes).
+        let atlas = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("police"),
+            size: wgpu::Extent3d {
+                width: font::ATLAS_WIDTH,
+                height: font::ATLAS_HEIGHT,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("demo"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &[Some(Vertex::layout()), Some(Instance::layout())],
+        queue.write_texture(
+            atlas.as_image_copy(),
+            &font::atlas(),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(font::ATLAS_WIDTH),
+                rows_per_image: Some(font::ATLAS_HEIGHT),
             },
-            primitive: wgpu::PrimitiveState {
-                cull_mode: Some(wgpu::Face::Back),
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: wgpu::MultisampleState {
-                count: sample_count,
-                ..Default::default()
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::REPLACE),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
+            atlas.size(),
+        );
+        let nearest = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("police"),
+            ..Default::default()
         });
-        let (depth, msaa) = Self::targets(device, format, width, height, sample_count);
+        let atlas_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("police"),
+            entries: &[texture_entry(0), sampler_entry(1)],
+        });
+        let atlas_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("police"),
+            layout: &atlas_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(
+                        &atlas.create_view(&Default::default()),
+                    ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&nearest),
+                },
+            ],
+        });
+
+        let post_uniforms = uniform_buffer(device, "effets", std::mem::size_of::<PostUniforms>());
+        let post_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("effets"),
+            entries: &[uniform_entry(0), texture_entry(1), sampler_entry(2)],
+        });
+        let scene_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("scene"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+
+        let scene_pipeline = pipeline(
+            device,
+            PipelineDesc {
+                label: "scene",
+                source: crate::SCENE_SHADER,
+                layouts: &[&globals_layout],
+                buffers: &[Vertex::layout(), Instance::layout()],
+                format: SCENE_FORMAT,
+                samples: sample_count,
+                blend: wgpu::BlendState::REPLACE,
+                cull: Some(wgpu::Face::Back),
+                depth: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+            },
+        );
+        // La couche 2D se dessine par-dessus tout, dans l'ordre des calques, sans profondeur.
+        let overlay_pipeline = pipeline(
+            device,
+            PipelineDesc {
+                label: "couche 2D",
+                source: crate::OVERLAY_SHADER,
+                layouts: &[&globals_layout, &atlas_layout],
+                buffers: &[QuadInstance::layout()],
+                format: SCENE_FORMAT,
+                samples: sample_count,
+                blend: wgpu::BlendState::ALPHA_BLENDING,
+                cull: None,
+                depth: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::Always),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+            },
+        );
+        let post_pipeline = pipeline(
+            device,
+            PipelineDesc {
+                label: "effets",
+                source: crate::POST_SHADER,
+                layouts: &[&post_layout],
+                buffers: &[],
+                format,
+                samples: 1,
+                blend: wgpu::BlendState::REPLACE,
+                cull: None,
+                depth: None,
+            },
+        );
+        let targets = Self::targets(
+            device,
+            &post_layout,
+            &post_uniforms,
+            &scene_sampler,
+            width,
+            height,
+            sample_count,
+        );
         Self {
-            pipeline,
-            vertices,
-            indices,
-            index_count: index_data.len() as u32,
-            instances: instance_buffer(device, MIN_INSTANCES),
-            instance_capacity: MIN_INSTANCES,
-            uniforms,
-            bind_group,
-            depth,
-            msaa,
+            scene_pipeline,
+            overlay_pipeline,
+            post_pipeline,
+            meshes,
+            instances: Growing::new(device, "instances", std::mem::size_of::<Instance>()),
+            quads: Growing::new(device, "couche 2D", std::mem::size_of::<QuadInstance>()),
+            globals,
+            globals_group,
+            atlas_group,
+            post_uniforms,
+            post_layout,
+            scene_sampler,
+            targets,
+            effect: PostEffect::None,
+            intensity: 1.0,
             format,
             sample_count,
             width: width.max(1),
             height: height.max(1),
+            batch: Vec::new(),
+            ranges: Default::default(),
+            quad_data: Vec::new(),
         }
     }
 
     fn targets(
         device: &wgpu::Device,
-        format: wgpu::TextureFormat,
+        post_layout: &wgpu::BindGroupLayout,
+        post_uniforms: &wgpu::Buffer,
+        sampler: &wgpu::Sampler,
         width: u32,
         height: u32,
         samples: u32,
-    ) -> (wgpu::TextureView, Option<wgpu::TextureView>) {
+    ) -> Targets {
         let size = wgpu::Extent3d {
             width: width.max(1),
             height: height.max(1),
             depth_or_array_layers: 1,
         };
-        let texture = |label, format| {
+        let texture = |label, format, samples, usage| {
             device
                 .create_texture(&wgpu::TextureDescriptor {
                     label: Some(label),
@@ -257,15 +549,46 @@ impl Renderer {
                     sample_count: samples,
                     dimension: wgpu::TextureDimension::D2,
                     format,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    usage,
                     view_formats: &[],
                     texture_binding_view_dimension: None,
                 })
                 .create_view(&Default::default())
         };
-        let depth = texture("profondeur", DEPTH_FORMAT);
-        let msaa = (samples > 1).then(|| texture("anticrenelage", format));
-        (depth, msaa)
+        let attachment = wgpu::TextureUsages::RENDER_ATTACHMENT;
+        let depth = texture("profondeur", DEPTH_FORMAT, samples, attachment);
+        let msaa =
+            (samples > 1).then(|| texture("anticrenelage", SCENE_FORMAT, samples, attachment));
+        let scene = texture(
+            "image de la scene",
+            SCENE_FORMAT,
+            1,
+            attachment | wgpu::TextureUsages::TEXTURE_BINDING,
+        );
+        let post_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("effets"),
+            layout: post_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: post_uniforms.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&scene),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(sampler),
+                },
+            ],
+        });
+        Targets {
+            depth,
+            msaa,
+            scene,
+            post_group,
+        }
     }
 
     pub fn size(&self) -> (u32, u32) {
@@ -282,59 +605,141 @@ impl Renderer {
         if (width, height) == (self.width, self.height) {
             return;
         }
-        (self.depth, self.msaa) =
-            Self::targets(device, self.format, width, height, self.sample_count);
+        self.targets = Self::targets(
+            device,
+            &self.post_layout,
+            &self.post_uniforms,
+            &self.scene_sampler,
+            width,
+            height,
+            self.sample_count,
+        );
         self.width = width;
         self.height = height;
     }
 
-    /// Nombre d'instances que le tampon actuel peut contenir.
-    pub fn instance_capacity(&self) -> usize {
-        self.instance_capacity
+    /// Choisit l'effet d'image et son intensité (de 0 à 1).
+    pub fn set_effect(&mut self, effect: PostEffect, intensity: f32) {
+        self.effect = effect;
+        self.intensity = if intensity.is_finite() {
+            intensity.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
     }
 
-    /// Dessine une image des `instances` (des cubes) dans `target` (même taille que le moteur),
-    /// en un seul appel de dessin.
+    pub fn effect(&self) -> (PostEffect, f32) {
+        (self.effect, self.intensity)
+    }
+
+    /// Nombre d'objets 3D que le tampon actuel peut contenir.
+    pub fn instance_capacity(&self) -> usize {
+        self.instances.capacity
+    }
+
+    /// Range les objets par forme : un appel de dessin par forme présente.
+    fn batch(&mut self, frame: &FrameData) {
+        let mut counts = [0u32; MeshKind::ALL.len()];
+        for item in &frame.items {
+            counts[item.mesh.index()] += 1;
+        }
+        let mut start = 0;
+        let mut next = [0u32; MeshKind::ALL.len()];
+        for (k, count) in counts.iter().enumerate() {
+            self.ranges[k] = start..start + count;
+            next[k] = start;
+            start += count;
+        }
+        self.batch.clear();
+        self.batch.resize(frame.items.len(), Instance::zeroed());
+        for item in &frame.items {
+            let slot = &mut next[item.mesh.index()];
+            let m = item.material;
+            self.batch[*slot as usize] = Instance {
+                model: item.model.to_cols_array_2d(),
+                color: [m.color.x, m.color.y, m.color.z, m.specular],
+                params: [m.shininess, m.emissive, f32::from(u8::from(m.unlit)), 0.0],
+            };
+            *slot += 1;
+        }
+    }
+
+    fn overlay(&mut self, frame: &FrameData) {
+        self.quad_data.clear();
+        self.quad_data.extend(frame.quads.iter().map(|q| {
+            let (kind, (cx, cy)) = match q.kind {
+                QuadKind::Rect => (0.0, (0, 0)),
+                QuadKind::Ellipse => (1.0, (0, 0)),
+                QuadKind::Glyph(c) => (2.0, font::cell(c)),
+            };
+            QuadInstance {
+                rect: [q.center.x, q.center.y, q.size.x, q.size.y],
+                params: [q.rotation, kind, cx as f32, cy as f32],
+                color: q.color.to_array(),
+            }
+        }));
+    }
+
+    fn globals(&self, frame: &FrameData) -> Globals {
+        let aspect = self.width as f32 / self.height as f32;
+        let env = frame.environment;
+        let sun = env.sun_direction.normalize_or_zero();
+        let mut g = Globals {
+            view_proj: frame.camera.view_projection(aspect).to_cols_array_2d(),
+            overlay: frame
+                .overlay_camera(aspect)
+                .view_projection(aspect)
+                .to_cols_array_2d(),
+            eye: frame.camera.eye.extend(1.0).to_array(),
+            ambient: env.ambient.extend(0.0).to_array(),
+            sun_dir: sun.extend(0.0).to_array(),
+            sun_color: env.sun_color.extend(0.0).to_array(),
+            counts: [0.0; 4],
+            point_pos: [[0.0; 4]; MAX_POINT_LIGHTS],
+            point_color: [[0.0; 4]; MAX_POINT_LIGHTS],
+        };
+        let lights = &frame.lights[..frame.lights.len().min(MAX_POINT_LIGHTS)];
+        for (k, light) in lights.iter().enumerate() {
+            g.point_pos[k] = light.position.extend(light.range).to_array();
+            g.point_color[k] = light.color.extend(0.0).to_array();
+        }
+        g.counts[0] = lights.len() as f32;
+        g
+    }
+
+    /// Dessine une image de `frame` dans `target` (même taille que le moteur).
     pub fn render(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         target: &wgpu::TextureView,
-        instances: &[Instance],
+        frame: &FrameData,
     ) {
-        if instances.len() > self.instance_capacity {
-            let capacity = instances.len().next_power_of_two();
-            self.instances = instance_buffer(device, capacity);
-            self.instance_capacity = capacity;
-        }
-        if !instances.is_empty() {
-            queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(instances));
-        }
-        let aspect = self.width as f32 / self.height as f32;
-        let light = demo::LIGHT_DIRECTION;
-        let data = Uniforms {
-            view_proj: demo::view_projection(aspect).to_cols_array_2d(),
-            light: [light.x, light.y, light.z, 0.0],
-            params: [
-                if self.format.has_srgb_suffix() {
-                    0.0
-                } else {
-                    1.0
-                },
-                0.0,
-                0.0,
-                0.0,
-            ],
+        self.batch(frame);
+        self.overlay(frame);
+        self.instances
+            .write(device, queue, bytemuck::cast_slice(&self.batch));
+        self.quads
+            .write(device, queue, bytemuck::cast_slice(&self.quad_data));
+        queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&self.globals(frame)));
+        let encode = if self.format.has_srgb_suffix() {
+            0.0
+        } else {
+            1.0
         };
-        queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&data));
+        let post = PostUniforms {
+            params: [self.effect.code(), self.intensity, encode, 0.0],
+        };
+        queue.write_buffer(&self.post_uniforms, 0, bytemuck::bytes_of(&post));
 
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("image"),
         });
         {
-            let (view, resolve_target) = match &self.msaa {
-                Some(msaa) => (msaa, Some(target)),
-                None => (target, None),
+            let t = &self.targets;
+            let (view, resolve_target) = match &t.msaa {
+                Some(msaa) => (msaa, Some(&t.scene)),
+                None => (&t.scene, None),
             };
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("scene"),
@@ -343,14 +748,12 @@ impl Renderer {
                     depth_slice: None,
                     resolve_target,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(crate::clear_color(
-                            self.format.has_srgb_suffix(),
-                        )),
+                        load: wgpu::LoadOp::Clear(crate::clear_color(true)),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.depth,
+                    view: &t.depth,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.0),
                         store: wgpu::StoreOp::Discard,
@@ -361,15 +764,79 @@ impl Renderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            if !instances.is_empty() {
-                pass.set_pipeline(&self.pipeline);
-                pass.set_bind_group(0, &self.bind_group, &[]);
-                pass.set_vertex_buffer(0, self.vertices.slice(..));
-                pass.set_vertex_buffer(1, self.instances.slice(..));
-                pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
-                pass.draw_indexed(0..self.index_count, 0, 0..instances.len() as u32);
+            if !self.batch.is_empty() {
+                pass.set_pipeline(&self.scene_pipeline);
+                pass.set_bind_group(0, &self.globals_group, &[]);
+                pass.set_vertex_buffer(1, self.instances.buffer.slice(..));
+                for (mesh, range) in self.meshes.iter().zip(&self.ranges) {
+                    if range.is_empty() {
+                        continue;
+                    }
+                    pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                    pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint16);
+                    pass.draw_indexed(0..mesh.index_count, 0, range.clone());
+                }
+            }
+            if !self.quad_data.is_empty() {
+                pass.set_pipeline(&self.overlay_pipeline);
+                pass.set_bind_group(0, &self.globals_group, &[]);
+                pass.set_bind_group(1, &self.atlas_group, &[]);
+                pass.set_vertex_buffer(0, self.quads.buffer.slice(..));
+                pass.draw(0..6, 0..self.quad_data.len() as u32);
             }
         }
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("effets"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.post_pipeline);
+            pass.set_bind_group(0, &self.targets.post_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
         queue.submit([encoder.finish()]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layouts_match_the_shaders() {
+        // Le shader lit les globales comme une suite de vec4 et de mat4 : pas de trou possible.
+        assert_eq!(
+            std::mem::size_of::<Globals>(),
+            16 * 4 * 2 + 16 * 5 + 16 * 4 * 2
+        );
+        assert_eq!(std::mem::size_of::<Instance>(), 96);
+        assert_eq!(std::mem::size_of::<QuadInstance>(), 48);
+        // WebGL2 permet 16 entrées de sommets au plus.
+        assert!(Vertex::ATTRIBUTES.len() + Instance::ATTRIBUTES.len() <= 16);
+    }
+
+    #[test]
+    fn effect_codes_match_the_shader() {
+        assert_eq!(PostEffect::default().code(), 0.0);
+        assert_eq!(PostEffect::Monochrome.code(), 1.0);
+    }
+
+    #[test]
+    fn matrices_are_column_major() {
+        let m =
+            engine_core::glam::Mat4::from_translation(engine_core::glam::Vec3::new(1.0, 2.0, 3.0));
+        assert_eq!(m.to_cols_array_2d()[3][..3], [1.0, 2.0, 3.0]);
     }
 }

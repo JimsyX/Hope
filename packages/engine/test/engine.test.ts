@@ -1,17 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
-import { EngineError, looksLikeTestScene, probeGraphics, SCENE_BACKGROUND, startEngine, toEngineError, webgpuSelfTest, type EngineInfo, type EngineModule, type EngineStats, type RawEngine, type Scheduler } from '../src/index.ts';
+import { EngineError, isSceneId, looksLikeTestScene, ORBIT_RADIANS_PER_PIXEL, pinchZoomFactor, wheelZoomFactor, probeGraphics, SCENE_BACKGROUND, startEngine, toEngineError, webgpuSelfTest, type EngineInfo, type EngineModule, type EngineStats, type RawEngine, type Scheduler } from '../src/index.ts';
 
 const INFO: EngineInfo = { version: '0.1.0', api: 'webgpu', adapter: 'test', software: false, mobile: false, compute: true, quality: 'rt-quality', msaa: 4, maxTexture: 8192, format: 'Bgra8Unorm', maxEntities: 50000 };
 
 function fakeRaw(overrides: Partial<RawEngine> = {}) {
   let frames = 0;
-  const calls = { resize: [] as number[][], freed: 0, counts: [] as number[] };
+  const calls = { resize: [] as number[][], freed: 0, counts: [] as number[], scenes: [] as string[], orbits: [] as number[][], zooms: [] as number[], effects: [] as [string, number][] };
   const raw: RawEngine = {
     frame: () => void frames++,
     resize: (w, h, r) => void calls.resize.push([w, h, r]),
     info: () => INFO,
-    stats: (): EngineStats => ({ fps: 60, frameMs: 16.7, frames, skipped: 0, errors: 0, lost: false, width: 1, height: 1, entities: 1, updateMs: 0.1, steps: frames, droppedSteps: 0 }),
+    stats: (): EngineStats => ({ fps: 60, frameMs: 16.7, frames, skipped: 0, errors: 0, lost: false, width: 1, height: 1, entities: 1, updateMs: 0.1, steps: frames, droppedSteps: 0, scene: 'cubes', effect: 'aucun', intensity: 1 }),
     setEntityCount: (n) => (calls.counts.push(n), n),
+    setScene: (id) => (calls.scenes.push(id), 7),
+    orbit: (a, b) => (calls.orbits.push([a, b]), true),
+    zoom: (f) => (calls.zooms.push(f), true),
+    setEffect: (id, i) => void calls.effects.push([id, i]),
     free: () => void calls.freed++,
     capture: async (w, h) => new Uint8Array(w * h * 4).fill(7),
     ...overrides,
@@ -197,5 +201,58 @@ describe('scène (ECS)', () => {
     expect(handle.stopped).toBe(true);
     expect(calls.freed).toBe(1);
     expect(onError.mock.calls[0]?.[0]).toBeInstanceOf(EngineError);
+  });
+
+  it('change de scène, tourne et zoome la caméra, choisit l’effet d’image', async () => {
+    const { raw, calls } = fakeRaw();
+    const handle = await startEngine(canvas, { load: async () => moduleWith(raw), scheduler: manualScheduler().scheduler });
+    expect(handle.setScene('objets')).toBe(7);
+    expect(handle.setScene('inconnue' as 'plan')).toBe(0);
+    expect(calls.scenes).toEqual(['objets']);
+    expect(handle.orbit(10, -5)).toBe(true);
+    expect(calls.orbits[0]![0]).toBeCloseTo(-10 * ORBIT_RADIANS_PER_PIXEL);
+    expect(calls.orbits[0]![1]).toBeCloseTo(-5 * ORBIT_RADIANS_PER_PIXEL);
+    expect(handle.orbit(Number.NaN, 1)).toBe(false);
+    expect(handle.zoom(0.9)).toBe(true);
+    expect(handle.zoom(0)).toBe(false);
+    expect(handle.zoom(Number.POSITIVE_INFINITY)).toBe(false);
+    expect(calls.zooms).toEqual([0.9]);
+    handle.setEffect('noir-et-blanc', 1.7);
+    handle.setEffect('noir-et-blanc', Number.NaN);
+    handle.setEffect('crayonné' as 'aucun', 0.5);
+    expect(calls.effects).toEqual([
+      ['noir-et-blanc', 1],
+      ['noir-et-blanc', 0],
+    ]);
+    handle.stop();
+    expect(handle.setScene('plan')).toBe(0);
+    expect(handle.orbit(1, 1)).toBe(false);
+  });
+
+  it('un plantage pendant l’orbite arrête le moteur proprement', async () => {
+    const onError = vi.fn();
+    const { raw } = fakeRaw({
+      orbit: () => {
+        throw new Error('crashed: orbite');
+      },
+    });
+    const handle = await startEngine(canvas, { load: async () => moduleWith(raw), scheduler: manualScheduler().scheduler, onError });
+    expect(handle.orbit(3, 3)).toBe(false);
+    expect(handle.stopped).toBe(true);
+    expect(onError).toHaveBeenCalledOnce();
+  });
+
+  it('calcule le zoom de la molette et du pincement', () => {
+    expect(wheelZoomFactor(0)).toBe(1);
+    expect(wheelZoomFactor(100)).toBeGreaterThan(1);
+    expect(wheelZoomFactor(-100)).toBeLessThan(1);
+    expect(wheelZoomFactor(1e9)).toBe(wheelZoomFactor(500));
+    expect(wheelZoomFactor(Number.NaN)).toBe(1);
+    expect(pinchZoomFactor(100, 200)).toBe(0.5);
+    expect(pinchZoomFactor(200, 100)).toBe(2);
+    expect(pinchZoomFactor(100, 110)).toBeCloseTo(100 / 110);
+    expect(pinchZoomFactor(0, 100)).toBe(1);
+    expect(isSceneId('plan')).toBe(true);
+    expect(isSceneId('autre')).toBe(false);
   });
 });

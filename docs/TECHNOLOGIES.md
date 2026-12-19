@@ -38,6 +38,8 @@ _Statut : **approuvée** · Rien n'est installé tant que la phase concernée n'
 | **wasm-bindgen** 0.2 | Pont entre le moteur Rust et la page | ✅ Adopté (14a, ADR-116) | 14 | Avec `js-sys`, `web-sys`, `wasm-bindgen-futures`. Version de l'outil liée à `Cargo.lock`. |
 | **naga** 31 | Vérification des nuanceurs | ✅ Adopté (tests seulement) | 14 | Valide le WGSL et vérifie sa traduction en GLSL ES 3.0 (WebGL2). |
 | **bevy_ecs** 0.20 | Entités, composants et systèmes du moteur | ✅ Adopté (14b, ADR-112, ADR-117) | 14 | Utilisé seul, derrière la façade `engine-scene` ; sans réflexion ni exécution parallèle (≈ 0,5 Mo de WebAssembly). Demande Rust 1.95. |
+| **font8x8** 0.3 | Police du texte du moteur | ✅ Adopté (14c, ADR-119) | 14 | Police bitmap 8 × 8 (licence MIT) : ASCII et Latin-1, accents du français compris ; intégrée, aucun fichier à charger. |
+| **png** 0.18 | Images de référence du moteur | ✅ Adopté (tests seulement, 14c) | 14 | Lit et écrit les images de référence comparées au pixel. |
 
 ## Outils déjà présents, conservés
 

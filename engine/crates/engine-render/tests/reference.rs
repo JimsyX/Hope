@@ -1,0 +1,163 @@
+//! Scènes de référence comparées au pixel (critère de sortie de la phase 14c) : la scène 3D
+//! « objets » et la scène 2D « plan » sont dessinées puis comparées à des images enregistrées
+//! dans `tests/reference/`.
+//!
+//! Deux pilotes ne donnent jamais exactement les mêmes pixels (arrondis, bords des triangles) :
+//! on tolère un petit écart par point et une très petite part de points différents. Une vraie
+//! régression (une forme qui manque, une lumière fausse, du texte décalé) dépasse largement ces
+//! seuils.
+//!
+//! Pour refaire les images après un changement voulu : `ENGINE_UPDATE_REFERENCE=1 cargo test`.
+//! En cas d'échec, l'image obtenue est écrite dans `target/reference/` pour la regarder.
+
+mod common;
+
+use std::path::PathBuf;
+
+use common::{Image, Options, draw, gpu};
+use engine_core::frame::FrameData;
+use engine_scene::{Scene, demo};
+
+const W: u32 = 320;
+const H: u32 = 200;
+/// Écart toléré par composante (sur 255).
+const TOLERANCE: i32 = 8;
+/// Part maximale de points au-delà de l'écart toléré.
+const MAX_DIFFERING: f32 = 0.01;
+
+fn reference_path(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/reference")
+        .join(format!("{name}.png"))
+}
+
+fn write_png(path: &PathBuf, image: &Image) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let file = std::fs::File::create(path).unwrap();
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), image.width, image.height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().unwrap();
+    writer
+        .write_image_data(image.pixels.as_flattened())
+        .unwrap();
+}
+
+fn read_png(path: &PathBuf) -> Option<Image> {
+    let file = std::fs::File::open(path).ok()?;
+    let mut decoder = png::Decoder::new(std::io::BufReader::new(file));
+    decoder.set_transformations(png::Transformations::EXPAND);
+    let mut reader = decoder.read_info().ok()?;
+    let mut data = vec![0; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut data).ok()?;
+    assert_eq!(
+        info.color_type,
+        png::ColorType::Rgba,
+        "image de référence en RGBA"
+    );
+    let pixels = data[..info.buffer_size()]
+        .chunks_exact(4)
+        .map(|p| [p[0], p[1], p[2], p[3]])
+        .collect();
+    Some(Image {
+        width: info.width,
+        height: info.height,
+        pixels,
+    })
+}
+
+/// Nombre de points dont une composante s'écarte de plus que la tolérance.
+fn differing(a: &Image, b: &Image) -> usize {
+    a.pixels
+        .iter()
+        .zip(&b.pixels)
+        .filter(|(a, b)| {
+            a.iter()
+                .zip(b.iter())
+                .any(|(&x, &y)| (i32::from(x) - i32::from(y)).abs() > TOLERANCE)
+        })
+        .count()
+}
+
+fn scene_frame(which: demo::Demo) -> FrameData {
+    let mut scene = Scene::new();
+    demo::load(&mut scene, which);
+    let mut frame = FrameData::default();
+    scene.frame(&mut frame);
+    frame
+}
+
+fn compare(name: &str, which: demo::Demo) {
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let options = Options {
+        width: W,
+        height: H,
+        ..Default::default()
+    };
+    let image = draw(&gpu, &options, &scene_frame(which));
+    let path = reference_path(name);
+    if std::env::var_os("ENGINE_UPDATE_REFERENCE").is_some() {
+        write_png(&path, &image);
+        eprintln!("image de référence écrite : {}", path.display());
+        return;
+    }
+    let Some(reference) = read_png(&path) else {
+        panic!(
+            "image de référence absente : {} (ENGINE_UPDATE_REFERENCE=1 pour la créer)",
+            path.display()
+        );
+    };
+    assert_eq!(
+        (reference.width, reference.height),
+        (W, H),
+        "taille de la référence"
+    );
+    let differing = differing(&image, &reference);
+    let share = differing as f32 / image.pixels.len() as f32;
+    if share > MAX_DIFFERING {
+        let out = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/reference")
+            .join(format!("{name}.png"));
+        write_png(&out, &image);
+        panic!(
+            "« {name} » diffère de la référence : {differing} points ({:.2} %), image obtenue : {}",
+            share * 100.0,
+            out.display()
+        );
+    }
+    eprintln!("« {name} » : {differing} points au-delà de l'écart toléré");
+}
+
+#[test]
+fn the_3d_reference_scene_matches() {
+    compare("objets", demo::Demo::Objects);
+}
+
+#[test]
+fn the_2d_reference_scene_matches() {
+    compare("plan", demo::Demo::Flat);
+}
+
+#[test]
+fn the_comparison_catches_a_missing_object() {
+    // Sans la sphère rouge, la scène « objets » doit être refusée : la comparaison n'est pas
+    // trop tolérante.
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let options = Options {
+        width: W,
+        height: H,
+        ..Default::default()
+    };
+    let mut frame = scene_frame(demo::Demo::Objects);
+    let full = draw(&gpu, &options, &frame);
+    frame
+        .items
+        .retain(|item| item.mesh != engine_core::frame::MeshKind::Sphere || item.material.unlit);
+    let without = draw(&gpu, &options, &frame);
+    let share = differing(&full, &without) as f32 / full.pixels.len() as f32;
+    assert!(share > MAX_DIFFERING * 2.0, "écart trop faible : {share}");
+}

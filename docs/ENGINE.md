@@ -1,15 +1,20 @@
 # Le moteur graphique de Forge
 
-_Statut : **phases 14a et 14b terminées** (fondations, ECS et boucle de jeu) · Zone : **Builder** (sauf les fichiers de construction, en Core) · Décisions : ADR-111 à ADR-118_
+_Statut : **phases 14a à 14c terminées** (fondations, ECS et boucle de jeu, rendu 3D/2D) · Zone : **Builder** (sauf les fichiers de construction, en Core) · Décisions : ADR-111 à ADR-119_
 
 > **En clair** : un moteur graphique est le programme qui dessine une scène (des objets, une caméra, de la lumière) plusieurs dizaines de fois par seconde. Forge construit le sien, en **Rust**, pour qu'il soit rapide, sûr et identique sur le web, l'ordinateur et Android. Le jeu ou l'application que tu crées avec Forge, et que Boreal lira, tournera sur ce moteur.
 
-## 1. Ce qui existe après 14b
+## 1. Ce qui existe après 14c
 
-- Une **scène d'essai** : de 1 à 10 000 cubes colorés qui tournent, éclairés, sur un fond sombre. Chaque cube est un **objet du jeu** (une entité de l'ECS) mis à jour 60 fois par seconde, et tous sont dessinés en un seul appel à la carte graphique.
+- Trois **scènes d'essai** :
+  - **Cubes** : de 1 à 10 000 cubes colorés qui tournent, éclairés, sur un fond sombre. Chaque cube est un **objet du jeu** (une entité de l'ECS) mis à jour 60 fois par seconde, et tous sont dessinés en un seul appel à la carte graphique.
+  - **Objets 3D** : un sol, une sphère rouge brillante, un cylindre bleu mat, un cube doré qui tourne, le cube d'essai, deux lampes colorées (orange et bleue) et un soleil discret. **Caméra en orbite** : glisser (souris ou doigt) pour tourner autour, molette ou pincement à deux doigts pour zoomer.
+  - **Plan 2D** : un paysage en sprites (rectangles, ellipses, un toit tourné, des nuages transparents, des calques) et du texte accentué (« Forge 2D : été ! »).
 - La page **« Laboratoire moteur »** de Forge (dans le menu, ou Ctrl K puis « webgpu » ; adresse `#/moteur`) :
   - démarrer, mettre en pause, reprendre, arrêter le moteur ;
-  - « Objets dans la scène » : 1, 100, 1 000 ou 10 000 cubes, même pendant que le moteur tourne ;
+  - « Scène » : Cubes, Objets 3D ou Plan 2D, même pendant que le moteur tourne ;
+  - « Objets dans la scène » (scène Cubes) : 1, 100, 1 000 ou 10 000 cubes ;
+  - « Effet d'image » : aucun, ou noir et blanc avec une barre d'**intensité** (0 à 100 %) : c'est l'emplacement des futurs **styles graphiques** (14k) ;
   - **📷 Photo** : le moteur redessine la scène à part et la montre ;
   - « Forcer WebGL2 » : essayer le mode de secours ;
   - « Vérifier WebGPU » : un dessin à part, analysé pixel par pixel ;
@@ -66,6 +71,19 @@ apps/forge-web/src/views/EngineLab.tsx   Page « Laboratoire moteur »
 - **Garde-fou** : au plus 50 000 objets dans une scène (mémoire des téléphones).
 - **Mesuré** : 10 000 objets mis à jour en **0,25 ms par image** (WebAssembly optimisé, ordinateur de la CI), pour un budget d'image de 16,7 ms. Sur téléphone, le Laboratoire affiche cette mesure : c'est le critère de sortie à vérifier sur ton appareil.
 
+## 4 bis. Rendu 3D et 2D (14c)
+
+> **En clair** : la scène décrit **quoi** dessiner (des formes, leurs matières, des lampes, une caméra, des images 2D et du texte) dans une simple liste de données ; le rendu la dessine en trois temps : la 3D, puis la couche 2D par-dessus, puis une passe d'effets qui recopie l'image vers l'écran.
+
+- **Vocabulaire commun** (`engine-core::frame`, `FrameData`) : la scène (ECS) le remplit, le rendu (wgpu) le dessine. Aucun des deux ne connaît l'autre.
+- **Caméras** (`engine-core::camera`) : perspective ou orthographique ; caméra fixe ou **en orbite** (tourner, zoomer, inclinaison bornée pour ne jamais passer sous le sol ou par-dessus la tête, distance bornée).
+- **Formes de base**, d'une unité de côté (mises à la bonne taille par l'échelle de l'objet, différente sur chaque axe si besoin) : cube, sphère, cylindre, plan, et le cube d'essai coloré. Calculées au démarrage : rien à télécharger.
+- **Matériaux** : couleur, reflets (force et finesse), lumière propre (écran, lampe), ou couleur sans éclairage.
+- **Lumières** : ambiante, soleil (direction et couleur) et jusqu'à **4 lampes** (portée, atténuation douce). Modèle d'éclairage de Blinn-Phong, couleurs calculées en linéaire.
+- **2D** : rectangles, ellipses aux bords adoucis, rotation, transparence, **calques** (du plus bas au plus haut) ; texte avec une police bitmap intégrée de 8 × 8 points (`font8x8`, 192 caractères : ASCII et Latin-1, donc les accents du français ; un caractère inconnu s'affiche « ? »). La caméra 2D montre toujours toute une zone (16 × 10 unités par défaut) : sur un téléphone en hauteur, elle recule au lieu de couper.
+- **Passe d'effets** : la scène est d'abord dessinée dans une image intermédiaire, puis recopiée vers l'écran avec un **effet** et son **intensité** (effet d'essai : noir et blanc). C'est là que viendront les styles animé, crayonné, comics, réaliste (14k).
+- **Appels de dessin** : un par forme présente (instances), plus un pour toute la couche 2D et un pour les effets. 10 000 cubes restent un seul appel.
+
 ## 5. Principe « Android à égalité »
 
 Tu veux créer et publier autant que possible depuis **toutes** les versions, Android compris (ADR-115). Cinq règles :
@@ -90,7 +108,7 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
 |---|---|---|
 | **14a · Fondations** ✅ | Espace Rust, wgpu, WebAssembly, scène d'essai, Laboratoire moteur, profils de qualité, CI | Le cube s'affiche sur le web, l'ordinateur et Android ; rendu vérifié au pixel (carte logicielle) |
 | **14b · ECS et boucle de jeu** ✅ | `bevy_ecs` derrière une façade, entités/composants, pas de temps fixe, dessin par instances | 10 000 entités mises à jour dans le budget d'une image (0,25 ms mesurées en CI ; téléphone à vérifier) |
-| 14c · Rendu 3D/2D | Caméras, matériaux, lumières, sprites, texte | Scène 3D et scène 2D de référence comparées au pixel |
+| **14c · Rendu 3D/2D** ✅ | Caméras (orbite), formes de base, matériaux, lumières, sprites, texte, passe d'effets | Scène 3D et scène 2D de référence comparées au pixel (Vulkan et OpenGL logiciels, 0 point hors tolérance) |
 | 14d · Ressources en Rust | Images, modèles glTF, sons ; cache ; budgets | Chargement sans blocage, limites de taille respectées |
 | 14e · Éditeur de scène | Placer, déplacer, sélectionner (souris **et** tactile), annuler | Une scène créée au doigt sur Android est identique à celle de l'ordinateur |
 | 14f · Conception 3D, niveau 1 | Écrire un objet → recette vérifiée (parties, dimensions réelles en cm, matières) par l'IA locale ou des règles → objet construit par des modèles paramétriques ; collection d'objets ; page de l'objet avec grande vue 3D orbitale | « une chaise en bois » donne une chaise aux dimensions réelles, hors ligne, sur Android comme sur ordinateur |
@@ -112,7 +130,7 @@ Dans **Conception 3D**, on écrit un objet (« une chaise en bois ») et Forge l
 | Styles et intensité | Effets d'écran (aplats et contours, hachures, trame et contours épais, matériaux physiques) mélangés au rendu normal selon l'intensité ; compatibles WebGL2 | 14k |
 | Haute fidélité (**niveau 2**) | Générateur IA « texte → 3D » : sur un ordinateur avec une bonne carte graphique, ou dans le nuage **avec ton autorisation** (Android : nuage seulement) ; le modèle obtenu est importé en glTF | Plus tard, après mesure de la qualité des générateurs |
 
-Préparé dès 14c : une caméra orbitale autour d'un objet et un point d'accroche pour les effets d'écran (où se brancheront les styles).
+Fait en 14c : la caméra orbitale (doigt et souris) et la passe d'effets avec intensité, où se brancheront les styles.
 
 ## 8. Plateformes
 
@@ -129,16 +147,17 @@ La CSP de l'application n'a pas changé : elle autorisait déjà le WebAssembly 
 
 ## 9. Comment c'est testé
 
-- **Rust sans carte** (`engine-core`, `engine-scene`) : capacités, qualité, horloge, pas fixe (60, 120 et 30 images par seconde, longue pause, valeurs invalides), caméra (le cube et toute la grille restent visibles) ; scène : créer, retirer, identifiants périmés, rotation exacte, mêmes pas = même scène, limite de 50 000 objets, 10 000 objets qui tournent tous.
-- **Rust avec une vraie carte** (`engine-render/tests/offscreen.rs`) : la scène est dessinée à 96 × 64, puis relue pixel par pixel : cube sur fond, sRGB manuel identique à une cible sRGB, MSAA, cube qui bouge, scène vide, grille de 100 cubes (des cubes dans les quatre quarts), 10 000 cubes, teinte appliquée. Dans la CI, la carte est **lavapipe** (Vulkan logiciel) et le test échoue si aucune carte n'est trouvée (`ENGINE_REQUIRE_GPU=1`).
-- **Nuanceur** : validé par naga et traduit en GLSL ES 3.0.
-- **Façade TypeScript** (Vitest) : boucle, pause, arrêt, plantage, photo, WebGL2 forcé, messages d'erreur.
-- **Navigateur** (Playwright, projet `engine`, carte logicielle SwiftShader) : démarrer, pause, reprendre, arrêter ; WebGL2 forcé (capture d'écran et photo analysées) ; 10 000 objets (mise à jour sous 4 ms, cubes dans les quatre quarts de l'image, retour à un cube sans redémarrer) ; repli WebGL2 quand `navigator.gpu` manque ; vérification WebGPU ; accès par la palette.
+- **Rust sans carte** (`engine-core`, `engine-scene`) : capacités, qualité, horloge, pas fixe (60, 120 et 30 images par seconde, longue pause, valeurs invalides), caméras (orbite bornée, valeurs invalides, zone 2D toujours visible), caméra d'essai (le cube et toute la grille restent visibles) ; scène : créer, retirer, identifiants périmés, rotation exacte, mêmes pas = même scène, limite de 50 000 objets, 10 000 objets qui tournent tous, matériaux, limite de lampes, sprites et texte (calques, accents, échelle, rotation), scènes d'essai complètes et visibles ; maillages (triangles vers l'extérieur, une unité de côté, normales unitaires) ; police (accents dessinés, caractère inconnu → « ? »).
+- **Rust avec une vraie carte** (`engine-render/tests/offscreen.rs`) : la scène est dessinée à 96 × 64, puis relue pixel par pixel : cube sur fond, sRGB manuel identique à une cible sRGB, MSAA, cube qui bouge, scène vide, grille de 100 cubes (des cubes dans les quatre quarts), 10 000 cubes, couleur du matériau, chaque forme, lampe (éclaire à portée, plus au-delà), reflets, sans éclairage et lumière propre, rectangle à la bonne taille, calques et transparence (mélange exact), ellipse ronde, lettres et accent, 2D par-dessus la 3D, effet et intensité.
+- **Scènes de référence** (`engine-render/tests/reference.rs`) : « objets » et « plan » dessinées à 320 × 200 et comparées aux images de `tests/reference/` (au plus 8/255 d'écart par point, au plus 1 % de points différents ; mesuré : 0 point hors tolérance en Vulkan comme en OpenGL). Un test vérifie que la comparaison refuse bien la scène privée de sa sphère. Après un changement voulu : `ENGINE_UPDATE_REFERENCE=1 cargo test`. Dans la CI, la carte est **lavapipe** (Vulkan logiciel) et le test échoue si aucune carte n'est trouvée (`ENGINE_REQUIRE_GPU=1`).
+- **Nuanceurs** (3D, couche 2D, effets) : validés par naga et traduits en GLSL ES 3.0.
+- **Façade TypeScript** (Vitest) : boucle, pause, arrêt, plantage, photo, WebGL2 forcé, messages d'erreur, choix de scène, orbite, zoom (molette et pincement), effet et intensité bornée.
+- **Navigateur** (Playwright, projet `engine`, carte logicielle SwiftShader) : démarrer, pause, reprendre, arrêter ; WebGL2 forcé (capture d'écran et photo analysées) ; 10 000 objets (mise à jour sous 4 ms, cubes dans les quatre quarts de l'image, retour à un cube sans redémarrer) ; Objets 3D (sphère rouge visible, orbite à la souris, zoom à la molette) ; Plan 2D (sol, soleil et texte aux bonnes places, noir et blanc à 100 % puis couleurs revenues à 0 %) ; repli WebGL2 quand `navigator.gpu` manque ; vérification WebGPU ; accès par la palette.
 - **Limite connue** : dans Chromium **sans écran**, configurer un canvas WebGPU détruit la carte virtuelle. Le test WebGPU dessine donc **hors écran** (« Vérifier WebGPU »). Sur un vrai appareil, le canvas WebGPU fonctionne normalement ; c'est à vérifier sur ton téléphone et ton ordinateur.
 
 ## 10. Budgets et construction
 
-- WebAssembly : **4 Mio au maximum** (vérifié par `build.mjs`) ; actuellement ≈ 2,9 Mo (≈ 970 Ko compressé), dont ≈ 0,5 Mo pour l'ECS.
+- WebAssembly : **4 Mio au maximum** (vérifié par `build.mjs`) ; actuellement ≈ 2,9 Mo (≈ 1,0 Mo compressé), dont ≈ 0,5 Mo pour l'ECS et ≈ 70 Ko pour le rendu 14c (police comprise).
 - `pnpm engine:build` construit le moteur ; `pnpm test:engine` lance les tests Rust.
 - Le dossier `packages/engine/pkg/` n'est **pas versionné** : la CI le construit avec l'action `.github/actions/engine` (même version de `wasm-bindgen` que `Cargo.lock`, vérifiée).
 - Outils nécessaires en local : Rust (cible `wasm32-unknown-unknown`) et `wasm-bindgen-cli` à la version de `Cargo.lock`. Sans eux, Forge fonctionne ; seul le Laboratoire affiche « Le moteur n'est pas construit ».

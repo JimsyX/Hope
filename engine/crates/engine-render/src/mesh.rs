@@ -1,6 +1,8 @@
-//! Maillages : les sommets envoyés à la carte graphique.
+//! Maillages : les sommets envoyés à la carte graphique. Les formes de base (phase 14c) sont
+//! calculées au démarrage : rien à télécharger.
 
 use bytemuck::{Pod, Zeroable};
+use engine_core::frame::MeshKind;
 
 /// Un sommet : position, direction de la face (normale) et couleur linéaire.
 #[repr(C)]
@@ -27,45 +29,50 @@ impl Vertex {
 /// Une face : normale, axe « droite », axe « haut », couleur.
 type Face = ([f32; 3], [f32; 3], [f32; 3], [f32; 3]);
 
-/// Un cube d'une unité de côté, centré, avec une couleur par face (couleurs de l'écosystème).
-pub fn cube() -> (Vec<Vertex>, Vec<u16>) {
+/// Un maillage : sommets et indices (trois par triangle, sens inverse des aiguilles d'une montre
+/// vu de l'extérieur).
+pub type MeshData = (Vec<Vertex>, Vec<u16>);
+
+const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
+
+/// Le maillage d'une forme de base (voir [`MeshKind`] pour leurs tailles).
+pub fn build(kind: MeshKind) -> MeshData {
+    match kind {
+        MeshKind::ColorCube => color_cube(),
+        MeshKind::Cube => box_with(|_| WHITE),
+        MeshKind::Sphere => sphere(32, 16),
+        MeshKind::Cylinder => cylinder(32),
+        MeshKind::Plane => plane(),
+    }
+}
+
+/// Le cube d'essai des phases 14a et 14b, une couleur par face (couleurs de l'écosystème).
+pub fn color_cube() -> MeshData {
+    const COLORS: [[f32; 3]; 6] = [
+        [0.95, 0.40, 0.10],
+        [0.10, 0.45, 0.95],
+        [0.20, 0.80, 0.45],
+        [0.85, 0.20, 0.55],
+        [0.95, 0.80, 0.20],
+        [0.45, 0.30, 0.90],
+    ];
+    box_with(|face| COLORS[face])
+}
+
+/// Un cube d'une unité de côté, centré, avec la couleur de chaque face.
+fn box_with(color: impl Fn(usize) -> [f32; 3]) -> MeshData {
     let faces: [Face; 6] = [
-        (
-            [0.0, 0.0, 1.0],
-            [1.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0],
-            [0.95, 0.40, 0.10],
-        ),
+        ([0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], color(0)),
         (
             [0.0, 0.0, -1.0],
             [-1.0, 0.0, 0.0],
             [0.0, 1.0, 0.0],
-            [0.10, 0.45, 0.95],
+            color(1),
         ),
-        (
-            [1.0, 0.0, 0.0],
-            [0.0, 0.0, -1.0],
-            [0.0, 1.0, 0.0],
-            [0.20, 0.80, 0.45],
-        ),
-        (
-            [-1.0, 0.0, 0.0],
-            [0.0, 0.0, 1.0],
-            [0.0, 1.0, 0.0],
-            [0.85, 0.20, 0.55],
-        ),
-        (
-            [0.0, 1.0, 0.0],
-            [1.0, 0.0, 0.0],
-            [0.0, 0.0, -1.0],
-            [0.95, 0.80, 0.20],
-        ),
-        (
-            [0.0, -1.0, 0.0],
-            [1.0, 0.0, 0.0],
-            [0.0, 0.0, 1.0],
-            [0.45, 0.30, 0.90],
-        ),
+        ([1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0], color(2)),
+        ([-1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0], color(3)),
+        ([0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0], color(4)),
+        ([0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], color(5)),
     ];
     let mut vertices = Vec::with_capacity(24);
     let mut indices = Vec::with_capacity(36);
@@ -82,6 +89,106 @@ pub fn cube() -> (Vec<Vertex>, Vec<u16>) {
         indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
     }
     (vertices, indices)
+}
+
+/// Une sphère de 1 de diamètre : `segments` tranches autour, `rings` bandes du pôle sud au
+/// pôle nord.
+pub fn sphere(segments: u16, rings: u16) -> MeshData {
+    let mut vertices = Vec::new();
+    for ring in 0..=rings {
+        let phi = std::f32::consts::PI * f32::from(ring) / f32::from(rings);
+        let (y, r) = (-phi.cos(), phi.sin());
+        for seg in 0..=segments {
+            let theta = std::f32::consts::TAU * f32::from(seg) / f32::from(segments);
+            let n = [r * theta.sin(), y, r * theta.cos()];
+            vertices.push(Vertex {
+                position: n.map(|c| c * 0.5),
+                normal: n,
+                color: WHITE,
+            });
+        }
+    }
+    let row = segments + 1;
+    let mut indices = Vec::new();
+    for ring in 0..rings {
+        for seg in 0..segments {
+            let a = ring * row + seg;
+            let (b, c, d) = (a + 1, a + row, a + row + 1);
+            // Aux pôles, une seule rangée de triangles (pas de triangles aplatis).
+            if ring > 0 {
+                indices.extend_from_slice(&[a, b, d]);
+            }
+            if ring + 1 < rings {
+                indices.extend_from_slice(&[a, d, c]);
+            }
+        }
+    }
+    (vertices, indices)
+}
+
+/// Un cylindre debout de 1 de diamètre et de 1 de haut, centré, fermé en haut et en bas.
+pub fn cylinder(segments: u16) -> MeshData {
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
+    let around = |seg: u16| {
+        let theta = std::f32::consts::TAU * f32::from(seg) / f32::from(segments);
+        (theta.sin(), theta.cos())
+    };
+    // Le côté : deux sommets (bas, haut) par tranche, normale vers l'extérieur.
+    for seg in 0..=segments {
+        let (x, z) = around(seg);
+        for y in [-0.5, 0.5] {
+            vertices.push(Vertex {
+                position: [x * 0.5, y, z * 0.5],
+                normal: [x, 0.0, z],
+                color: WHITE,
+            });
+        }
+    }
+    for seg in 0..segments {
+        let a = seg * 2;
+        indices.extend_from_slice(&[a, a + 2, a + 3, a, a + 3, a + 1]);
+    }
+    // Les deux disques.
+    for (y, ny) in [(0.5, 1.0), (-0.5, -1.0)] {
+        let centre = vertices.len() as u16;
+        let normal = [0.0, ny, 0.0];
+        vertices.push(Vertex {
+            position: [0.0, y, 0.0],
+            normal,
+            color: WHITE,
+        });
+        for seg in 0..=segments {
+            let (x, z) = around(seg);
+            vertices.push(Vertex {
+                position: [x * 0.5, y, z * 0.5],
+                normal,
+                color: WHITE,
+            });
+        }
+        for seg in 0..segments {
+            let (a, b) = (centre + 1 + seg, centre + 2 + seg);
+            if ny > 0.0 {
+                indices.extend_from_slice(&[centre, a, b]);
+            } else {
+                indices.extend_from_slice(&[centre, b, a]);
+            }
+        }
+    }
+    (vertices, indices)
+}
+
+/// Un carré de 1 × 1 couché sur le sol (y = 0), face vers le haut.
+pub fn plane() -> MeshData {
+    let corners = [[-0.5, 0.5], [0.5, 0.5], [0.5, -0.5], [-0.5, -0.5]];
+    let vertices = corners
+        .map(|[x, z]| Vertex {
+            position: [x, 0.0, z],
+            normal: [0.0, 1.0, 0.0],
+            color: WHITE,
+        })
+        .to_vec();
+    (vertices, vec![0, 1, 2, 0, 2, 3])
 }
 
 #[cfg(test)]
@@ -104,7 +211,7 @@ mod tests {
 
     #[test]
     fn a_cube_has_six_faces_of_two_triangles() {
-        let (v, i) = cube();
+        let (v, i) = color_cube();
         assert_eq!(v.len(), 24);
         assert_eq!(i.len(), 36);
         assert!(i.iter().all(|&k| (k as usize) < v.len()));
@@ -113,12 +220,51 @@ mod tests {
 
     #[test]
     fn triangles_face_outwards_counter_clockwise() {
-        let (v, i) = cube();
-        for t in i.chunks(3) {
-            let (a, b, c) = (v[t[0] as usize], v[t[1] as usize], v[t[2] as usize]);
-            let face = cross(sub(b.position, a.position), sub(c.position, a.position));
-            assert!(dot(face, a.normal) > 0.0, "triangle à l'envers : {t:?}");
-            assert!(dot(a.position, a.normal) > 0.0, "normale vers l'intérieur");
+        for kind in MeshKind::ALL {
+            let (v, i) = build(kind);
+            assert_eq!(i.len() % 3, 0);
+            assert!(i.iter().all(|&k| (k as usize) < v.len()), "{kind:?}");
+            for t in i.chunks(3) {
+                let (a, b, c) = (v[t[0] as usize], v[t[1] as usize], v[t[2] as usize]);
+                let face = cross(sub(b.position, a.position), sub(c.position, a.position));
+                let centre =
+                    [0, 1, 2].map(|k| (a.position[k] + b.position[k] + c.position[k]) / 3.0);
+                assert!(dot(face, face) > 1e-10, "{kind:?} : triangle aplati {t:?}");
+                assert!(
+                    dot(face, a.normal) > 0.0,
+                    "{kind:?} : triangle à l'envers {t:?}"
+                );
+                if kind != MeshKind::Plane {
+                    assert!(dot(centre, face) > 0.0, "{kind:?} : face vers l'intérieur");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn shapes_measure_one_unit() {
+        for kind in MeshKind::ALL {
+            let (v, _) = build(kind);
+            for axis in 0..3 {
+                let min = v.iter().map(|x| x.position[axis]).fold(f32::MAX, f32::min);
+                let max = v.iter().map(|x| x.position[axis]).fold(f32::MIN, f32::max);
+                let expected = if kind == MeshKind::Plane && axis == 1 {
+                    0.0
+                } else {
+                    1.0
+                };
+                assert!(
+                    (max - min - expected).abs() < 1e-5,
+                    "{kind:?} axe {axis} : {}",
+                    max - min
+                );
+            }
+            for x in &v {
+                assert!(
+                    (dot(x.normal, x.normal) - 1.0).abs() < 1e-5,
+                    "{kind:?} : normale"
+                );
+            }
         }
     }
 

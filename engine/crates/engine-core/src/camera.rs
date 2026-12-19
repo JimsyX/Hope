@@ -1,0 +1,261 @@
+//! Les caméras (phase 14c) : d'où l'on regarde la scène, et comment.
+//!
+//! - **Perspective** (3D) : ce qui est loin paraît plus petit, comme dans la vraie vie.
+//! - **Orthographique** (2D, plans techniques) : pas d'effet de distance ; la hauteur visible est
+//!   fixée en unités de la scène.
+//! - **Orbite** : une caméra qui tourne autour d'un point, au doigt ou à la souris. C'est la vue
+//!   des pages d'objet de Conception 3D et de l'éditeur de scène.
+//!
+//! Convention : profondeur de 0 à 1 et axe Y vers le haut (« directx » dans glam), celle de wgpu.
+
+use glam::camera::rh::{proj::directx, view};
+use glam::{Mat4, Vec3};
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Projection {
+    Perspective {
+        fov_y_degrees: f32,
+        near: f32,
+        far: f32,
+    },
+    Orthographic {
+        /// Hauteur visible, en unités de la scène ; la largeur suit le format de l'écran.
+        height: f32,
+        near: f32,
+        far: f32,
+    },
+}
+
+impl Projection {
+    pub const fn perspective(fov_y_degrees: f32) -> Self {
+        Self::Perspective {
+            fov_y_degrees,
+            near: 0.1,
+            far: 100.0,
+        }
+    }
+
+    pub const fn orthographic(height: f32) -> Self {
+        Self::Orthographic {
+            height,
+            near: -100.0,
+            far: 100.0,
+        }
+    }
+
+    pub fn matrix(&self, aspect: f32) -> Mat4 {
+        let aspect = if aspect.is_finite() && aspect > 0.0 {
+            aspect
+        } else {
+            1.0
+        };
+        match *self {
+            Self::Perspective {
+                fov_y_degrees,
+                near,
+                far,
+            } => {
+                let fov = fov_y_degrees.clamp(1.0, 170.0).to_radians();
+                directx::perspective(fov, aspect, near.max(1e-4), far.max(near + 1e-3))
+            }
+            Self::Orthographic { height, near, far } => {
+                let h = if height.is_finite() && height > 0.0 {
+                    height / 2.0
+                } else {
+                    1.0
+                };
+                let w = h * aspect;
+                directx::orthographic(-w, w, -h, h, near, far.max(near + 1e-3))
+            }
+        }
+    }
+}
+
+/// Une caméra : sa position (`eye`), le point regardé (`target`) et sa projection.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Camera {
+    pub eye: Vec3,
+    pub target: Vec3,
+    pub up: Vec3,
+    pub projection: Projection,
+}
+
+impl Camera {
+    pub fn new(eye: Vec3, target: Vec3, projection: Projection) -> Self {
+        Self {
+            eye,
+            target,
+            up: Vec3::Y,
+            projection,
+        }
+    }
+
+    /// Caméra 2D : regarde le plan Z = 0 de face, `height` unités visibles en hauteur, centre en
+    /// (0, 0), Y vers le haut.
+    pub fn flat(height: f32) -> Self {
+        Self::new(
+            Vec3::new(0.0, 0.0, 10.0),
+            Vec3::ZERO,
+            Projection::orthographic(height),
+        )
+    }
+
+    pub fn view(&self) -> Mat4 {
+        let forward = self.target - self.eye;
+        if !forward.is_finite() || forward.length_squared() < 1e-12 {
+            return Mat4::IDENTITY;
+        }
+        // Regard vertical : l'axe « haut » ne peut pas être parallèle au regard.
+        let up = if forward.normalize().cross(self.up).length_squared() < 1e-8 {
+            Vec3::Z
+        } else {
+            self.up
+        };
+        view::look_at_mat4(self.eye, self.target, up)
+    }
+
+    pub fn view_projection(&self, aspect: f32) -> Mat4 {
+        self.projection.matrix(aspect) * self.view()
+    }
+}
+
+/// Caméra qui tourne autour d'une cible : angle horizontal (`yaw`), angle vertical (`pitch`) et
+/// distance, en radians et en unités de la scène.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Orbit {
+    pub target: Vec3,
+    pub distance: f32,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub min_distance: f32,
+    pub max_distance: f32,
+    pub fov_y_degrees: f32,
+}
+
+/// On ne passe pas exactement au-dessus ni en dessous (l'image se retournerait).
+pub const MAX_PITCH: f32 = 1.45;
+
+impl Orbit {
+    /// Orbite qui part de `eye` et regarde `target`.
+    pub fn looking_at(eye: Vec3, target: Vec3, fov_y_degrees: f32) -> Self {
+        let offset = eye - target;
+        let distance = offset.length().max(1e-3);
+        Self {
+            target,
+            distance,
+            yaw: offset.x.atan2(offset.z),
+            pitch: (offset.y / distance).clamp(-1.0, 1.0).asin(),
+            min_distance: distance * 0.25,
+            max_distance: distance * 4.0,
+            fov_y_degrees,
+        }
+    }
+
+    pub fn eye(&self) -> Vec3 {
+        let (sy, cy) = self.yaw.sin_cos();
+        let (sp, cp) = self.pitch.sin_cos();
+        self.target + Vec3::new(sy * cp, sp, cy * cp) * self.distance
+    }
+
+    /// Tourne la caméra (glisser du doigt ou de la souris). Les valeurs invalides sont ignorées.
+    pub fn rotate(&mut self, d_yaw: f32, d_pitch: f32) {
+        if d_yaw.is_finite() {
+            self.yaw = (self.yaw + d_yaw).rem_euclid(std::f32::consts::TAU);
+        }
+        if d_pitch.is_finite() {
+            self.pitch = (self.pitch + d_pitch).clamp(-MAX_PITCH, MAX_PITCH);
+        }
+    }
+
+    /// Rapproche (`factor` < 1) ou éloigne (`factor` > 1), dans les limites de l'orbite.
+    pub fn zoom(&mut self, factor: f32) {
+        if factor.is_finite() && factor > 0.0 {
+            self.distance = (self.distance * factor).clamp(self.min_distance, self.max_distance);
+        }
+    }
+
+    pub fn camera(&self) -> Camera {
+        Camera::new(
+            self.eye(),
+            self.target,
+            Projection::perspective(self.fov_y_degrees),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::Vec4;
+
+    fn ndc(m: Mat4, p: Vec3) -> Vec3 {
+        let c = m * Vec4::new(p.x, p.y, p.z, 1.0);
+        c.truncate() / c.w
+    }
+
+    #[test]
+    fn the_target_is_in_the_middle_of_the_screen() {
+        let cam = Camera::new(
+            Vec3::new(3.0, 2.0, 5.0),
+            Vec3::ONE,
+            Projection::perspective(50.0),
+        );
+        let p = ndc(cam.view_projection(1.5), Vec3::ONE);
+        assert!(p.x.abs() < 1e-5 && p.y.abs() < 1e-5);
+        assert!((0.0..1.0).contains(&p.z));
+    }
+
+    #[test]
+    fn orthographic_shows_the_requested_height() {
+        let cam = Camera::flat(10.0);
+        let m = cam.view_projection(2.0);
+        let top = ndc(m, Vec3::new(0.0, 5.0, 0.0));
+        let right = ndc(m, Vec3::new(10.0, 0.0, 0.0));
+        assert!((top.y - 1.0).abs() < 1e-5, "{top:?}");
+        assert!((right.x - 1.0).abs() < 1e-5, "{right:?}");
+        assert!((0.0..=1.0).contains(&top.z));
+        // Pas d'effet de distance : un objet plus loin garde sa place.
+        let far = ndc(m, Vec3::new(0.0, 5.0, -50.0));
+        assert!((far.y - top.y).abs() < 1e-5);
+    }
+
+    #[test]
+    fn orbit_starts_where_asked_and_turns_around_the_target() {
+        let eye = Vec3::new(0.0, 1.6, 4.0);
+        let mut orbit = Orbit::looking_at(eye, Vec3::ZERO, 45.0);
+        assert!(orbit.eye().distance(eye) < 1e-4);
+        let d = orbit.distance;
+        orbit.rotate(1.0, 0.3);
+        assert!(
+            (orbit.eye().length() - d).abs() < 1e-4,
+            "la distance ne change pas"
+        );
+        orbit.rotate(0.0, 10.0);
+        assert_eq!(orbit.pitch, MAX_PITCH);
+        orbit.rotate(f32::NAN, f32::INFINITY);
+        assert_eq!(orbit.pitch, MAX_PITCH);
+        assert!(orbit.yaw.is_finite());
+    }
+
+    #[test]
+    fn zoom_stays_within_limits() {
+        let mut orbit = Orbit::looking_at(Vec3::new(0.0, 0.0, 4.0), Vec3::ZERO, 45.0);
+        orbit.zoom(0.01);
+        assert_eq!(orbit.distance, orbit.min_distance);
+        orbit.zoom(1000.0);
+        assert_eq!(orbit.distance, orbit.max_distance);
+        orbit.zoom(-1.0);
+        orbit.zoom(f32::NAN);
+        assert_eq!(orbit.distance, orbit.max_distance);
+    }
+
+    #[test]
+    fn degenerate_cameras_do_not_produce_nan() {
+        let same = Camera::new(Vec3::ONE, Vec3::ONE, Projection::perspective(45.0));
+        assert!(same.view_projection(1.0).is_finite());
+        let straight_down = Camera::new(Vec3::Y * 5.0, Vec3::ZERO, Projection::perspective(45.0));
+        assert!(straight_down.view_projection(1.0).is_finite());
+        let bad = Camera::new(Vec3::Z, Vec3::ZERO, Projection::orthographic(f32::NAN));
+        assert!(bad.view_projection(f32::NAN).is_finite());
+    }
+}

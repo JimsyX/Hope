@@ -1,8 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
 import { decodePng } from './png.ts';
 
-// Laboratoire moteur (phases 14a et 14b) : le moteur Rust + wgpu, compilé en WebAssembly, dessine
-// vraiment, et sa scène (ECS) met à jour jusqu'à 10 000 objets dans le budget d'une image.
+// Laboratoire moteur (phases 14a à 14c) : le moteur Rust + wgpu, compilé en WebAssembly, dessine
+// vraiment ; sa scène (ECS) met à jour jusqu'à 10 000 objets dans le budget d'une image ; les
+// scènes « Objets 3D » (caméra en orbite) et « Plan 2D » (sprites, texte) s'affichent, et la passe
+// d'effets applique son effet avec l'intensité choisie.
 // Ce fichier tourne dans le projet Playwright « engine » : Chromium y a WebGPU grâce au rendu
 // logiciel SwiftShader (voir playwright.config.ts). WebGL2 y est aussi disponible.
 //
@@ -147,6 +149,95 @@ test('sans WebGPU (Linux, anciens téléphones), le moteur passe tout seul à We
   await expect(page.getByText(/Le moteur utilisera WebGL2/)).toBeVisible();
   await page.getByRole('button', { name: 'Démarrer le moteur' }).click();
   await expect(page.locator('canvas.engine-canvas')).toHaveAttribute('data-engine-api', 'webgl2', { timeout: 20_000 });
+  await expectCube(page, true);
+  expect(errors).toEqual([]);
+});
+
+const canvasShot = async (page: Page) => decodePng(await page.locator('canvas.engine-canvas').screenshot());
+type Shot = ReturnType<typeof decodePng>;
+
+/** Nombre de points (un sur deux dans chaque sens) qui vérifient `test` dans la zone donnée (fractions de l'image). */
+function countWhere(image: Shot, test: (p: number[]) => boolean, [x0, y0, x1, y1] = [0, 0, 1, 1]) {
+  let n = 0;
+  for (let y = Math.floor(image.height * y0); y < image.height * y1; y += 2)
+    for (let x = Math.floor(image.width * x0); x < image.width * x1; x += 2) if (test(image.pixel(x, y))) n++;
+  return n;
+}
+
+/** Part des points qui diffèrent nettement entre deux images de même taille. */
+function changed(a: Shot, b: Shot) {
+  let n = 0;
+  let total = 0;
+  for (let y = 0; y < a.height; y += 2)
+    for (let x = 0; x < a.width; x += 2) {
+      total++;
+      if (!close(a.pixel(x, y), b.pixel(x, y), 24)) n++;
+    }
+  return n / total;
+}
+
+async function startOn(page: Page, scene: string) {
+  await page.getByLabel(/Forcer WebGL2/).check();
+  await page.getByTestId('engine-scene').selectOption(scene);
+  await page.getByRole('button', { name: 'Démarrer le moteur' }).click();
+  await expect(page.locator('canvas.engine-canvas')).toHaveAttribute('data-engine-scene', scene, { timeout: 20_000 });
+  await expect.poll(() => frames(page), { timeout: 20_000 }).toBeGreaterThan(5);
+}
+
+const redSphere = (p: number[]) => p[0]! > 120 && p[1]! < 90 && p[2]! < 90;
+
+test('Objets 3D : formes éclairées, caméra en orbite à la souris et zoom à la molette', async ({ page }) => {
+  const errors = watchErrors(page);
+  await open(page);
+  await startOn(page, 'objets');
+  await expect(page.getByTestId('engine-entities')).toHaveText('7');
+  const before = await canvasShot(page);
+  // La sphère rouge brillante est visible, sur un sol plus clair que le fond.
+  expect(countWhere(before, redSphere)).toBeGreaterThan(40);
+  expect(close(before.pixel(12, 12), BACKGROUND, 8)).toBe(true);
+  expect(close(before.pixel(before.width >> 1, Math.floor(before.height * 0.9)), BACKGROUND, 10)).toBe(false);
+
+  // Glisser vers la droite : la caméra tourne autour des objets.
+  const box = (await page.locator('canvas.engine-canvas').boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.5);
+  await page.mouse.down();
+  for (let i = 1; i <= 10; i++) await page.mouse.move(box.x + box.width * (0.3 + i * 0.03), box.y + box.height * 0.5);
+  await page.mouse.up();
+  await expect.poll(async () => changed(before, await canvasShot(page)), { timeout: 10_000 }).toBeGreaterThan(0.05);
+  const turned = await canvasShot(page);
+  expect(countWhere(turned, redSphere)).toBeGreaterThan(20);
+
+  // Molette : la caméra s'approche (les objets grossissent, la sphère rouge aussi).
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -200);
+  await expect.poll(async () => countWhere(await canvasShot(page), redSphere), { timeout: 10_000 }).toBeGreaterThan(countWhere(turned, redSphere) * 1.3);
+  expect(errors).toEqual([]);
+});
+
+test('Plan 2D : sprites, calques et texte ; l’effet noir et blanc suit son intensité', async ({ page }) => {
+  const errors = watchErrors(page);
+  await open(page);
+  await startOn(page, 'plan');
+  await expect(page.getByTestId('engine-entities')).toHaveText('11');
+  const image = await canvasShot(page);
+  const at = (fx: number, fy: number) => image.pixel(Math.floor(image.width * fx), Math.floor(image.height * fy));
+  // Sol vert en bas, soleil jaune à droite, texte blanc en haut à gauche, fond ailleurs.
+  expect(close(at(0.5, 0.95), [70, 160, 90], 12), `sol : ${at(0.5, 0.95)}`).toBe(true);
+  expect(close(at(0.8125, 0.45), [250, 210, 80], 12), `soleil : ${at(0.8125, 0.45)}`).toBe(true);
+  expect(countWhere(image, (p) => close(p, [255, 255, 255], 30), [0.02, 0.02, 0.5, 0.08])).toBeGreaterThan(30);
+  expect(close(at(0.6, 0.15), BACKGROUND, 8)).toBe(true);
+
+  // Noir et blanc à 100 % : plus aucune couleur. À 0 % : les couleurs reviennent.
+  const colourful = (p: number[]) => Math.max(...p) - Math.min(...p) > 30;
+  await page.getByTestId('engine-effect').selectOption('noir-et-blanc');
+  await expect.poll(async () => countWhere(await canvasShot(page), colourful), { timeout: 10_000 }).toBe(0);
+  await page.getByTestId('engine-intensity').fill('0');
+  await expect.poll(async () => countWhere(await canvasShot(page), colourful), { timeout: 10_000 }).toBeGreaterThan(200);
+
+  // Retour aux cubes : la scène d'essai d'origine.
+  await page.getByTestId('engine-effect').selectOption('aucun');
+  await page.getByTestId('engine-scene').selectOption('cubes');
+  await expect(page.getByTestId('engine-entities')).toHaveText('1');
   await expectCube(page, true);
   expect(errors).toEqual([]);
 });

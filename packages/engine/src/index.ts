@@ -1,5 +1,5 @@
 /**
- * @eco/engine — chargeur du moteur graphique de l'écosystème (phases 14a et 14b, ADR-111 à 117).
+ * @eco/engine — chargeur du moteur graphique de l'écosystème (phases 14a à 14c, ADR-111 à 119).
  *
  * Le moteur est écrit en Rust (engine/) et compilé en WebAssembly. Ce paquet ne dessine rien
  * lui-même : il charge le module, démarre le moteur dans un `<canvas>`, fait tourner la boucle
@@ -48,6 +48,43 @@ export interface EngineStats {
   steps: number;
   /** Pas abandonnés parce que l'appareil était en retard. */
   droppedSteps: number;
+  /** Scène d'essai affichée. */
+  scene: SceneId;
+  /** Effet d'image et son intensité (0 à 1). */
+  effect: EffectId;
+  intensity: number;
+}
+
+/** Les scènes d'essai du Laboratoire (engine-scene : demo::Demo). */
+export type SceneId = 'cubes' | 'objets' | 'plan';
+export const SCENES: readonly { id: SceneId; label: string; hint: string }[] = [
+  { id: 'cubes', label: 'Cubes', hint: 'De 1 à 10 000 cubes qui tournent.' },
+  { id: 'objets', label: 'Objets 3D', hint: 'Formes, matériaux et lampes. Glisser pour tourner, molette ou pincement pour zoomer.' },
+  { id: 'plan', label: 'Plan 2D', hint: 'Sprites, calques, transparence et texte.' },
+];
+export const isSceneId = (id: string): id is SceneId => SCENES.some((s) => s.id === id);
+
+/** Les effets d'image de la passe d'effets (engine-render : PostEffect). Les styles graphiques viendront ici. */
+export type EffectId = 'aucun' | 'noir-et-blanc';
+export const EFFECTS: readonly { id: EffectId; label: string }[] = [
+  { id: 'aucun', label: 'Aucun' },
+  { id: 'noir-et-blanc', label: 'Noir et blanc' },
+];
+export const isEffectId = (id: string): id is EffectId => EFFECTS.some((e) => e.id === id);
+
+/** Rotation de la caméra en orbite pour un glissement d'un pixel CSS, en radians. */
+export const ORBIT_RADIANS_PER_PIXEL = 0.008;
+
+/** Facteur de zoom pour un cran de molette (deltaY > 0 : on s'éloigne). */
+export function wheelZoomFactor(deltaY: number): number {
+  if (!Number.isFinite(deltaY)) return 1;
+  return Math.exp(Math.max(-500, Math.min(500, deltaY)) * 0.0015);
+}
+
+/** Facteur de zoom d'un pincement : les doigts s'écartent → on se rapproche. */
+export function pinchZoomFactor(previousDistance: number, distance: number): number {
+  if (!(previousDistance > 0) || !(distance > 0)) return 1;
+  return Math.max(0.5, Math.min(2, previousDistance / distance));
 }
 
 /** Les tailles de scène proposées dans le Laboratoire (engine-scene : demo::COUNTS). */
@@ -67,6 +104,10 @@ export interface RawEngine {
   stats(): EngineStats;
   capture(width: number, height: number): Promise<Uint8Array>;
   setEntityCount(count: number): number;
+  setScene(id: string): number;
+  orbit(dYaw: number, dPitch: number): boolean;
+  zoom(factor: number): boolean;
+  setEffect(id: string, intensity: number): void;
   free(): void;
 }
 
@@ -171,6 +212,14 @@ export interface EngineHandle {
   resize(cssWidth: number, cssHeight: number): void;
   /** Remplace la scène d'essai par `count` cubes ; renvoie le nombre réellement créé. */
   setEntityCount(count: number): number;
+  /** Change de scène d'essai ; renvoie le nombre d'objets créés (0 si refusé). */
+  setScene(id: SceneId): number;
+  /** Tourne la caméra en orbite d'un glissement en pixels CSS ; `false` si la scène n'en a pas. */
+  orbit(dxPixels: number, dyPixels: number): boolean;
+  /** Zoom de la caméra en orbite (`factor` < 1 : plus près) ; `false` si la scène n'en a pas. */
+  zoom(factor: number): boolean;
+  /** Effet d'image et intensité (0 à 1). */
+  setEffect(id: EffectId, intensity: number): void;
   /** Arrête la boucle et libère la mémoire du moteur. Sans effet la deuxième fois. */
   stop(): void;
 }
@@ -262,6 +311,43 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
       } catch (e) {
         crash(e);
         return 0;
+      }
+    },
+    setScene(id) {
+      if (stopped || !isSceneId(id)) return 0;
+      try {
+        return raw.setScene(id);
+      } catch (e) {
+        crash(e);
+        return 0;
+      }
+    },
+    orbit(dx, dy) {
+      if (stopped || !Number.isFinite(dx) || !Number.isFinite(dy)) return false;
+      try {
+        // Glisser vers la droite fait tourner la scène vers la droite (la caméra part à gauche).
+        return raw.orbit(-dx * ORBIT_RADIANS_PER_PIXEL, dy * ORBIT_RADIANS_PER_PIXEL);
+      } catch (e) {
+        crash(e);
+        return false;
+      }
+    },
+    zoom(factor) {
+      if (stopped || !(factor > 0) || !Number.isFinite(factor)) return false;
+      try {
+        return raw.zoom(factor);
+      } catch (e) {
+        crash(e);
+        return false;
+      }
+    },
+    setEffect(id, intensity) {
+      if (stopped || !isEffectId(id)) return;
+      const amount = Number.isFinite(intensity) ? Math.min(1, Math.max(0, intensity)) : 0;
+      try {
+        raw.setEffect(id, amount);
+      } catch (e) {
+        crash(e);
       }
     },
     stop() {
