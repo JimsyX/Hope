@@ -12,6 +12,8 @@
     "build": "pnpm --filter @eco/forge-app build && pnpm --filter @eco/hope build && pnpm --filter @eco/boreal build",
     "build:forge": "pnpm --filter @eco/forge-app build",
     "build:desktop": "pnpm --filter @eco/forge-desktop build",
+    "engine:build": "node packages/engine/scripts/build.mjs",
+    "test:engine": "cargo test --manifest-path engine/Cargo.toml --workspace --locked",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json --noEmit",

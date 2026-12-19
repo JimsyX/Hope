@@ -1,0 +1,29 @@
+# Moteur graphique (phase 14a, docs/ENGINE.md) : compile engine/ (Rust) en WebAssembly dans
+# packages/engine/pkg/, avant toute construction de l'interface de Forge (web, ordinateur, Android).
+# wasm-bindgen est installé à la version exacte de engine/Cargo.lock (binaire précompilé et vérifié).
+name: Moteur graphique (WebAssembly)
+description: Installe la cible WebAssembly et wasm-bindgen, puis compile le moteur (pnpm engine:build).
+runs:
+  using: composite
+  steps:
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: wasm32-unknown-unknown
+    - name: Version de wasm-bindgen (engine/Cargo.lock)
+      id: wasm-bindgen
+      shell: bash
+      run: |
+        version="$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/version = |"/, ""); print; exit }' engine/Cargo.lock)"
+        test -n "$version"
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+    - uses: taiki-e/install-action@v2
+      with:
+        tool: wasm-bindgen@${{ steps.wasm-bindgen.outputs.version }}
+    - uses: actions/cache@v4
+      with:
+        path: engine/target
+        key: engine-wasm-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock') }}-${{ hashFiles('engine/**/*.rs', 'engine/**/*.wgsl', 'engine/**/Cargo.toml') }}
+        restore-keys: engine-wasm-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock') }}-
+    - name: Compilation du moteur
+      shell: bash
+      run: pnpm engine:build

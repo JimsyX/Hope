@@ -83,6 +83,7 @@ forge/                         (racine du monorepo)
 │  ├─ evolution/               Versions, staging, tests de compatibilité, retours arrière (Git)
 │  ├─ storage/                 Adaptateurs : mémoire, IndexedDB, SQLite
 │  ├─ ui/                      Système de design neutre, thèmes par marque
+│  ├─ engine/                  ✅ @eco/engine : façade TypeScript du moteur (chargement, boucle, erreurs)
 │  └─ forge-domain/            ← packages/forge actuel : questionnaire, catalogues, planificateurs
 ├─ intelligence/               Intelligence Hub
 │  ├─ hub/                     Routeur, politique, classification de confidentialité
@@ -94,6 +95,7 @@ forge/                         (racine du monorepo)
 ├─ runtime/
 │  ├─ host/                    ✅ Runtime (@eco/runtime : moteur isolé QuickJS/WebAssembly dans un worker, limites, journal)
 │  └─ crates/forge-runtime/    Exécution isolée côté Rust (desktop) — reportée (voir §4.5)
+├─ engine/                     ✅ Moteur graphique en Rust (engine-core, engine-render, engine-web → WebAssembly), voir ENGINE.md
 ├─ sync/                       ✅ Sync (@eco/sync : paquets, horloges de version, plan, conflits, fusion d'historiques, sauvegarde)
 ├─ brands/
 │  ├─ hope/                    ✅ HOPE : apps/hope-home (données dans l'espace eco:hope, aucune ressource externe)

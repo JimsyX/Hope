@@ -21,6 +21,7 @@ const Assistant = lazy(() => import('./views/Assistant.tsx'));
 const ControlView = lazy(() => import('./views/Control.tsx'));
 const SyncView = lazy(() => import('./views/Sync.tsx'));
 const SelfForge = lazy(() => import('./views/SelfForge.tsx'));
+const EngineLab = lazy(() => import('./views/EngineLab.tsx'));
 
 /** Clé d'une page : change quand on change de page (pas d'onglet), pour rejouer l'entrée en douceur. */
 const pageKey = (r: Route) => (r.name === 'projet' ? `projet:${r.id}` : r.name);
@@ -143,6 +144,7 @@ export default function App() {
               {route.name === 'controle' && <ControlView />}
               {route.name === 'synchronisation' && <SyncView />}
               {route.name === 'forge' && <SelfForge />}
+              {route.name === 'moteur' && <EngineLab />}
             </Suspense>
           </div>
         )}

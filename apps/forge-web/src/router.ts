@@ -12,7 +12,8 @@ export type Route =
   | { name: 'assistant' }
   | { name: 'controle' }
   | { name: 'synchronisation' }
-  | { name: 'forge' };
+  | { name: 'forge' }
+  | { name: 'moteur' };
 
 export function parse(hash: string): Route {
   const [, a, b, c] = hash.replace(/^#/, '').split('/');
@@ -39,6 +40,8 @@ export function parse(hash: string): Route {
       return { name: 'synchronisation' };
     case 'forge':
       return { name: 'forge' };
+    case 'moteur':
+      return { name: 'moteur' };
     default:
       return { name: 'creer' };
   }

@@ -52,6 +52,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
+      # Moteur graphique (14a) : seulement si ce commit le contient (un commit de départ plus ancien n'en a pas).
+      - if: hashFiles('engine/Cargo.lock') != ''
+        uses: ./.github/actions/engine
 
       # Un échec ne s'arrête pas ici : c'est la comparaison qui décide.
       - name: Tests unitaires
@@ -133,6 +136,8 @@ jobs:
           echo "ANDROID_BUILD_TOOLS=$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION" >> "$GITHUB_ENV"
 
       - run: pnpm install --frozen-lockfile
+      - if: hashFiles('engine/Cargo.lock') != ''
+        uses: ./.github/actions/engine
 
       # Une autre application que Forge : autre identifiant (données séparées), autre nom sur le téléphone.
       - name: Application séparée « Forge Lab »
