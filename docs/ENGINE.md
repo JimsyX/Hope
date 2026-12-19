@@ -1,6 +1,6 @@
 # Le moteur graphique de Forge
 
-_Statut : **phases 14a à 14c terminées** (fondations, ECS et boucle de jeu, rendu 3D/2D) · Zone : **Builder** (sauf les fichiers de construction, en Core) · Décisions : ADR-111 à ADR-119_
+_Statut : **phases 14a à 14c terminées** (fondations, ECS et boucle de jeu, rendu 3D/2D) · Zone : **Builder** (sauf les fichiers de construction, en Core) · Décisions : ADR-111 à ADR-120_
 
 > **En clair** : un moteur graphique est le programme qui dessine une scène (des objets, une caméra, de la lumière) plusieurs dizaines de fois par seconde. Forge construit le sien, en **Rust**, pour qu'il soit rapide, sûr et identique sur le web, l'ordinateur et Android. Le jeu ou l'application que tu crées avec Forge, et que Boreal lira, tournera sur ce moteur.
 
@@ -111,7 +111,7 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
 | **14c · Rendu 3D/2D** ✅ | Caméras (orbite), formes de base, matériaux, lumières, sprites, texte, passe d'effets | Scène 3D et scène 2D de référence comparées au pixel (Vulkan et OpenGL logiciels, 0 point hors tolérance) |
 | 14d · Ressources en Rust | Images, modèles glTF, sons ; cache ; budgets | Chargement sans blocage, limites de taille respectées |
 | 14e · Éditeur de scène | Placer, déplacer, sélectionner (souris **et** tactile), annuler | Une scène créée au doigt sur Android est identique à celle de l'ordinateur |
-| 14f · Conception 3D, niveau 1 | Écrire un objet → recette vérifiée (parties, dimensions réelles en cm, matières) par l'IA locale ou des règles → objet construit par des modèles paramétriques ; collection d'objets ; page de l'objet avec grande vue 3D orbitale | « une chaise en bois » donne une chaise aux dimensions réelles, hors ligne, sur Android comme sur ordinateur |
+| 14f · Conception 3D : ton IA architecte | Ta propre IA, sans carte graphique ni Internet : la phrase (ou une photo, par le type d'objet et ses proportions) devient un **plan vérifié** (parties, dimensions réelles en cm, matières) ; l'objet est construit pièce par pièce avec ta **bibliothèque de formes**, que tu enrichis dans Forge ; tes corrections l'améliorent. Collection d'objets ; page de l'objet avec grande vue 3D orbitale. Place prévue pour un affinage par un modèle libre plus tard (chemin C) | « une chaise en bois » donne une chaise aux dimensions réelles, hors ligne, sur Android comme sur ordinateur |
 | 14g · Lecteur universel et format v2 | Format de projet v2, lecteur unique utilisé par Boreal | Un jeu créé dans Forge se lance dans Boreal |
 | 14h · Publication APK | Lecteurs modèles, injection, signature en Rust, permission « Publier » | Un APK publié depuis Android s'installe et se lance |
 | 14i · Logique de jeu | Règles visuelles, puis scripts dans la bulle isolée | Aucun script ne sort de la bulle (tests d'évasion) |
@@ -119,16 +119,16 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
 | 14k · Graphes de nuanceurs, effets et styles | Matériaux visuels, effets d'écran ; **styles graphiques** animé, crayonné, comics, réaliste… avec une barre d'intensité (Conception 3D et jeux) | Repli WebGL2 documenté pour chaque effet |
 | 14l · Exports Windows/Linux et AAB | Moteur natif, AAB pour Google Play | Exécutables et AAB construits par la CI |
 
-## 7 bis. Conception 3D (demande du 19/12/2026, ADR-118)
+## 7 bis. Conception 3D (demande du 19/12/2026, ADR-118 et ADR-120)
 
 Dans **Conception 3D**, on écrit un objet (« une chaise en bois ») et Forge le génère en 3D, le plus fidèlement possible et à sa **taille réelle**. Chaque objet créé rejoint une collection ; en le touchant, sa page s'ouvre avec l'objet en grand, en 3D, en haut ; à côté, un menu de **styles graphiques** (animé, crayonné, comics, réaliste…) avec une **barre d'intensité**.
 
 | Partie | Comment | Quand |
 |---|---|---|
 | Vue 3D de la page | Caméra orbitale (doigt et souris), matériaux, lumières, format glTF | 14c, 14d, 14e |
-| Écrire → objet (**niveau 1**) | L'IA locale (ou des règles, sans IA) transforme la phrase en **recette** : famille d'objet, parties, dimensions en cm, matières et couleurs. La recette est une **donnée validée**, jamais du code. Le moteur construit la forme avec des modèles paramétriques ; une table de dimensions réelles fixe l'échelle de base. Hors ligne, Android compris ; les familles d'objets s'enrichissent avec le temps | 14f |
+| Écrire → objet : **ton IA architecte** (chemin A, choisi le 19/12/2026) | Ta propre IA : elle comprend la phrase (ou, pour une photo, le type d'objet et ses proportions) et en fait un **plan** : famille d'objet, parties, dimensions réelles en cm, matières et couleurs. Le plan est une **donnée validée**, jamais du code. Le moteur construit l'objet pièce par pièce avec **ta bibliothèque de formes** (chaises, tables, maisons, arbres, véhicules…), que tu enrichis toi-même dans Forge ; tes corrections l'améliorent. Gratuite, hors ligne, Android compris, aucune donnée envoyée | 14f |
 | Styles et intensité | Effets d'écran (aplats et contours, hachures, trame et contours épais, matériaux physiques) mélangés au rendu normal selon l'intensité ; compatibles WebGL2 | 14k |
-| Haute fidélité (**niveau 2**) | Générateur IA « texte → 3D » : sur un ordinateur avec une bonne carte graphique, ou dans le nuage **avec ton autorisation** (Android : nuage seulement) ; le modèle obtenu est importé en glTF | Plus tard, après mesure de la qualité des générateurs |
+| Affinage réaliste (**chemin C**, plus tard) | Un modèle libre (par exemple TRELLIS.2, licence MIT) affine la forme et les textures du plan de ton IA architecte, sur une carte graphique ou un serveur que tu acceptes ; jamais sans ton autorisation. Le point de branchement est prévu dès 14f | Quand une carte graphique ou un serveur sera disponible, et sur ta décision |
 
 Fait en 14c : la caméra orbitale (doigt et souris) et la passe d'effets avec intensité, où se brancheront les styles.
 
