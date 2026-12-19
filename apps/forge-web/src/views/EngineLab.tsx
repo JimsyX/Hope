@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Badge, Card } from '../components/ui.tsx';
 import { engineBuilt, loadEngine } from '../engine.ts';
 import { isMobileApp } from '../platform.ts';
+import SceneEditor from './SceneEditor.tsx';
 
 const PHOTO = { width: 240, height: 150 };
 const CHECK = { width: 160, height: 100 };
@@ -27,12 +28,12 @@ function assetDetails(a: AssetInfo): string {
 }
 
 /**
- * Laboratoire moteur (phases 14a à 14d) : le moteur graphique de Forge (Rust + wgpu, en
- * WebAssembly) dessine quatre scènes d'essai : 1 à 10 000 cubes (chacun est un objet de l'ECS mis
+ * Laboratoire moteur (phases 14a à 14e) : le moteur graphique de Forge (Rust + wgpu, en
+ * WebAssembly) dessine cinq scènes d'essai : 1 à 10 000 cubes (chacun est un objet de l'ECS mis
  * à jour 60 fois par seconde), des objets 3D éclairés (caméra en orbite : glisser pour tourner,
- * molette ou pincement pour zoomer), un plan 2D (sprites et texte) et les ressources importées
+ * molette ou pincement pour zoomer), un plan 2D (sprites et texte), les ressources importées
  * (modèles glTF/GLB, images PNG/JPEG, sons WAV/Ogg), décodées par petites étapes sans figer
- * l'image. Un effet d'image, avec son
+ * l'image, et l'éditeur de scène (voir SceneEditor). Un effet d'image, avec son
  * intensité, montre la passe d'effets où viendront les styles graphiques. On voit si l'appareil
  * utilise WebGPU ou WebGL2, la qualité choisie, les images par seconde et le temps de mise à
  * jour. C'est la base des futurs éditeurs de scène et du lecteur Boreal.
@@ -58,6 +59,9 @@ export default function EngineLab() {
   const [assets, setAssets] = useState<AssetInfo[]>([]);
   const [assetNote, setAssetNote] = useState<{ ok: boolean; text: string }>();
   const fileInput = useRef<HTMLInputElement>(null);
+  // Dans l'éditeur, les gestes sur le canvas sont ceux de l'éditeur (SceneEditor).
+  const editing = useRef(false);
+  editing.current = sceneId === 'editeur';
 
   useEffect(() => {
     void probeGraphics().then(setSupport);
@@ -89,6 +93,7 @@ export default function EngineLab() {
       return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
     };
     const down = (e: PointerEvent) => {
+      if (editing.current) return;
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       target.setPointerCapture?.(e.pointerId);
     };
@@ -102,6 +107,7 @@ export default function EngineLab() {
     };
     const up = (e: PointerEvent) => void pointers.delete(e.pointerId);
     const wheel = (e: WheelEvent) => {
+      if (editing.current) return;
       if (engine.zoom(wheelZoomFactor(e.deltaY))) e.preventDefault();
     };
     target.addEventListener('pointerdown', down);
@@ -273,7 +279,7 @@ export default function EngineLab() {
           <div className="engine-view">
             <canvas
               ref={canvas}
-              className={ORBIT_SCENES.includes(sceneId) ? 'engine-canvas engine-orbit' : 'engine-canvas'}
+              className={sceneId === 'editeur' ? 'engine-canvas engine-edit' : ORBIT_SCENES.includes(sceneId) ? 'engine-canvas engine-orbit' : 'engine-canvas'}
               data-engine-scene={stats?.scene ?? ''}
               aria-label="Scène 3D du moteur"
               data-engine-api={info?.api ?? ''}
@@ -335,6 +341,7 @@ export default function EngineLab() {
               </label>
             )}
           </div>
+          {engine && sceneId === 'editeur' && <SceneEditor engine={engine} canvas={canvas} assets={assets} />}
           {engine && sceneId === 'ressources' && (
             <div className="engine-assets" aria-label="Ressources importées">
               <div className="row">

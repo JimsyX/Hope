@@ -9,7 +9,7 @@
 //! Convention : profondeur de 0 à 1 et axe Y vers le haut (« directx » dans glam), celle de wgpu.
 
 use glam::camera::rh::{proj::directx, view};
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Projection {
@@ -117,6 +117,60 @@ impl Camera {
     pub fn view_projection(&self, aspect: f32) -> Mat4 {
         self.projection.matrix(aspect) * self.view()
     }
+
+    /// Le rayon qui part de l'œil et passe par un point de l'écran (`ndc` : de -1 à 1, Y vers le
+    /// haut). Sert à savoir ce qui est sous le doigt ou la souris (éditeur de scène, 14e).
+    pub fn ray(&self, ndc: Vec2, aspect: f32) -> Option<Ray> {
+        if !ndc.is_finite() {
+            return None;
+        }
+        let inverse = self.view_projection(aspect).inverse();
+        let near = inverse.project_point3(ndc.extend(0.0));
+        let far = inverse.project_point3(ndc.extend(1.0));
+        let direction = (far - near).try_normalize()?;
+        near.is_finite().then_some(Ray {
+            origin: near,
+            direction,
+        })
+    }
+
+    /// Où un point de la scène apparaît à l'écran (`ndc`), ou `None` s'il est derrière l'œil.
+    pub fn project(&self, point: Vec3, aspect: f32) -> Option<Vec2> {
+        let clip = self.view_projection(aspect) * point.extend(1.0);
+        (clip.w > 1e-6 && clip.is_finite()).then(|| clip.truncate().truncate() / clip.w)
+    }
+}
+
+/// Une demi-droite : un point de départ et une direction (de longueur 1).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Ray {
+    pub origin: Vec3,
+    pub direction: Vec3,
+}
+
+impl Ray {
+    pub fn at(&self, t: f32) -> Vec3 {
+        self.origin + self.direction * t
+    }
+
+    /// Où le rayon traverse le plan horizontal de hauteur `y` (le sol pour `y` = 0), devant l'œil.
+    pub fn hit_horizontal(&self, y: f32) -> Option<Vec3> {
+        if self.direction.y.abs() < 1e-6 {
+            return None;
+        }
+        let t = (y - self.origin.y) / self.direction.y;
+        (t > 0.0 && t.is_finite()).then(|| self.at(t))
+    }
+
+    /// Où le rayon traverse le plan qui passe par `point` et qui est perpendiculaire à `normal`.
+    pub fn hit_plane(&self, point: Vec3, normal: Vec3) -> Option<Vec3> {
+        let denom = self.direction.dot(normal);
+        if denom.abs() < 1e-6 {
+            return None;
+        }
+        let t = (point - self.origin).dot(normal) / denom;
+        (t > 0.0 && t.is_finite()).then(|| self.at(t))
+    }
 }
 
 /// Caméra qui tourne autour d'une cible : angle horizontal (`yaw`), angle vertical (`pitch`) et
@@ -187,6 +241,45 @@ impl Orbit {
 mod tests {
     use super::*;
     use glam::Vec4;
+
+    #[test]
+    fn a_ray_through_the_middle_goes_to_the_target_and_projects_back() {
+        let cam = Camera::new(
+            Vec3::new(0.0, 3.0, 6.0),
+            Vec3::new(0.0, 0.5, 0.0),
+            Projection::perspective(45.0),
+        );
+        let ray = cam.ray(Vec2::ZERO, 1.5).unwrap();
+        let to_target = (cam.target - ray.origin).normalize();
+        assert!(ray.direction.dot(to_target) > 0.99999, "{ray:?}");
+        // Un point quelconque, projeté à l'écran puis visé : le rayon passe par lui.
+        let p = Vec3::new(1.2, 0.3, -0.7);
+        let at = cam.project(p, 1.5).unwrap();
+        let ray = cam.ray(at, 1.5).unwrap();
+        let closest = ray.at((p - ray.origin).dot(ray.direction));
+        assert!((closest - p).length() < 1e-3, "{closest:?}");
+        // Le sol, sous ce rayon.
+        let floor = cam
+            .ray(Vec2::new(0.0, -0.5), 1.5)
+            .unwrap()
+            .hit_horizontal(0.0)
+            .unwrap();
+        assert!(floor.y.abs() < 1e-5 && floor.z > 0.0, "{floor:?}");
+        // Derrière l'œil : rien.
+        assert_eq!(cam.project(Vec3::new(0.0, 3.0, 20.0), 1.5), None);
+        assert_eq!(cam.ray(Vec2::NAN, 1.5), None);
+    }
+
+    #[test]
+    fn a_ray_misses_planes_behind_or_parallel() {
+        let ray = Ray {
+            origin: Vec3::new(0.0, 1.0, 0.0),
+            direction: Vec3::Y,
+        };
+        assert_eq!(ray.hit_horizontal(0.0), None, "le sol est derrière");
+        assert_eq!(ray.hit_horizontal(3.0), Some(Vec3::new(0.0, 3.0, 0.0)));
+        assert_eq!(ray.hit_plane(Vec3::ZERO, Vec3::X), None, "parallèle");
+    }
 
     fn ndc(m: Mat4, p: Vec3) -> Vec3 {
         let c = m * Vec4::new(p.x, p.y, p.z, 1.0);

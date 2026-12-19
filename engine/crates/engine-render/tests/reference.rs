@@ -201,3 +201,44 @@ fn the_comparison_catches_a_missing_object() {
     let share = differing(&full, &without) as f32 / full.pixels.len() as f32;
     assert!(share > MAX_DIFFERING * 2.0, "écart trop faible : {share}");
 }
+
+/// La scène de l'éditeur (14e) : quatre formes posées avec l'éditeur, la sphère choisie.
+fn editor_frame(selected: bool) -> FrameData {
+    use engine_core::glam::IVec3;
+    use engine_scene::editor::{Editor, EditorView, NoAssets, ObjectKind};
+    let mut scene = Scene::new();
+    demo::load(&mut scene, demo::Demo::Editor);
+    let mut editor = Editor::new();
+    editor
+        .add(ObjectKind::Plane, IVec3::new(-1500, 0, 1000))
+        .unwrap();
+    editor
+        .add(ObjectKind::Cube, IVec3::new(-1500, 0, -500))
+        .unwrap();
+    let sphere = editor.add(ObjectKind::Sphere, IVec3::new(0, 0, 0)).unwrap();
+    let cylinder = editor
+        .add(ObjectKind::Cylinder, IVec3::new(1500, 0, -500))
+        .unwrap();
+    let mut tall = editor.doc().get(cylinder).unwrap().clone();
+    tall.size.y = 2000;
+    tall.yaw = 30;
+    editor.update(tall).unwrap();
+    editor.select(selected.then_some(sphere));
+    let mut view = EditorView::new();
+    view.sync(&editor, &mut scene, &NoAssets, false);
+    let mut frame = FrameData::default();
+    scene.frame(&mut frame);
+    frame
+}
+
+#[test]
+fn the_editor_reference_scene_matches() {
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let image = draw(&gpu, &options(), &editor_frame(true));
+    compare_image("editeur", &image);
+    // Sans objet choisi, le contour manque : la comparaison doit le voir.
+    let plain = draw(&gpu, &options(), &editor_frame(false));
+    assert!(differing(&image, &plain) > 150, "le contour se voit");
+}

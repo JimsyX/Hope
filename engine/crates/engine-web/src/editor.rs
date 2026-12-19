@@ -1,0 +1,491 @@
+//! L'éditeur de scène (14e) vu de la page : des ordres simples, en coordonnées d'écran
+//! normalisées (de -1 à 1, Y vers le haut). La page traduit le doigt et la souris en ces ordres ;
+//! tous les calculs sont faits ici, dans la scène.
+
+use std::collections::BTreeMap;
+
+use engine_assets::{Asset, AssetId, Status};
+use engine_core::camera::Ray;
+use engine_core::glam::{IVec3, Vec2, Vec3};
+use engine_render::UploadedModel;
+use engine_scene::demo;
+use engine_scene::editor::{
+    AssetShape, AssetSource, DocError, Editor, MAX_SIZE_MM, MIN_SIZE_MM, Object, ObjectId,
+    ObjectKind, SceneDoc, Tool,
+};
+use js_sys::{Array, Float32Array, Object as JsObject, Reflect};
+use wasm_bindgen::prelude::*;
+
+use crate::{Engine, fail, set};
+
+/// Taille (plus grande mesure) d'un modèle importé ajouté à la scène, en millimètres.
+pub const ASSET_SIZE_MM: f32 = 1600.0;
+
+/// Un modèle importé envoyé à la carte graphique pour l'éditeur.
+pub struct EditorModel {
+    pub uploaded: UploadedModel,
+    pub min: Vec3,
+    pub max: Vec3,
+}
+
+/// Les modèles de l'éditeur, par clé de contenu.
+#[derive(Default)]
+pub struct EditorModels(pub BTreeMap<String, EditorModel>);
+
+impl AssetSource for EditorModels {
+    fn shape(&self, key: &str) -> Option<AssetShape<'_>> {
+        self.0.get(key).map(|m| AssetShape {
+            pieces: &m.uploaded.pieces,
+            min: m.min,
+            max: m.max,
+        })
+    }
+}
+
+fn doc_error(e: DocError) -> JsError {
+    fail(e.code(), e)
+}
+
+fn hex(color: [u8; 3]) -> String {
+    format!("#{:02x}{:02x}{:02x}", color[0], color[1], color[2])
+}
+
+fn parse_hex(s: &str) -> Option<[u8; 3]> {
+    let s = s.strip_prefix('#')?;
+    if s.len() != 6 || !s.is_ascii() {
+        return None;
+    }
+    let c = |i: usize| u8::from_str_radix(&s[i..i + 2], 16).ok();
+    Some([c(0)?, c(2)?, c(4)?])
+}
+
+fn triple(v: IVec3) -> Array {
+    [v.x, v.y, v.z].iter().map(|&n| JsValue::from(n)).collect()
+}
+
+/// Un objet du document pour la page.
+pub fn object_to_js(o: &Object) -> JsValue {
+    let js = JsObject::new();
+    set(&js, "id", o.id.0);
+    set(&js, "name", o.name.as_str());
+    set(&js, "kind", o.kind.id());
+    if let ObjectKind::Asset { key } = &o.kind {
+        set(&js, "asset", key.as_str());
+    }
+    set(&js, "position", triple(o.position));
+    set(&js, "yaw", o.yaw);
+    set(&js, "size", triple(o.size));
+    set(&js, "color", hex(o.color));
+    js.into()
+}
+
+fn bad(what: &str) -> JsError {
+    fail(
+        "invalid-object",
+        format!("objet de scène illisible : {what}"),
+    )
+}
+
+fn field(js: &JsValue, key: &str) -> Result<JsValue, JsError> {
+    Reflect::get(js, &JsValue::from_str(key)).map_err(|_| bad(key))
+}
+
+/// Un nombre entier (sans partie décimale) qui tient dans un `i32`.
+fn int(v: &JsValue, what: &str) -> Result<i32, JsError> {
+    let n = v.as_f64().ok_or_else(|| bad(what))?;
+    if n.fract() != 0.0 || n < f64::from(i32::MIN) || n > f64::from(i32::MAX) {
+        return Err(bad(what));
+    }
+    Ok(n as i32)
+}
+
+fn read_triple(js: &JsValue, key: &str) -> Result<IVec3, JsError> {
+    let v = field(js, key)?;
+    let a: &Array = v.dyn_ref().ok_or_else(|| bad(key))?;
+    if a.length() != 3 {
+        return Err(bad(key));
+    }
+    Ok(IVec3::new(
+        int(&a.get(0), key)?,
+        int(&a.get(1), key)?,
+        int(&a.get(2), key)?,
+    ))
+}
+
+/// Lit un objet venu de la page (panneau des propriétés, fichier ouvert). Chaque valeur est
+/// revérifiée ici, même si la page l'a déjà fait.
+pub fn object_from_js(js: &JsValue) -> Result<Object, JsError> {
+    if !js.is_object() {
+        return Err(bad("pas un objet"));
+    }
+    let id = int(&field(js, "id")?, "id")?;
+    let id = u32::try_from(id).map_err(|_| bad("id"))?;
+    let name = field(js, "name")?.as_string().ok_or_else(|| bad("name"))?;
+    let kind_id = field(js, "kind")?.as_string().ok_or_else(|| bad("kind"))?;
+    let kind = match kind_id.as_str() {
+        "asset" => ObjectKind::Asset {
+            key: field(js, "asset")?
+                .as_string()
+                .ok_or_else(|| bad("asset"))?,
+        },
+        other => ObjectKind::builtin(other).ok_or_else(|| bad("kind"))?,
+    };
+    let color = field(js, "color")?
+        .as_string()
+        .and_then(|s| parse_hex(&s))
+        .ok_or_else(|| bad("color"))?;
+    let object = Object {
+        id: ObjectId(id),
+        name,
+        kind,
+        position: read_triple(js, "position")?,
+        yaw: int(&field(js, "yaw")?, "yaw")?,
+        size: read_triple(js, "size")?,
+        color,
+    };
+    object.validate().map_err(doc_error)?;
+    Ok(object)
+}
+
+impl Engine {
+    fn aspect(&self) -> f32 {
+        self.config.width as f32 / self.config.height.max(1) as f32
+    }
+
+    /// Le rayon sous un point de l'écran.
+    fn ray(&self, x: f32, y: f32) -> Option<Ray> {
+        self.scene
+            .camera()
+            .camera()
+            .ray(Vec2::new(x, y), self.aspect())
+    }
+
+    fn editing(&self) -> bool {
+        self.demo == demo::Demo::Editor
+    }
+
+    /// Envoie à la carte graphique les modèles que le document désigne et qui sont prêts.
+    /// Renvoie `true` si un nouveau modèle est arrivé.
+    pub(crate) fn editor_models(&mut self) -> bool {
+        let keys: Vec<String> = self
+            .editor
+            .doc()
+            .objects()
+            .iter()
+            .filter_map(|o| match &o.kind {
+                ObjectKind::Asset { key } if !self.models.0.contains_key(key) => Some(key.clone()),
+                _ => None,
+            })
+            .collect();
+        let mut arrived = false;
+        for key in keys {
+            if self.models.0.contains_key(&key) {
+                continue;
+            }
+            if let Some(id) = self.assets.find_key(&key)
+                && self.upload_editor_model(id).is_ok()
+            {
+                arrived = true;
+            }
+        }
+        arrived
+    }
+
+    /// Envoie un modèle prêt à la carte graphique (une seule fois par clé) et renvoie sa clé.
+    fn upload_editor_model(&mut self, id: AssetId) -> Result<String, JsError> {
+        let info = self
+            .assets
+            .info(id)
+            .ok_or_else(|| fail("unknown-asset", "ressource inconnue"))?;
+        if self.models.0.contains_key(&info.key) {
+            return Ok(info.key);
+        }
+        match &info.status {
+            Status::Ready => {}
+            Status::Failed(e) => return Err(fail(e.code(), e)),
+            _ => return Err(fail("not-ready", "la ressource n'est pas encore prête")),
+        }
+        let Some(Asset::Model(model)) = self.assets.get(id) else {
+            return Err(fail(
+                "not-a-model",
+                "seul un modèle 3D peut être placé dans la scène",
+            ));
+        };
+        let uploaded = self
+            .renderer
+            .upload_model(&self.device, &self.queue, &model)
+            .map_err(|e| fail("upload-failed", e))?;
+        self.assets.retain(id);
+        self.models.0.insert(
+            info.key.clone(),
+            EditorModel {
+                uploaded,
+                min: model.bounds.min,
+                max: model.bounds.max,
+            },
+        );
+        Ok(info.key)
+    }
+
+    /// Met la scène à jour d'après le document (seulement dans la scène « éditeur »).
+    pub(crate) fn refresh_editor(&mut self, assets_changed: bool) {
+        if !self.editing() {
+            return;
+        }
+        let arrived = self.editor_models();
+        self.editor_view.sync(
+            &self.editor,
+            &mut self.scene,
+            &self.models,
+            assets_changed || arrived,
+        );
+        self.collect();
+    }
+}
+
+#[wasm_bindgen]
+impl Engine {
+    /// L'objet sous ce point de l'écran (`-1` : aucun).
+    #[wasm_bindgen(js_name = editorPick)]
+    pub fn editor_pick(&self, x: f32, y: f32) -> i32 {
+        self.ray(x, y)
+            .and_then(|ray| self.editor.pick(&ray))
+            .map_or(-1, |id| id.0 as i32)
+    }
+
+    /// Choisit un objet (`-1` : plus rien).
+    #[wasm_bindgen(js_name = editorSelect)]
+    pub fn editor_select(&mut self, id: i32) -> bool {
+        let ok = self.editor.select(u32::try_from(id).ok().map(ObjectId));
+        self.refresh_editor(false);
+        ok
+    }
+
+    /// Commence un geste sur un objet : « move », « lift », « turn » ou « resize ».
+    #[wasm_bindgen(js_name = editorBegin)]
+    pub fn editor_begin(&mut self, id: u32, tool: &str, x: f32, y: f32) -> Result<bool, JsError> {
+        let tool = Tool::from_id(tool)
+            .ok_or_else(|| fail("bad-tool", format!("outil inconnu : {tool}")))?;
+        let Some(ray) = self.ray(x, y) else {
+            return Ok(false);
+        };
+        let ok = self.editor.begin(ObjectId(id), tool, &ray);
+        self.refresh_editor(false);
+        Ok(ok)
+    }
+
+    /// Suit le doigt ou la souris pendant le geste.
+    #[wasm_bindgen(js_name = editorDrag)]
+    pub fn editor_drag(&mut self, x: f32, y: f32) -> bool {
+        let Some(ray) = self.ray(x, y) else {
+            return false;
+        };
+        let moved = self.editor.drag(&ray);
+        if moved {
+            self.refresh_editor(false);
+        }
+        moved
+    }
+
+    /// Agrandit l'objet du geste en cours (pincement, molette), depuis le début du geste.
+    #[wasm_bindgen(js_name = editorResizeBy)]
+    pub fn editor_resize_by(&mut self, factor: f32) -> bool {
+        let moved = self.editor.resize_by(factor);
+        if moved {
+            self.refresh_editor(false);
+        }
+        moved
+    }
+
+    /// Termine le geste : une étape de l'historique s'il a changé quelque chose.
+    #[wasm_bindgen(js_name = editorEnd)]
+    pub fn editor_end(&mut self) -> bool {
+        let changed = self.editor.end();
+        self.refresh_editor(false);
+        changed
+    }
+
+    /// Abandonne le geste en cours.
+    #[wasm_bindgen(js_name = editorCancel)]
+    pub fn editor_cancel(&mut self) -> bool {
+        let cancelled = self.editor.cancel();
+        self.refresh_editor(false);
+        cancelled
+    }
+
+    /// Ajoute une forme de base (« cube », « sphere », « cylinder », « plane ») au milieu de la
+    /// vue, sur le sol. Renvoie son identifiant.
+    #[wasm_bindgen(js_name = editorAdd)]
+    pub fn editor_add(&mut self, kind: &str) -> Result<u32, JsError> {
+        let kind = ObjectKind::builtin(kind)
+            .ok_or_else(|| fail("bad-kind", format!("forme inconnue : {kind}")))?;
+        let mut at = self
+            .ray(0.0, 0.0)
+            .map_or(IVec3::ZERO, |ray| self.editor.floor_point(&ray));
+        // Une dalle se pose où l'on regarde ; un autre objet, à côté de ceux qui y sont déjà.
+        if kind != ObjectKind::Plane {
+            at = self.editor.free_spot(at, Editor::default_size(&kind));
+        }
+        let id = self.editor.add(kind, at).map_err(doc_error)?;
+        self.refresh_editor(false);
+        Ok(id.0)
+    }
+
+    /// Ajoute un modèle importé (prêt) au milieu de la vue, à 1,6 m pour sa plus grande mesure.
+    #[wasm_bindgen(js_name = editorAddAsset)]
+    pub fn editor_add_asset(&mut self, asset: u32) -> Result<u32, JsError> {
+        let key = self.upload_editor_model(AssetId(asset))?;
+        let model = &self.models.0[&key];
+        let extent = (model.max - model.min).max(Vec3::splat(1e-6));
+        let scale = ASSET_SIZE_MM / extent.max_element();
+        let size = (extent * scale)
+            .round()
+            .as_ivec3()
+            .clamp(IVec3::splat(MIN_SIZE_MM), IVec3::splat(MAX_SIZE_MM));
+        let name = self
+            .assets
+            .info(AssetId(asset))
+            .map(|i| i.name)
+            .unwrap_or_default();
+        let name = name
+            .rsplit_once('.')
+            .map_or(name.as_str(), |(stem, _)| stem)
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(engine_scene::editor::MAX_NAME_CHARS)
+            .collect::<String>();
+        let at = self
+            .ray(0.0, 0.0)
+            .map_or(IVec3::ZERO, |ray| self.editor.floor_point(&ray));
+        let at = self.editor.free_spot(at, size);
+        let id = self
+            .editor
+            .add_object(Object {
+                id: ObjectId(0),
+                name: if name.trim().is_empty() {
+                    "Modèle".into()
+                } else {
+                    name
+                },
+                kind: ObjectKind::Asset { key },
+                position: at,
+                yaw: 0,
+                size,
+                color: [255; 3],
+            })
+            .map_err(doc_error)?;
+        self.refresh_editor(false);
+        Ok(id.0)
+    }
+
+    /// Remplace un objet par la version donnée (panneau des propriétés).
+    #[wasm_bindgen(js_name = editorUpdate)]
+    pub fn editor_update(&mut self, object: JsValue) -> Result<(), JsError> {
+        let object = object_from_js(&object)?;
+        self.editor.update(object).map_err(doc_error)?;
+        self.refresh_editor(false);
+        Ok(())
+    }
+
+    #[wasm_bindgen(js_name = editorRemove)]
+    pub fn editor_remove(&mut self, id: u32) -> Result<(), JsError> {
+        self.editor.remove(ObjectId(id)).map_err(doc_error)?;
+        self.refresh_editor(false);
+        Ok(())
+    }
+
+    #[wasm_bindgen(js_name = editorDuplicate)]
+    pub fn editor_duplicate(&mut self, id: u32) -> Result<u32, JsError> {
+        let copy = self.editor.duplicate(ObjectId(id)).map_err(doc_error)?;
+        self.refresh_editor(false);
+        Ok(copy.0)
+    }
+
+    #[wasm_bindgen(js_name = editorUndo)]
+    pub fn editor_undo(&mut self) -> bool {
+        let done = self.editor.undo();
+        self.refresh_editor(false);
+        done
+    }
+
+    #[wasm_bindgen(js_name = editorRedo)]
+    pub fn editor_redo(&mut self) -> bool {
+        let done = self.editor.redo();
+        self.refresh_editor(false);
+        done
+    }
+
+    /// Active ou coupe l'aimantation (grille de 10 cm, pas de 15°, pas de 10 %).
+    #[wasm_bindgen(js_name = editorSetSnap)]
+    pub fn editor_set_snap(&mut self, on: bool) {
+        self.editor.set_snap(on);
+    }
+
+    /// Le document et l'état de l'éditeur : `{ objects, selection, canUndo, canRedo, snap,
+    /// revision, missing }` (`missing` : clés des modèles introuvables, montrés en gris).
+    #[wasm_bindgen(js_name = editorState)]
+    pub fn editor_state(&self) -> JsValue {
+        let o = JsObject::new();
+        let objects: Array = self
+            .editor
+            .doc()
+            .objects()
+            .iter()
+            .map(object_to_js)
+            .collect();
+        set(&o, "objects", objects);
+        match self.editor.selection() {
+            Some(id) => set(&o, "selection", id.0),
+            None => set(&o, "selection", JsValue::NULL),
+        }
+        set(&o, "canUndo", self.editor.can_undo());
+        set(&o, "canRedo", self.editor.can_redo());
+        set(&o, "snap", self.editor.snap());
+        set(&o, "revision", self.editor.revision() as f64);
+        set(&o, "gesture", self.editor.in_gesture());
+        let missing: Array = self
+            .editor
+            .doc()
+            .objects()
+            .iter()
+            .filter_map(|o| match &o.kind {
+                ObjectKind::Asset { key } if !self.models.0.contains_key(key) => {
+                    Some(JsValue::from_str(key))
+                }
+                _ => None,
+            })
+            .collect();
+        set(&o, "missing", missing);
+        o.into()
+    }
+
+    /// Remplace tout le document (fichier ouvert, scène retrouvée sur l'appareil). Tout est
+    /// vérifié : un seul objet invalide, et rien n'est changé.
+    #[wasm_bindgen(js_name = editorLoad)]
+    pub fn editor_load(&mut self, objects: Array) -> Result<u32, JsError> {
+        if objects.length() as usize > engine_scene::editor::MAX_OBJECTS {
+            return Err(doc_error(DocError::TooManyObjects));
+        }
+        let objects = objects
+            .iter()
+            .map(|o| object_from_js(&o))
+            .collect::<Result<Vec<_>, _>>()?;
+        let doc = SceneDoc::from_objects(objects).map_err(doc_error)?;
+        let count = doc.len() as u32;
+        self.editor.load(doc);
+        self.refresh_editor(false);
+        Ok(count)
+    }
+
+    /// Où un point de la scène (en mètres) apparaît à l'écran, en coordonnées normalisées
+    /// (`null` s'il est derrière la caméra). Sert aux essais et aux bulles d'aide.
+    #[wasm_bindgen(js_name = editorProject)]
+    pub fn editor_project(&self, x: f32, y: f32, z: f32) -> Option<Float32Array> {
+        let p = self
+            .scene
+            .camera()
+            .camera()
+            .project(Vec3::new(x, y, z), self.aspect())?;
+        Some(Float32Array::from([p.x, p.y].as_slice()))
+    }
+}

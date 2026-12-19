@@ -8,15 +8,17 @@
 //! de jeu exécuter (60 par seconde), la scène (ECS) avance d'autant et remplit la description de
 //! l'image ([`FrameData`]), que le rendu dessine : 3D, couche 2D, puis passe d'effets.
 //!
-//! Quatre scènes d'essai : « cubes » (1 à 10 000), « objets » (la scène 3D de référence, caméra
-//! en orbite), « plan » (la scène 2D de référence) et « ressources » (un modèle ou une image
-//! importés, phase 14d).
+//! Cinq scènes : « cubes » (1 à 10 000), « objets » (la scène 3D de référence, caméra en
+//! orbite), « plan » (la scène 2D de référence), « ressources » (un modèle ou une image importés,
+//! phase 14d) et « editeur » (l'éditeur de scène, phase 14e : voir `editor.rs`).
 //!
 //! Les fichiers importés (14d) sont décodés **par petites étapes** au début de chaque image
 //! (quelques millisecondes au plus) : l'animation continue pendant le chargement.
 //!
 //! Ce crate ne contient rien en dehors de WebAssembly : sur l'ordinateur, il est vide.
 #![cfg(target_arch = "wasm32")]
+
+mod editor;
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -268,6 +270,9 @@ pub async fn start_engine(
         wanted: None,
         show_error: None,
         asset_ms: Smoothed::default(),
+        editor: engine_scene::editor::Editor::new(),
+        editor_view: engine_scene::editor::EditorView::new(),
+        models: editor::EditorModels::default(),
         frame: FrameData::default(),
         update_ms: Smoothed::default(),
         performance: web_sys::window().and_then(|w| w.performance()),
@@ -481,6 +486,11 @@ pub struct Engine {
     /// Pourquoi la dernière ressource demandée n'a pas pu être montrée.
     show_error: Option<(String, String)>,
     asset_ms: Smoothed,
+    /// L'éditeur de scène (14e) : son document reste en mémoire quand on change de scène.
+    editor: engine_scene::editor::Editor,
+    editor_view: engine_scene::editor::EditorView,
+    /// Les modèles importés placés avec l'éditeur, envoyés à la carte graphique.
+    models: editor::EditorModels,
 }
 
 impl Engine {
@@ -496,8 +506,13 @@ impl Engine {
     fn load(&mut self, which: demo::Demo) -> u32 {
         self.demo = which;
         demo::load(&mut self.scene, which);
+        // La scène a été vidée : la vue de l'éditeur repart de zéro.
+        self.editor_view = engine_scene::editor::EditorView::new();
         if which == demo::Demo::Showcase {
             self.spawn_shown();
+        }
+        if which == demo::Demo::Editor {
+            self.refresh_editor(false);
         }
         self.collect();
         self.scene.len() as u32
@@ -635,6 +650,10 @@ impl Engine {
         };
         let report = self.assets.pump(ASSET_BUDGET_MS, &mut now);
         self.asset_ms.push(self.now() - start);
+        if !report.finished.is_empty() {
+            // Un modèle attendu par l'éditeur (boîte grise) est peut-être arrivé.
+            self.refresh_editor(true);
+        }
         if let Some(id) = self.wanted
             && report.finished.contains(&id)
             && let Err(e) = self.try_show(id)
@@ -731,8 +750,8 @@ impl Engine {
         self.load(demo::Demo::Cubes(count as usize))
     }
 
-    /// Change de scène d'essai : « cubes » (garde le nombre choisi), « objets », « plan » ou
-    /// « ressources ».
+    /// Change de scène d'essai : « cubes » (garde le nombre choisi), « objets », « plan »,
+    /// « ressources » ou « editeur ».
     /// Renvoie le nombre d'objets créés.
     #[wasm_bindgen(js_name = setScene)]
     pub fn set_scene(&mut self, id: &str) -> Result<u32, JsError> {
@@ -910,6 +929,7 @@ impl Engine {
                 demo::Demo::Objects => "objets",
                 demo::Demo::Flat => "plan",
                 demo::Demo::Showcase => "ressources",
+                demo::Demo::Editor => "editeur",
             },
         );
         let (effect, intensity) = self.renderer.effect();
@@ -926,6 +946,7 @@ impl Engine {
         set(&o, "steps", self.step.steps() as f64);
         set(&o, "droppedSteps", self.step.dropped() as f64);
         set(&o, "drawCalls", self.renderer.draw_calls() as u32);
+        set(&o, "editorObjects", self.editor.doc().len() as u32);
         set(&o, "assetsPending", self.assets.pending() as u32);
         set(&o, "assetsBytes", self.assets.used_bytes() as f64);
         set(&o, "assetMs", self.asset_ms.value());

@@ -1,0 +1,380 @@
+//! Le document de scène (14e) : la liste des objets que l'on a placés, en nombres entiers.
+//!
+//! > En clair : c'est la « recette » de la scène. Chaque objet y a un nom, une forme, une
+//! > position en **millimètres**, un angle en **degrés entiers**, des dimensions réelles en
+//! > millimètres et une couleur. Des entiers plutôt que des nombres à virgule : la même scène
+//! > faite au doigt ou à la souris donne exactement le même document, et il se relit sans
+//! > arrondi. Tout est vérifié et borné : un document abîmé est refusé, jamais à moitié chargé.
+//!
+//! Première version : elle deviendra le format v2 des projets en 14g.
+
+use glam::{IVec3, Mat4, Quat, Vec3};
+
+/// Au plus tant d'objets dans un document (un téléphone reste fluide).
+pub const MAX_OBJECTS: usize = 2_000;
+/// Longueur maximale d'un nom, en caractères.
+pub const MAX_NAME_CHARS: usize = 60;
+/// Longueur maximale de la clé d'une ressource importée.
+pub const MAX_ASSET_KEY: usize = 64;
+/// Une position reste à moins de 500 m de l'origine, sur chaque axe.
+pub const MAX_POSITION_MM: i32 = 500_000;
+/// Un objet mesure au moins 1 cm sur chaque axe…
+pub const MIN_SIZE_MM: i32 = 10;
+/// … et au plus 100 m.
+pub const MAX_SIZE_MM: i32 = 100_000;
+
+/// Identifiant d'un objet du document, jamais réutilisé dans le même document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ObjectId(pub u32);
+
+/// La forme d'un objet du document.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ObjectKind {
+    Cube,
+    Sphere,
+    Cylinder,
+    /// Un carré couché (un tapis, une dalle) : sa hauteur ne compte pas.
+    Plane,
+    /// Un modèle importé (14d), désigné par l'empreinte de son contenu.
+    Asset {
+        key: String,
+    },
+}
+
+impl ObjectKind {
+    /// Le nom court utilisé dans les fichiers et par la page.
+    pub fn id(&self) -> &str {
+        match self {
+            ObjectKind::Cube => "cube",
+            ObjectKind::Sphere => "sphere",
+            ObjectKind::Cylinder => "cylinder",
+            ObjectKind::Plane => "plane",
+            ObjectKind::Asset { .. } => "asset",
+        }
+    }
+
+    /// Une forme de base d'après son nom court (`asset` n'en est pas une).
+    pub fn builtin(id: &str) -> Option<Self> {
+        Some(match id {
+            "cube" => ObjectKind::Cube,
+            "sphere" => ObjectKind::Sphere,
+            "cylinder" => ObjectKind::Cylinder,
+            "plane" => ObjectKind::Plane,
+            _ => return None,
+        })
+    }
+
+    /// Le nom donné par défaut à un nouvel objet.
+    pub fn label(&self) -> &'static str {
+        match self {
+            ObjectKind::Cube => "Cube",
+            ObjectKind::Sphere => "Sphère",
+            ObjectKind::Cylinder => "Cylindre",
+            ObjectKind::Plane => "Dalle",
+            ObjectKind::Asset { .. } => "Modèle",
+        }
+    }
+}
+
+/// Un objet placé. Sa position est le **centre du dessous** de l'objet : un objet à la hauteur 0
+/// est posé sur le sol.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Object {
+    pub id: ObjectId,
+    pub name: String,
+    pub kind: ObjectKind,
+    /// En millimètres.
+    pub position: IVec3,
+    /// Rotation autour de l'axe vertical, en degrés, de 0 à 359.
+    pub yaw: i32,
+    /// Dimensions réelles (largeur, hauteur, profondeur), en millimètres.
+    pub size: IVec3,
+    /// Couleur sRGB (comme dans un sélecteur de couleur).
+    pub color: [u8; 3],
+}
+
+/// Ce qui ne va pas dans un objet ou un document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DocError {
+    TooManyObjects,
+    InvalidName,
+    InvalidPosition,
+    InvalidSize,
+    InvalidAngle,
+    InvalidAsset,
+    DuplicateId,
+    UnknownObject,
+}
+
+impl DocError {
+    /// Code stable, traduit par la page.
+    pub fn code(self) -> &'static str {
+        match self {
+            DocError::TooManyObjects => "too-many-objects",
+            DocError::InvalidName => "invalid-name",
+            DocError::InvalidPosition => "invalid-position",
+            DocError::InvalidSize => "invalid-size",
+            DocError::InvalidAngle => "invalid-angle",
+            DocError::InvalidAsset => "invalid-asset",
+            DocError::DuplicateId => "duplicate-id",
+            DocError::UnknownObject => "unknown-object",
+        }
+    }
+}
+
+impl std::fmt::Display for DocError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            DocError::TooManyObjects => "La scène a déjà le nombre maximal d'objets.",
+            DocError::InvalidName => {
+                "Le nom est vide, trop long ou contient des caractères de contrôle."
+            }
+            DocError::InvalidPosition => {
+                "La position est hors de la zone permise (500 m autour du centre)."
+            }
+            DocError::InvalidSize => "Les dimensions doivent aller de 1 cm à 100 m.",
+            DocError::InvalidAngle => "L'angle doit aller de 0 à 359 degrés.",
+            DocError::InvalidAsset => "La ressource désignée n'est pas valable.",
+            DocError::DuplicateId => "Deux objets ont le même identifiant.",
+            DocError::UnknownObject => "Cet objet n'existe pas.",
+        })
+    }
+}
+
+impl Object {
+    /// Vérifie chaque valeur.
+    pub fn validate(&self) -> Result<(), DocError> {
+        let chars = self.name.chars().count();
+        if chars == 0 || chars > MAX_NAME_CHARS || self.name.chars().any(char::is_control) {
+            return Err(DocError::InvalidName);
+        }
+        if self
+            .position
+            .to_array()
+            .iter()
+            .any(|v| v.unsigned_abs() > MAX_POSITION_MM.unsigned_abs())
+        {
+            return Err(DocError::InvalidPosition);
+        }
+        if self.size.min_element() < MIN_SIZE_MM || self.size.max_element() > MAX_SIZE_MM {
+            return Err(DocError::InvalidSize);
+        }
+        if !(0..360).contains(&self.yaw) {
+            return Err(DocError::InvalidAngle);
+        }
+        if let ObjectKind::Asset { key } = &self.kind {
+            let ok = !key.is_empty()
+                && key.len() <= MAX_ASSET_KEY
+                && key
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase() || b == b'-');
+            if !ok {
+                return Err(DocError::InvalidAsset);
+            }
+        }
+        Ok(())
+    }
+
+    /// Position en mètres.
+    pub fn position_m(&self) -> Vec3 {
+        self.position.as_vec3() / 1000.0
+    }
+
+    /// Dimensions en mètres.
+    pub fn size_m(&self) -> Vec3 {
+        self.size.as_vec3() / 1000.0
+    }
+
+    pub fn rotation(&self) -> Quat {
+        Quat::from_rotation_y((self.yaw as f32).to_radians())
+    }
+
+    /// La matrice qui transforme la **boîte unité** de l'objet (de -0,5 à 0,5 en largeur et en
+    /// profondeur, de 0 à 1 en hauteur) en sa place dans la scène.
+    pub fn placement(&self) -> Mat4 {
+        Mat4::from_scale_rotation_translation(self.size_m(), self.rotation(), self.position_m())
+    }
+
+    /// Couleur linéaire, pour l'éclairage.
+    pub fn linear_color(&self) -> Vec3 {
+        Vec3::from(self.color.map(srgb_to_linear))
+    }
+}
+
+/// Une composante de couleur sRGB (0 à 255) en valeur linéaire (0 à 1).
+pub fn srgb_to_linear(c: u8) -> f32 {
+    let c = f32::from(c) / 255.0;
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// Les objets d'une scène, rangés par identifiant.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SceneDoc {
+    objects: Vec<Object>,
+    next_id: u32,
+}
+
+impl SceneDoc {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Un document à partir d'objets lus dans un fichier : tout est vérifié, ou rien n'est pris.
+    pub fn from_objects(mut objects: Vec<Object>) -> Result<Self, DocError> {
+        if objects.len() > MAX_OBJECTS {
+            return Err(DocError::TooManyObjects);
+        }
+        for object in &objects {
+            object.validate()?;
+        }
+        objects.sort_by_key(|o| o.id);
+        if objects.windows(2).any(|w| w[0].id == w[1].id) {
+            return Err(DocError::DuplicateId);
+        }
+        let next_id = objects.last().map_or(0, |o| o.id.0.saturating_add(1));
+        Ok(Self { objects, next_id })
+    }
+
+    pub fn objects(&self) -> &[Object] {
+        &self.objects
+    }
+
+    pub fn len(&self) -> usize {
+        self.objects.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.objects.is_empty()
+    }
+
+    fn index(&self, id: ObjectId) -> Result<usize, usize> {
+        self.objects.binary_search_by_key(&id, |o| o.id)
+    }
+
+    pub fn get(&self, id: ObjectId) -> Option<&Object> {
+        self.index(id).ok().map(|i| &self.objects[i])
+    }
+
+    /// Un identifiant neuf (il ne sera jamais redonné dans ce document).
+    pub fn allocate(&mut self) -> Option<ObjectId> {
+        let id = self.next_id;
+        self.next_id = id.checked_add(1)?;
+        Some(ObjectId(id))
+    }
+
+    /// Met l'objet `id` dans l'état voulu : `Some` le crée ou le remplace, `None` le retire.
+    /// C'est la seule façon de modifier le document : l'historique s'en sert dans les deux sens.
+    pub(crate) fn put(&mut self, id: ObjectId, object: Option<Object>) {
+        match (self.index(id), object) {
+            (Ok(i), Some(o)) => self.objects[i] = o,
+            (Ok(i), None) => {
+                self.objects.remove(i);
+            }
+            (Err(i), Some(o)) => {
+                self.objects.insert(i, o);
+                self.next_id = self.next_id.max(id.0.saturating_add(1));
+            }
+            (Err(_), None) => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    pub(crate) fn cube(id: u32) -> Object {
+        Object {
+            id: ObjectId(id),
+            name: "Cube".into(),
+            kind: ObjectKind::Cube,
+            position: IVec3::ZERO,
+            yaw: 0,
+            size: IVec3::splat(1000),
+            color: [200, 200, 200],
+        }
+    }
+
+    #[test]
+    fn every_value_is_checked() {
+        assert_eq!(cube(0).validate(), Ok(()));
+        let bad = |f: fn(&mut Object)| {
+            let mut o = cube(0);
+            f(&mut o);
+            o.validate().unwrap_err()
+        };
+        assert_eq!(bad(|o| o.name.clear()), DocError::InvalidName);
+        assert_eq!(bad(|o| o.name = "é".repeat(61)), DocError::InvalidName);
+        assert_eq!(bad(|o| o.name = "a\nb".into()), DocError::InvalidName);
+        assert_eq!(bad(|o| o.position.x = 500_001), DocError::InvalidPosition);
+        assert_eq!(bad(|o| o.position.y = i32::MIN), DocError::InvalidPosition);
+        assert_eq!(bad(|o| o.size.z = 9), DocError::InvalidSize);
+        assert_eq!(bad(|o| o.size.x = 100_001), DocError::InvalidSize);
+        assert_eq!(bad(|o| o.yaw = 360), DocError::InvalidAngle);
+        assert_eq!(bad(|o| o.yaw = -1), DocError::InvalidAngle);
+        for key in ["", "A1", "../x", &"a".repeat(65)] {
+            let mut o = cube(0);
+            o.kind = ObjectKind::Asset { key: key.into() };
+            assert_eq!(o.validate(), Err(DocError::InvalidAsset), "{key}");
+        }
+        let mut o = cube(0);
+        o.name = "é".repeat(60);
+        o.kind = ObjectKind::Asset {
+            key: "0123abcd-4".into(),
+        };
+        assert_eq!(o.validate(), Ok(()));
+    }
+
+    #[test]
+    fn a_document_is_taken_whole_or_not_at_all() {
+        let doc = SceneDoc::from_objects(vec![cube(5), cube(2)]).unwrap();
+        let ids: Vec<u32> = doc.objects().iter().map(|o| o.id.0).collect();
+        assert_eq!(ids, [2, 5], "rangés par identifiant");
+        let mut doc2 = doc.clone();
+        assert_eq!(
+            doc2.allocate(),
+            Some(ObjectId(6)),
+            "jamais un identifiant déjà pris"
+        );
+        assert_eq!(
+            SceneDoc::from_objects(vec![cube(1), cube(1)]),
+            Err(DocError::DuplicateId)
+        );
+        let mut bad = cube(3);
+        bad.yaw = 400;
+        assert_eq!(
+            SceneDoc::from_objects(vec![cube(1), bad]),
+            Err(DocError::InvalidAngle)
+        );
+        let many: Vec<Object> = (0..=MAX_OBJECTS as u32).map(cube).collect();
+        assert_eq!(SceneDoc::from_objects(many), Err(DocError::TooManyObjects));
+        // Le dernier identifiant possible ne fait pas déborder le compteur.
+        let mut last = SceneDoc::from_objects(vec![cube(u32::MAX)]).unwrap();
+        assert_eq!(last.allocate(), None);
+    }
+
+    #[test]
+    fn the_unit_box_is_placed_on_its_bottom_center() {
+        let mut o = cube(0);
+        o.position = IVec3::new(1000, 0, -500);
+        o.size = IVec3::new(2000, 500, 1000);
+        o.yaw = 90;
+        let m = o.placement();
+        let bottom = m.transform_point3(Vec3::ZERO);
+        assert!((bottom - Vec3::new(1.0, 0.0, -0.5)).length() < 1e-5);
+        let top = m.transform_point3(Vec3::Y);
+        assert!((top - Vec3::new(1.0, 0.5, -0.5)).length() < 1e-5);
+        // Tourné d'un quart de tour : la largeur (2 m) est maintenant le long de Z.
+        let side = m.transform_point3(Vec3::new(0.5, 0.0, 0.0));
+        assert!(
+            (side - Vec3::new(1.0, 0.0, -1.5)).length() < 1e-5,
+            "{side:?}"
+        );
+        assert_eq!(srgb_to_linear(255), 1.0);
+        assert_eq!(srgb_to_linear(0), 0.0);
+    }
+}

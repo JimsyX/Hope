@@ -79,6 +79,21 @@ fn the_same_file_is_loaded_once() {
     assert_eq!(assets.info(a).unwrap().refs, 2);
     let c = assets.load("autre.png", png(8, 9), Bundle::new()).unwrap();
     assert_ne!(a, c);
+    // La clé ne dépend que du contenu : la même d'une visite à l'autre, autre pour un autre fichier.
+    let key = assets.info(a).unwrap().key;
+    assert!(key.len() <= 64 && key.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'));
+    assert_eq!(
+        Assets::new(Limits::default())
+            .load("x.png", png(8, 8), Bundle::new())
+            .map(|_| ()),
+        Ok(())
+    );
+    let mut again = Assets::new(Limits::default());
+    let d = again.load("renommé.png", png(8, 8), Bundle::new()).unwrap();
+    assert_eq!(again.info(d).unwrap().key, key);
+    assert_ne!(assets.info(c).unwrap().key, key);
+    assert_eq!(assets.find_key(&key), Some(a));
+    assert_eq!(assets.find_key("0-0"), None);
 }
 
 #[test]

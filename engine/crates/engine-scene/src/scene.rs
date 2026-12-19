@@ -101,6 +101,10 @@ impl SceneCamera {
 #[derive(Component, Debug, Clone, Copy)]
 struct Object;
 
+/// Marque les objets entourés d'un contour (l'objet choisi dans l'éditeur).
+#[derive(Component, Debug, Clone, Copy)]
+struct Outlined;
+
 /// Le temps du pas en cours, lu par les systèmes.
 #[derive(Resource, Debug, Clone, Copy)]
 struct StepTime {
@@ -238,6 +242,20 @@ impl Scene {
         }
     }
 
+    /// Entoure (ou non) un objet d'un contour. Renvoie `false` si l'objet n'existe pas.
+    pub fn set_outlined(&mut self, id: EntityId, on: bool) -> bool {
+        let Some(entity) = self.entity(id) else {
+            return false;
+        };
+        let mut e = self.world.entity_mut(entity);
+        if on {
+            e.insert(Outlined);
+        } else {
+            e.remove::<Outlined>();
+        }
+        true
+    }
+
     pub fn camera(&self) -> SceneCamera {
         self.camera
     }
@@ -312,6 +330,20 @@ impl Scene {
         let mut shapes = self.world.query::<(&Transform, &Shape, &Material)>();
         out.items.extend(
             shapes
+                .iter(&self.world)
+                .map(|(t, shape, material)| DrawItem {
+                    model: t.matrix(),
+                    mesh: shape.mesh(),
+                    material: material.0,
+                }),
+        );
+
+        out.outlined.clear();
+        let mut outlined = self
+            .world
+            .query_filtered::<(&Transform, &Shape, &Material), With<Outlined>>();
+        out.outlined.extend(
+            outlined
                 .iter(&self.world)
                 .map(|(t, shape, material)| DrawItem {
                     model: t.matrix(),
