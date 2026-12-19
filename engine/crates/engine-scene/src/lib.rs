@@ -13,7 +13,9 @@
 
 mod components;
 pub mod demo;
+mod model;
 mod scene;
 
 pub use components::{Light, Material, Shape, Spin, Sprite, SpriteShape, Text, Transform};
+pub use model::{ModelPiece, fit_on_floor};
 pub use scene::{EntityDesc, EntityId, MAX_ENTITIES, Scene, SceneCamera};

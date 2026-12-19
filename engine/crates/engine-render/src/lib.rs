@@ -1,5 +1,5 @@
-//! Rendu du moteur avec wgpu (phases 14a à 14c) : formes de base éclairées, couche 2D (sprites et
-//! texte) et passe d'effets. Il dessine un [`engine_core::frame::FrameData`] et ne connaît pas
+//! Rendu du moteur avec wgpu (phases 14a à 14d) : formes de base et formes chargées éclairées,
+//! images de surface, couche 2D (sprites et texte) et passe d'effets. Il dessine un [`engine_core::frame::FrameData`] et ne connaît pas
 //! l'ECS.
 //!
 //! wgpu dessine avec WebGPU dans les navigateurs qui le permettent, avec WebGL2 sinon, et avec
@@ -8,9 +8,13 @@
 
 pub mod font;
 pub mod mesh;
+pub mod model;
 mod renderer;
 
-pub use renderer::{DEPTH_FORMAT, PostEffect, Renderer, SCENE_FORMAT, supported_sample_count};
+pub use model::UploadedModel;
+pub use renderer::{
+    DEPTH_FORMAT, PostEffect, Renderer, SCENE_FORMAT, UploadError, supported_sample_count,
+};
 
 /// Le shader de la passe 3D.
 pub const SCENE_SHADER: &str = include_str!("scene.wgsl");

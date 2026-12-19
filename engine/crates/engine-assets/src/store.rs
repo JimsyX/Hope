@@ -355,6 +355,12 @@ impl Assets {
         entry.asset.clone()
     }
 
+    /// La ressource, si elle est prête, sans la marquer comme utilisée (pour l'afficher dans une
+    /// liste, par exemple).
+    pub fn peek(&self, id: AssetId) -> Option<Asset> {
+        self.entries.get(&id)?.asset.clone()
+    }
+
     /// Un utilisateur de plus.
     pub fn retain(&mut self, id: AssetId) -> bool {
         let tick = self.touch();

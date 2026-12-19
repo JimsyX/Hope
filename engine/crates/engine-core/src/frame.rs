@@ -10,9 +10,17 @@ use crate::camera::Camera;
 /// à une scène d'objet et restent légères sur téléphone.
 pub const MAX_POINT_LIGHTS: usize = 4;
 
-/// Les formes de base. Elles mesurent une unité (cube de 1 × 1 × 1, sphère et cylindre de 1 de
-/// diamètre et de hauteur, plan de 1 × 1 couché sur le sol) : on les met à la bonne taille avec
-/// l'échelle de l'objet.
+/// Le numéro d'une forme chargée (modèle glTF) envoyée au rendu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct MeshId(pub u32);
+
+/// Le numéro d'une image envoyée au rendu pour habiller les surfaces (texture).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct TextureId(pub u32);
+
+/// La forme d'un objet. Les formes de base mesurent une unité (cube de 1 × 1 × 1, sphère et
+/// cylindre de 1 de diamètre et de hauteur, plan de 1 × 1 couché sur le sol) : on les met à la
+/// bonne taille avec l'échelle de l'objet. Une forme chargée (14d) garde ses propres mesures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum MeshKind {
     /// Le cube d'essai, une couleur par face.
@@ -21,9 +29,12 @@ pub enum MeshKind {
     Sphere,
     Cylinder,
     Plane,
+    /// Une forme chargée d'un fichier, envoyée au rendu au préalable.
+    Loaded(MeshId),
 }
 
 impl MeshKind {
+    /// Les formes de base.
     pub const ALL: [MeshKind; 5] = [
         MeshKind::ColorCube,
         MeshKind::Cube,
@@ -32,8 +43,9 @@ impl MeshKind {
         MeshKind::Plane,
     ];
 
-    pub fn index(self) -> usize {
-        self as usize
+    /// La place d'une forme de base dans [`MeshKind::ALL`] ; rien pour une forme chargée.
+    pub fn builtin_index(self) -> Option<usize> {
+        MeshKind::ALL.iter().position(|&k| k == self)
     }
 }
 
@@ -49,6 +61,10 @@ pub struct MaterialData {
     pub emissive: f32,
     /// Couleur affichée telle quelle, sans éclairage.
     pub unlit: bool,
+    /// Image posée sur la surface (multipliée par la couleur) ; aucune : couleur unie.
+    pub texture: Option<TextureId>,
+    /// Surface visible des deux côtés (feuille, tissu). Sinon, seul l'extérieur est dessiné.
+    pub double_sided: bool,
 }
 
 impl Default for MaterialData {
@@ -59,6 +75,8 @@ impl Default for MaterialData {
             shininess: 32.0,
             emissive: 0.0,
             unlit: false,
+            texture: None,
+            double_sided: false,
         }
     }
 }
@@ -69,6 +87,15 @@ pub struct DrawItem {
     pub model: Mat4,
     pub mesh: MeshKind,
     pub material: MaterialData,
+}
+
+/// Un morceau d'un modèle chargé, prêt à être placé dans une scène : sa forme (déjà envoyée au
+/// rendu), son matériau et sa place dans le modèle.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ModelPiece {
+    pub mesh: MeshId,
+    pub material: MaterialData,
+    pub transform: Mat4,
 }
 
 /// Une lumière ponctuelle (ampoule) : elle éclaire jusqu'à `range` unités.
@@ -209,8 +236,9 @@ mod tests {
     #[test]
     fn mesh_indices_follow_the_list() {
         for (i, kind) in MeshKind::ALL.iter().enumerate() {
-            assert_eq!(kind.index(), i);
+            assert_eq!(kind.builtin_index(), Some(i));
         }
+        assert_eq!(MeshKind::Loaded(MeshId(0)).builtin_index(), None);
     }
 
     #[test]

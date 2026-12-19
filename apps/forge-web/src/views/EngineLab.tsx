@@ -1,4 +1,4 @@
-import { API_LABELS, EFFECTS, ENGINE_MESSAGES, ENTITY_COUNTS, EngineError, followPage, pinchZoomFactor, probeGraphics, QUALITY_LABELS, SCENES, startEngine, UPDATE_BUDGET_MS, webgpuSelfTest, wheelZoomFactor, type EffectId, type EngineHandle, type EnginePhoto, type EngineStats, type GraphicsSupport, type SceneId } from '@eco/engine';
+import { API_LABELS, ASSET_ACCEPT, ASSET_KIND_LABELS, ASSET_STATUS_LABELS, AssetLoadError, EFFECTS, ENGINE_MESSAGES, ENTITY_COUNTS, EngineError, followPage, formatBytes, pinchZoomFactor, probeGraphics, QUALITY_LABELS, SCENES, splitImport, startEngine, UPDATE_BUDGET_MS, webgpuSelfTest, wheelZoomFactor, type AssetInfo, type EffectId, type EngineHandle, type EnginePhoto, type EngineStats, type GraphicsSupport, type SceneId } from '@eco/engine';
 import { useEffect, useRef, useState } from 'react';
 import { Badge, Card } from '../components/ui.tsx';
 import { engineBuilt, loadEngine } from '../engine.ts';
@@ -13,11 +13,26 @@ function draw(target: HTMLCanvasElement | null, shot: EnginePhoto) {
 const number = new Intl.NumberFormat('fr-FR');
 const mobile = isMobileApp || (typeof navigator !== 'undefined' && /Android|iPhone|iPad/i.test(navigator.userAgent));
 
+/** Les scènes où l'on peut tourner autour (glisser, molette, pincement). */
+const ORBIT_SCENES: readonly SceneId[] = ['objets', 'ressources'];
+
+/** Ce qu'on sait d'une ressource, en une ligne. */
+function assetDetails(a: AssetInfo): string {
+  if (a.status === 'failed') return a.error?.message ?? 'refusée';
+  if (a.status !== 'ready') return `${Math.round(a.progress * 100)} %`;
+  const size = formatBytes(a.bytes);
+  if (a.kind === 'image') return `${a.width} × ${a.height} points · ${size}`;
+  if (a.kind === 'model') return `${number.format(a.parts ?? 0)} partie(s) · ${number.format(a.vertices ?? 0)} sommets · ${number.format(a.triangles ?? 0)} triangles · ${size}`;
+  return `${(a.seconds ?? 0).toFixed(1).replace('.', ',')} s · ${a.channels === 1 ? 'mono' : `${a.channels} canaux`} · ${number.format(a.sampleRate ?? 0)} Hz · ${size}`;
+}
+
 /**
- * Laboratoire moteur (phases 14a à 14c) : le moteur graphique de Forge (Rust + wgpu, en
- * WebAssembly) dessine trois scènes d'essai : 1 à 10 000 cubes (chacun est un objet de l'ECS mis
+ * Laboratoire moteur (phases 14a à 14d) : le moteur graphique de Forge (Rust + wgpu, en
+ * WebAssembly) dessine quatre scènes d'essai : 1 à 10 000 cubes (chacun est un objet de l'ECS mis
  * à jour 60 fois par seconde), des objets 3D éclairés (caméra en orbite : glisser pour tourner,
- * molette ou pincement pour zoomer) et un plan 2D (sprites et texte). Un effet d'image, avec son
+ * molette ou pincement pour zoomer), un plan 2D (sprites et texte) et les ressources importées
+ * (modèles glTF/GLB, images PNG/JPEG, sons WAV/Ogg), décodées par petites étapes sans figer
+ * l'image. Un effet d'image, avec son
  * intensité, montre la passe d'effets où viendront les styles graphiques. On voit si l'appareil
  * utilise WebGPU ou WebGL2, la qualité choisie, les images par seconde et le temps de mise à
  * jour. C'est la base des futurs éditeurs de scène et du lecteur Boreal.
@@ -40,6 +55,9 @@ export default function EngineLab() {
   const check = useRef<HTMLCanvasElement>(null);
   const [checking, setChecking] = useState(false);
   const [verdict, setVerdict] = useState<{ ok: boolean; text: string }>();
+  const [assets, setAssets] = useState<AssetInfo[]>([]);
+  const [assetNote, setAssetNote] = useState<{ ok: boolean; text: string }>();
+  const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     void probeGraphics().then(setSupport);
@@ -49,7 +67,10 @@ export default function EngineLab() {
   useEffect(() => {
     if (!engine || !canvas.current) return;
     const unfollow = followPage(engine, canvas.current);
-    const timer = setInterval(() => setStats(engine.stats()), 500);
+    const timer = setInterval(() => {
+      setStats(engine.stats());
+      setAssets(engine.assets());
+    }, 500);
     return () => {
       unfollow();
       clearInterval(timer);
@@ -124,6 +145,61 @@ export default function EngineLab() {
     engine?.stop();
     setStats(engine?.stats());
     setEngine(undefined);
+    setAssets([]);
+  };
+
+  /** Montre une ressource (tout de suite, ou dès qu'elle sera prête) dans la scène « ressources ». */
+  const show = (handle: EngineHandle, id: number) => {
+    try {
+      const now = handle.showAsset(id);
+      setSceneId('ressources');
+      if (!now) handle.setScene('ressources');
+      setAssetNote(undefined);
+    } catch (e) {
+      setAssetNote({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    }
+    setAssets(handle.assets());
+    setStats(handle.stats());
+  };
+
+  // Import : le fichier est lu par le navigateur, puis décodé par le moteur à chaque image.
+  const importFiles = async (list: FileList | null) => {
+    if (!engine || !list?.length) return;
+    const picked = splitImport([...list]);
+    if (!picked) {
+      setAssetNote({ ok: false, text: `Aucun fichier utilisable. Formats acceptés : ${ASSET_ACCEPT.replaceAll(',', ' ')}` });
+      return;
+    }
+    try {
+      const read = async (f: File) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
+      const id = engine.loadAsset(await read(picked.main), await Promise.all(picked.extra.map(read)));
+      if (/\.(wav|ogg)$/i.test(picked.main.name)) {
+        setAssetNote({ ok: true, text: 'Son importé : il est décodé et prêt pour l’audio du moteur (étape 14j).' });
+      } else {
+        show(engine, id);
+      }
+    } catch (e) {
+      setAssetNote({ ok: false, text: e instanceof AssetLoadError ? e.message : String(e) });
+    } finally {
+      setAssets(engine.assets());
+      if (fileInput.current) fileInput.current.value = '';
+    }
+  };
+
+  const loadSample = () => {
+    if (!engine) return;
+    try {
+      show(engine, engine.loadSampleAsset());
+    } catch (e) {
+      setAssetNote({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
+  const forget = (id: number) => {
+    if (!engine) return;
+    engine.releaseAsset(id);
+    setAssets(engine.assets());
+    setStats(engine.stats());
   };
 
   // Photo : le moteur redessine la scène hors écran et renvoie ses pixels.
@@ -197,7 +273,7 @@ export default function EngineLab() {
           <div className="engine-view">
             <canvas
               ref={canvas}
-              className={sceneId === 'objets' ? 'engine-canvas engine-orbit' : 'engine-canvas'}
+              className={ORBIT_SCENES.includes(sceneId) ? 'engine-canvas engine-orbit' : 'engine-canvas'}
               data-engine-scene={stats?.scene ?? ''}
               aria-label="Scène 3D du moteur"
               data-engine-api={info?.api ?? ''}
@@ -259,6 +335,64 @@ export default function EngineLab() {
               </label>
             )}
           </div>
+          {engine && sceneId === 'ressources' && (
+            <div className="engine-assets" aria-label="Ressources importées">
+              <div className="row">
+                <button className="btn" onClick={() => fileInput.current?.click()} data-testid="engine-import-button">
+                  📂 Importer un fichier
+                </button>
+                <button className="btn" onClick={loadSample} data-testid="engine-sample">
+                  🏠 Exemple : maison
+                </button>
+                <input ref={fileInput} type="file" multiple accept={ASSET_ACCEPT} hidden onChange={(e) => void importFiles(e.target.files)} data-testid="engine-import" />
+              </div>
+              {info && (
+                <p className="muted">
+                  <small>
+                    Au plus {formatBytes(info.assetLimits.maxFileBytes)} par fichier, images de {number.format(info.assetLimits.maxImageSide)} points de côté (une photo plus grande est réduite),
+                    modèles de {number.format(info.assetLimits.maxVertices)} sommets, sons de {info.assetLimits.maxSoundSeconds} s. Pour un fichier .gltf, choisis aussi ses fichiers .bin et ses images.
+                  </small>
+                </p>
+              )}
+              {assetNote && (
+                <p className={assetNote.ok ? 'status-ok' : 'status-warn'} role={assetNote.ok ? 'status' : 'alert'} data-testid="engine-asset-note">
+                  {assetNote.ok ? '✔ ' : '⚠ '}
+                  {assetNote.text}
+                </p>
+              )}
+              {stats?.showError && (
+                <p className="status-warn" role="alert">
+                  ⚠ {stats.showError.message}
+                </p>
+              )}
+              {assets.length > 0 && (
+                <ul className="engine-asset-list" data-testid="engine-assets">
+                  {assets.map((a) => (
+                    <li key={a.id} data-asset-status={a.status} data-asset-kind={a.kind}>
+                      <div>
+                        <strong>{a.name}</strong> <Badge tone={a.status === 'ready' ? 'ok' : a.status === 'failed' ? 'danger' : 'info'}>{ASSET_STATUS_LABELS[a.status]}</Badge>{' '}
+                        <small className="muted">{ASSET_KIND_LABELS[a.kind]}</small>
+                        {stats?.shownAsset === a.id && <> <Badge tone="neutral">affichée</Badge></>}
+                        <br />
+                        <small className={a.status === 'failed' ? 'status-warn' : 'muted'}>{assetDetails(a)}</small>
+                        {(a.status === 'queued' || a.status === 'loading') && <progress max={1} value={a.progress} />}
+                      </div>
+                      <div className="row">
+                        {a.status === 'ready' && a.kind !== 'sound' && stats?.shownAsset !== a.id && (
+                          <button className="btn btn-small" onClick={() => show(engine, a.id)}>
+                            Afficher
+                          </button>
+                        )}
+                        <button className="btn btn-small" onClick={() => forget(a.id)}>
+                          Oublier
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
           <p className="muted">
             <small>{SCENES.find((s) => s.id === sceneId)?.hint} Les styles graphiques (animé, crayonné, comics, réaliste…) viendront dans la liste des effets.</small>
           </p>
@@ -330,6 +464,14 @@ export default function EngineLab() {
                 <dd data-testid="engine-update" data-update-ms={stats?.updateMs ?? ''}>
                   {stats ? `${stats.updateMs.toFixed(2)} ms par image` : '…'}
                   {stats && stats.updateMs > UPDATE_BUDGET_MS && <> <Badge tone="warn">au-delà du budget ({UPDATE_BUDGET_MS} ms)</Badge></>}
+                </dd>
+                <dt>Appels de dessin</dt>
+                <dd>{stats ? number.format(stats.drawCalls) : '…'}</dd>
+                <dt>Ressources</dt>
+                <dd data-testid="engine-asset-stats" data-asset-ms={stats?.assetMs ?? ''} data-assets-pending={stats?.assetsPending ?? ''}>
+                  {stats
+                    ? `${formatBytes(stats.assetsBytes)} en mémoire · ${formatBytes(stats.gpuBytes)} sur la carte graphique${stats.assetsPending ? ` · ${stats.assetsPending} en cours (${stats.assetMs.toFixed(1)} ms par image)` : ''}`
+                    : '…'}
                 </dd>
                 <dt>Pas de jeu</dt>
                 <dd>{stats ? `60 par seconde (${number.format(stats.steps)} depuis le démarrage)` : '…'}</dd>

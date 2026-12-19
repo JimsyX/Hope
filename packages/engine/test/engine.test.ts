@@ -1,16 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
-import { EngineError, isSceneId, looksLikeTestScene, ORBIT_RADIANS_PER_PIXEL, pinchZoomFactor, wheelZoomFactor, probeGraphics, SCENE_BACKGROUND, startEngine, toEngineError, webgpuSelfTest, type EngineInfo, type EngineModule, type EngineStats, type RawEngine, type Scheduler } from '../src/index.ts';
+import { AssetLoadError, EngineError, formatBytes, isSceneId, splitImport, toAssetLoadError, looksLikeTestScene, ORBIT_RADIANS_PER_PIXEL, pinchZoomFactor, wheelZoomFactor, probeGraphics, SCENE_BACKGROUND, startEngine, toEngineError, webgpuSelfTest, type AssetInfo, type EngineInfo, type EngineModule, type EngineStats, type RawEngine, type Scheduler } from '../src/index.ts';
 
-const INFO: EngineInfo = { version: '0.1.0', api: 'webgpu', adapter: 'test', software: false, mobile: false, compute: true, quality: 'rt-quality', msaa: 4, maxTexture: 8192, format: 'Bgra8Unorm', maxEntities: 50000 };
+const INFO: EngineInfo = { version: '0.1.0', api: 'webgpu', adapter: 'test', software: false, mobile: false, compute: true, quality: 'rt-quality', msaa: 4, maxTexture: 8192, format: 'Bgra8Unorm', maxEntities: 50000, assetLimits: { maxFileBytes: 64 << 20, maxImageSide: 4096, maxVertices: 2e6, maxSoundSeconds: 180, budgetBytes: 512 << 20 } };
+
+const ASSET: AssetInfo = { id: 42, name: 'maison.glb', kind: 'model', format: 'glb', status: 'ready', progress: 1, bytes: 12345, parts: 3, vertices: 70, triangles: 40, images: 1 };
 
 function fakeRaw(overrides: Partial<RawEngine> = {}) {
   let frames = 0;
-  const calls = { resize: [] as number[][], freed: 0, counts: [] as number[], scenes: [] as string[], orbits: [] as number[][], zooms: [] as number[], effects: [] as [string, number][] };
+  const calls = { loads: [] as [string, number, string[], number][], shown: [] as number[], released: [] as number[], resize: [] as number[][], freed: 0, counts: [] as number[], scenes: [] as string[], orbits: [] as number[][], zooms: [] as number[], effects: [] as [string, number][] };
   const raw: RawEngine = {
     frame: () => void frames++,
     resize: (w, h, r) => void calls.resize.push([w, h, r]),
     info: () => INFO,
-    stats: (): EngineStats => ({ fps: 60, frameMs: 16.7, frames, skipped: 0, errors: 0, lost: false, width: 1, height: 1, entities: 1, updateMs: 0.1, steps: frames, droppedSteps: 0, scene: 'cubes', effect: 'aucun', intensity: 1 }),
+    stats: (): EngineStats => ({ fps: 60, frameMs: 16.7, frames, skipped: 0, errors: 0, lost: false, width: 1, height: 1, entities: 1, updateMs: 0.1, steps: frames, droppedSteps: 0, scene: 'cubes', effect: 'aucun', intensity: 1, drawCalls: 1, assetsPending: 0, assetsBytes: 0, assetMs: 0, gpuMeshes: 0, gpuTextures: 0, gpuBytes: 0, shownAsset: 0, wantedAsset: 0 }),
     setEntityCount: (n) => (calls.counts.push(n), n),
     setScene: (id) => (calls.scenes.push(id), 7),
     orbit: (a, b) => (calls.orbits.push([a, b]), true),
@@ -18,6 +20,20 @@ function fakeRaw(overrides: Partial<RawEngine> = {}) {
     setEffect: (id, i) => void calls.effects.push([id, i]),
     free: () => void calls.freed++,
     capture: async (w, h) => new Uint8Array(w * h * 4).fill(7),
+    loadAsset: (name, bytes, names, files) => {
+      if (bytes.length > 10) throw new Error('file-too-large: fichier trop lourd : 1,0 Mo (au plus 0,5 Mo)');
+      calls.loads.push([name, bytes.length, names, files.length]);
+      return calls.loads.length;
+    },
+    loadSampleAsset: () => 42,
+    assetInfo: (id) => (id === 42 ? ASSET : null),
+    assetList: () => [ASSET],
+    showAsset: (id) => {
+      if (id === 13) throw new Error('not-visual: un son ne s’affiche pas');
+      calls.shown.push(id);
+      return id === 42;
+    },
+    releaseAsset: (id) => void calls.released.push(id),
     ...overrides,
   };
   return { raw, calls, frames: () => frames };
@@ -254,5 +270,69 @@ describe('scène (ECS)', () => {
     expect(pinchZoomFactor(0, 100)).toBe(1);
     expect(isSceneId('plan')).toBe(true);
     expect(isSceneId('autre')).toBe(false);
+  });
+});
+
+describe('ressources importées', () => {
+  it('choisit le fichier principal parmi ceux sélectionnés', () => {
+    const f = (name: string) => ({ name });
+    expect(splitImport([f('a.png'), f('scene.gltf'), f('scene.bin')])).toEqual({ main: f('scene.gltf'), extra: [f('a.png'), f('scene.bin')] });
+    expect(splitImport([f('photo.JPG')])).toEqual({ main: f('photo.JPG'), extra: [] });
+    expect(splitImport([f('notes.txt'), f('bruit.ogg')])).toEqual({ main: f('bruit.ogg'), extra: [] });
+    // Un GLB se suffit : les autres fichiers ne l'accompagnent pas.
+    expect(splitImport([f('x.png'), f('m.glb')])).toEqual({ main: f('m.glb'), extra: [] });
+    expect(splitImport([f('seul.bin'), f('lisez-moi.md')])).toBeNull();
+    expect(splitImport([])).toBeNull();
+  });
+
+  it('écrit les tailles lisiblement', () => {
+    expect(formatBytes(0)).toBe('0 o');
+    expect(formatBytes(900)).toBe('900 o');
+    expect(formatBytes(1536)).toBe('1,5 Ko');
+    expect(formatBytes(64 << 20)).toBe('64 Mo');
+    expect(formatBytes(-1)).toBe('—');
+    expect(formatBytes(Number.NaN)).toBe('—');
+  });
+
+  it('traduit les refus du moteur', () => {
+    const e = toAssetLoadError(new Error('unknown-format: format inconnu (formats acceptés : PNG…)'));
+    expect(e).toBeInstanceOf(AssetLoadError);
+    expect(e.code).toBe('unknown-format');
+    expect(e.message).toBe('format inconnu (formats acceptés : PNG…)');
+    expect(toAssetLoadError('bizarre').code).toBe('failed');
+  });
+
+  it('importe, montre et oublie une ressource', async () => {
+    const { raw, calls } = fakeRaw();
+    const handle = await startEngine(canvas, { load: async () => moduleWith(raw), scheduler: manualScheduler().scheduler });
+    const bytes = new Uint8Array([1, 2, 3]);
+    expect(handle.loadAsset({ name: 'scene.gltf', bytes }, [{ name: 'scene.bin', bytes: new Uint8Array(4) }])).toBe(1);
+    expect(calls.loads).toEqual([['scene.gltf', 3, ['scene.bin'], 1]]);
+    expect(() => handle.loadAsset({ name: 'gros.glb', bytes: new Uint8Array(11) })).toThrow(AssetLoadError);
+    try {
+      handle.loadAsset({ name: 'gros.glb', bytes: new Uint8Array(11) });
+    } catch (e) {
+      expect((e as AssetLoadError).code).toBe('file-too-large');
+    }
+    expect(handle.loadSampleAsset()).toBe(42);
+    expect(handle.assetInfo(42)?.name).toBe('maison.glb');
+    expect(handle.assets()).toHaveLength(1);
+    expect(handle.showAsset(42)).toBe(true);
+    expect(handle.showAsset(7)).toBe(false);
+    expect(() => handle.showAsset(13)).toThrow('un son ne s’affiche pas');
+    handle.releaseAsset(42);
+    expect(calls.released).toEqual([42]);
+    // Un refus n'arrête pas le moteur.
+    expect(handle.stopped).toBe(false);
+    handle.stop();
+    expect(handle.assets()).toEqual([]);
+    expect(handle.assetInfo(42)).toBeNull();
+    expect(() => handle.loadSampleAsset()).toThrow(AssetLoadError);
+    handle.releaseAsset(42);
+    expect(calls.released).toEqual([42]);
+  });
+
+  it('connaît la scène « ressources »', () => {
+    expect(isSceneId('ressources')).toBe(true);
   });
 });

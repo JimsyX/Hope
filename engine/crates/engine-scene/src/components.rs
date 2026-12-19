@@ -1,7 +1,7 @@
 //! Les composants proposés par le moteur. Ce sont de simples données, sans comportement caché.
 
 use bevy_ecs::component::Component;
-use engine_core::frame::{MaterialData, MeshKind};
+use engine_core::frame::{MaterialData, MeshId, MeshKind};
 use glam::{EulerRot, Mat4, Quat, Vec2, Vec3, Vec4};
 
 /// Où se trouve un objet, comment il est tourné et sa taille sur chaque axe (une planche :
@@ -87,6 +87,8 @@ pub enum Shape {
     Cylinder,
     /// Un carré couché (un sol, une table).
     Plane,
+    /// Une forme chargée d'un fichier (modèle glTF), déjà envoyée au rendu.
+    Loaded(MeshId),
 }
 
 impl Shape {
@@ -97,6 +99,7 @@ impl Shape {
             Shape::Sphere => MeshKind::Sphere,
             Shape::Cylinder => MeshKind::Cylinder,
             Shape::Plane => MeshKind::Plane,
+            Shape::Loaded(id) => MeshKind::Loaded(id),
         }
     }
 }

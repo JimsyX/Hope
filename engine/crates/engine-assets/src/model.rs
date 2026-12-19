@@ -338,7 +338,7 @@ impl ModelJob {
             Some(accessor) => read_indices(&accessor, buffers)?,
             None => (0..count as u32).collect(),
         };
-        if indices.len() % 3 != 0 {
+        if !indices.len().is_multiple_of(3) {
             return Err(AssetError::corrupt("triangles incomplets"));
         }
         if indices.iter().any(|&i| i as usize >= count) {

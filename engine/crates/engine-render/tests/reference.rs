@@ -14,7 +14,7 @@ mod common;
 
 use std::path::PathBuf;
 
-use common::{Image, Options, draw, gpu};
+use common::{Image, Options, capture, draw, gpu, renderer};
 use engine_core::frame::FrameData;
 use engine_scene::{Scene, demo};
 
@@ -88,15 +88,22 @@ fn compare(name: &str, which: demo::Demo) {
     let Some(gpu) = gpu() else {
         return;
     };
-    let options = Options {
+    let image = draw(&gpu, &options(), &scene_frame(which));
+    compare_image(name, &image);
+}
+
+fn options() -> Options {
+    Options {
         width: W,
         height: H,
         ..Default::default()
-    };
-    let image = draw(&gpu, &options, &scene_frame(which));
+    }
+}
+
+fn compare_image(name: &str, image: &Image) {
     let path = reference_path(name);
     if std::env::var_os("ENGINE_UPDATE_REFERENCE").is_some() {
-        write_png(&path, &image);
+        write_png(&path, image);
         eprintln!("image de référence écrite : {}", path.display());
         return;
     }
@@ -111,13 +118,13 @@ fn compare(name: &str, which: demo::Demo) {
         (W, H),
         "taille de la référence"
     );
-    let differing = differing(&image, &reference);
+    let differing = differing(image, &reference);
     let share = differing as f32 / image.pixels.len() as f32;
     if share > MAX_DIFFERING {
         let out = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../target/reference")
             .join(format!("{name}.png"));
-        write_png(&out, &image);
+        write_png(&out, image);
         panic!(
             "« {name} » diffère de la référence : {differing} points ({:.2} %), image obtenue : {}",
             share * 100.0,
@@ -137,6 +144,46 @@ fn the_2d_reference_scene_matches() {
     compare("plan", demo::Demo::Flat);
 }
 
+/// La scène « ressources » avec la maison d'exemple : un modèle GLB décodé (formes, matériaux,
+/// image de briques) puis envoyé à la carte graphique (phase 14d).
+#[test]
+fn the_textured_reference_scene_matches() {
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let model = engine_assets::decode_model(
+        &engine_assets::sample::house_glb(),
+        engine_assets::Bundle::new(),
+        engine_assets::Limits::default(),
+    )
+    .expect("maison d'exemple");
+    let options = options();
+    let mut renderer = renderer(&gpu, &options);
+    let uploaded = renderer
+        .upload_model(&gpu.device, &gpu.queue, &model)
+        .expect("maison envoyée");
+    assert_eq!(uploaded.pieces.len(), 3);
+    assert!(
+        uploaded.pieces[0].material.texture.is_some(),
+        "les murs ont leur image"
+    );
+    let mut scene = Scene::new();
+    demo::load(&mut scene, demo::Demo::Showcase);
+    let placement =
+        engine_scene::fit_on_floor(model.bounds.min, model.bounds.max, demo::SHOWCASE_SIZE);
+    assert_eq!(scene.spawn_model(&uploaded.pieces, placement).len(), 3);
+    let mut frame = FrameData::default();
+    scene.frame(&mut frame);
+    let image = capture(&gpu, &options, &mut renderer, &frame);
+    compare_image("ressources", &image);
+
+    // Sans son image, la maison doit être refusée : l'image de surface compte vraiment.
+    renderer.remove_texture(uploaded.textures[0]);
+    let plain = capture(&gpu, &options, &mut renderer, &frame);
+    let share = differing(&image, &plain) as f32 / image.pixels.len() as f32;
+    assert!(share > MAX_DIFFERING * 2.0, "écart trop faible : {share}");
+}
+
 #[test]
 fn the_comparison_catches_a_missing_object() {
     // Sans la sphère rouge, la scène « objets » doit être refusée : la comparaison n'est pas
@@ -144,11 +191,7 @@ fn the_comparison_catches_a_missing_object() {
     let Some(gpu) = gpu() else {
         return;
     };
-    let options = Options {
-        width: W,
-        height: H,
-        ..Default::default()
-    };
+    let options = options();
     let mut frame = scene_frame(demo::Demo::Objects);
     let full = draw(&gpu, &options, &frame);
     frame

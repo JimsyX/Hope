@@ -1,25 +1,28 @@
 # Le moteur graphique de Forge
 
-_Statut : **phases 14a à 14c terminées** (fondations, ECS et boucle de jeu, rendu 3D/2D) · Zone : **Builder** (sauf les fichiers de construction, en Core) · Décisions : ADR-111 à ADR-120_
+_Statut : **phases 14a à 14d terminées** (fondations, ECS et boucle de jeu, rendu 3D/2D, ressources) · Zone : **Builder** (sauf les fichiers de construction, en Core) · Décisions : ADR-111 à ADR-121_
 
 > **En clair** : un moteur graphique est le programme qui dessine une scène (des objets, une caméra, de la lumière) plusieurs dizaines de fois par seconde. Forge construit le sien, en **Rust**, pour qu'il soit rapide, sûr et identique sur le web, l'ordinateur et Android. Le jeu ou l'application que tu crées avec Forge, et que Boreal lira, tournera sur ce moteur.
 
-## 1. Ce qui existe après 14c
+## 1. Ce qui existe après 14d
 
-- Trois **scènes d'essai** :
+- Quatre **scènes d'essai** :
   - **Cubes** : de 1 à 10 000 cubes colorés qui tournent, éclairés, sur un fond sombre. Chaque cube est un **objet du jeu** (une entité de l'ECS) mis à jour 60 fois par seconde, et tous sont dessinés en un seul appel à la carte graphique.
   - **Objets 3D** : un sol, une sphère rouge brillante, un cylindre bleu mat, un cube doré qui tourne, le cube d'essai, deux lampes colorées (orange et bleue) et un soleil discret. **Caméra en orbite** : glisser (souris ou doigt) pour tourner autour, molette ou pincement à deux doigts pour zoomer.
   - **Plan 2D** : un paysage en sprites (rectangles, ellipses, un toit tourné, des nuages transparents, des calques) et du texte accentué (« Forge 2D : été ! »).
+  - **Ressources** : un sol et une lampe, prêts à recevoir un **modèle 3D** (glTF) ou une **image** importés. « Exemple : maison » charge une petite maison en briques fournie avec le moteur (murs texturés, toit, porte, fenêtre).
 - La page **« Laboratoire moteur »** de Forge (dans le menu, ou Ctrl K puis « webgpu » ; adresse `#/moteur`) :
   - démarrer, mettre en pause, reprendre, arrêter le moteur ;
-  - « Scène » : Cubes, Objets 3D ou Plan 2D, même pendant que le moteur tourne ;
+  - « Scène » : Cubes, Objets 3D, Plan 2D ou Ressources, même pendant que le moteur tourne ;
+  - « Ressources » : **Importer un fichier** (modèle `.glb`/`.gltf` avec ses `.bin` et images, image `.png`/`.jpg`, son `.wav`/`.ogg`), « Exemple : maison », la liste des ressources (taille, état, raison d'un refus en français), « Afficher » et « Oublier » ;
   - « Objets dans la scène » (scène Cubes) : 1, 100, 1 000 ou 10 000 cubes ;
   - « Effet d'image » : aucun, ou noir et blanc avec une barre d'**intensité** (0 à 100 %) : c'est l'emplacement des futurs **styles graphiques** (14k) ;
   - **📷 Photo** : le moteur redessine la scène à part et la montre ;
   - « Forcer WebGL2 » : essayer le mode de secours ;
   - « Vérifier WebGPU » : un dessin à part, analysé pixel par pixel ;
   - ce que le moteur a choisi : technologie (WebGPU ou WebGL2), carte graphique, qualité, lissage des bords (MSAA), taille, images par seconde ;
-  - le nombre d'objets et le **temps de mise à jour de la scène** par image (un badge prévient s'il dépasse 4 ms).
+  - le nombre d'objets et le **temps de mise à jour de la scène** par image (un badge prévient s'il dépasse 4 ms) ;
+  - les **appels de dessin**, et pour les ressources : mémoire utilisée, fichiers en attente et temps de chargement par image.
 - Les mêmes fichiers servent au web, à l'ordinateur (Windows, Linux) et à Android : le moteur est compilé une fois en **WebAssembly** et chargé par la fenêtre de l'application.
 
 ## 2. Architecture (option B validée)
@@ -36,6 +39,9 @@ engine/                              Espace de travail Rust (Cargo) — Builder
    │                                 testé sur une vraie carte (logicielle)
    ├─ engine-scene/                  Scène : entités, composants, systèmes. Façade de bevy_ecs
    │                                 (rien de Bevy n'en sort) ; scène d'essai en grille
+   ├─ engine-assets/                 Sans carte graphique : lecture vérifiée des images (PNG,
+   │                                 JPEG), modèles (glTF, GLB) et sons (WAV, Ogg Vorbis) ;
+   │                                 limites, cache, budget mémoire, chargement par tranches
    └─ engine-web/                    Pont vers la page (wasm-bindgen) : démarrage sur un
                                      <canvas>, boucle d'images, photo, vérification WebGPU
 packages/engine/                     @eco/engine — Builder
@@ -47,7 +53,7 @@ apps/forge-web/src/views/EngineLab.tsx   Page « Laboratoire moteur »
 ```
 
 - **Une seule direction** : la page parle à `@eco/engine`, qui parle au WebAssembly. Le moteur ne connaît ni React, ni Forge Core, ni le stockage.
-- **Chargé à la demande** : le WebAssembly (≈ 2,9 Mo, ≈ 970 Ko compressé) n'est téléchargé qu'à l'ouverture du Laboratoire.
+- **Chargé à la demande** : le WebAssembly (≈ 3,8 Mo, ≈ 1,35 Mo compressé) n'est téléchargé qu'à l'ouverture du Laboratoire.
 - **Un seul nuanceur** écrit en WGSL ; wgpu le traduit pour WebGPU, WebGL2, Vulkan, Metal ou DirectX. Un test vérifie qu'il se traduit bien en GLSL ES 3.0 (WebGL2).
 - **La scène ne connaît pas la carte graphique** : `engine-scene` produit une liste d'objets à dessiner (matrice et teinte) ; `engine-web` la passe à `engine-render`.
 - **Plus tard** (après 14g) : le même code Rust pourra être compilé **nativement** (sans WebAssembly) pour les exports Windows/Linux (14l).
@@ -84,6 +90,31 @@ apps/forge-web/src/views/EngineLab.tsx   Page « Laboratoire moteur »
 - **Passe d'effets** : la scène est d'abord dessinée dans une image intermédiaire, puis recopiée vers l'écran avec un **effet** et son **intensité** (effet d'essai : noir et blanc). C'est là que viendront les styles animé, crayonné, comics, réaliste (14k).
 - **Appels de dessin** : un par forme présente (instances), plus un pour toute la couche 2D et un pour les effets. 10 000 cubes restent un seul appel.
 
+## 4 ter. Ressources (14d)
+
+> **En clair** : une **ressource** est un fichier que le jeu utilise : une image, un modèle 3D, un son. Forge les lit **lui-même**, en Rust, en vérifiant tout : un fichier trop gros, abîmé ou piégé est refusé avec une phrase en français, sans jamais faire planter le moteur. Le chargement se fait **par petites tranches** à chaque image, pour que l'animation ne se fige pas pendant qu'un gros fichier arrive.
+
+- **Crate `engine-assets`** (sans carte graphique, testé seul) :
+  - **Images** : PNG (lu par tranches de 32 lignes) et JPEG (réduit à ½, ¼ ou ⅛ s'il dépasse la taille permise, plutôt que refusé).
+  - **Modèles** : glTF 2.0 (`.gltf` avec ses `.bin` et images, ou `.glb` en un fichier) : maillages, nœuds et leurs positions, matières (couleur, image de base, métal, rugosité, lumière propre, deux faces, transparence). Les normales manquantes sont calculées.
+  - **Sons** : WAV et Ogg Vorbis, décodés en échantillons. Ils sont **chargés et vérifiés** dès maintenant ; on les **entendra** avec l'audio (14j).
+  - Le **format est reconnu par le contenu** du fichier (ses premiers octets), pas par son nom.
+- **Limites** (par profil de qualité) :
+
+| | Standard | Légère (téléphone) |
+|---|---|---|
+| Taille d'un fichier | 64 Mio | 32 Mio |
+| Côté d'une image | 4 096 points | 2 048 points |
+| Points d'un modèle | 2 millions | 500 000 |
+| Durée d'un son | 180 s | 90 s |
+| Mémoire pour toutes les ressources | 512 Mio | 192 Mio |
+
+- **Vérifications** : chaque accès aux données d'un modèle est contrôlé (bornes, tailles, alignement, index de sommets) **avant** d'être lu ; profondeur des nœuds, nombre d'objets et de visites bornés ; un modèle ne peut désigner que les fichiers importés avec lui (pas de `..`, de chemin absolu ni d'adresse Internet ; les données intégrées `data:` sont acceptées). Les erreurs ont un code (`file-too-large`, `image-too-large`, `model-too-large`, `sound-too-long`, `budget-exceeded`, `unknown-format`, `corrupt`, `unsupported`, `missing-file`, `forbidden-path`).
+- **Cache** : un même fichier importé deux fois n'est gardé qu'une fois (empreinte). Quand la mémoire prévue est pleine, les ressources que plus personne n'utilise partent les premières (les plus anciennes d'abord) ; sinon, la nouvelle est refusée (« budget-exceeded »).
+- **Sans blocage** : au plus **3 ms de chargement par image** ; le reste attend l'image suivante. Le Laboratoire affiche ce temps.
+- **Rendu** : les maillages et images chargés sont envoyés une fois à la carte graphique, avec leurs niveaux réduits (« mipmaps ») ; les formes reçoivent des coordonnées de texture ; les objets sont regroupés par maillage, image et « deux faces » pour limiter les appels de dessin. Une image importée s'affiche sur un panneau debout ; un modèle est posé sur le sol, à une taille lisible.
+- **Essais** : des fichiers abîmés au hasard (80 000 variantes) ne provoquent jamais de plantage (`cargo test -p engine-assets --test fuzz -- --ignored`). C'est ainsi qu'un plantage dans la bibliothèque glTF a été trouvé, puis évité par nos propres contrôles.
+
 ## 5. Principe « Android à égalité »
 
 Tu veux créer et publier autant que possible depuis **toutes** les versions, Android compris (ADR-115). Cinq règles :
@@ -109,7 +140,7 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
 | **14a · Fondations** ✅ | Espace Rust, wgpu, WebAssembly, scène d'essai, Laboratoire moteur, profils de qualité, CI | Le cube s'affiche sur le web, l'ordinateur et Android ; rendu vérifié au pixel (carte logicielle) |
 | **14b · ECS et boucle de jeu** ✅ | `bevy_ecs` derrière une façade, entités/composants, pas de temps fixe, dessin par instances | 10 000 entités mises à jour dans le budget d'une image (0,25 ms mesurées en CI ; téléphone à vérifier) |
 | **14c · Rendu 3D/2D** ✅ | Caméras (orbite), formes de base, matériaux, lumières, sprites, texte, passe d'effets | Scène 3D et scène 2D de référence comparées au pixel (Vulkan et OpenGL logiciels, 0 point hors tolérance) |
-| 14d · Ressources en Rust | Images, modèles glTF, sons ; cache ; budgets | Chargement sans blocage, limites de taille respectées |
+| **14d · Ressources en Rust** ✅ | Images, modèles glTF, sons ; cache ; budgets | Chargement sans blocage (au plus 3 ms par image), limites de taille respectées (testé, y compris sur des fichiers abîmés) |
 | 14e · Éditeur de scène | Placer, déplacer, sélectionner (souris **et** tactile), annuler | Une scène créée au doigt sur Android est identique à celle de l'ordinateur |
 | 14f · Conception 3D : ton IA architecte | Ta propre IA, sans carte graphique ni Internet : la phrase (ou une photo, par le type d'objet et ses proportions) devient un **plan vérifié** (parties, dimensions réelles en cm, matières) ; l'objet est construit pièce par pièce avec ta **bibliothèque de formes**, que tu enrichis dans Forge ; tes corrections l'améliorent. Collection d'objets ; page de l'objet avec grande vue 3D orbitale. Place prévue pour un affinage par un modèle libre plus tard (chemin C) | « une chaise en bois » donne une chaise aux dimensions réelles, hors ligne, sur Android comme sur ordinateur |
 | 14g · Lecteur universel et format v2 | Format de projet v2, lecteur unique utilisé par Boreal | Un jeu créé dans Forge se lance dans Boreal |
@@ -130,7 +161,7 @@ Dans **Conception 3D**, on écrit un objet (« une chaise en bois ») et Forge l
 | Styles et intensité | Effets d'écran (aplats et contours, hachures, trame et contours épais, matériaux physiques) mélangés au rendu normal selon l'intensité ; compatibles WebGL2 | 14k |
 | Affinage réaliste (**chemin C**, plus tard) | Un modèle libre (par exemple TRELLIS.2, licence MIT) affine la forme et les textures du plan de ton IA architecte, sur une carte graphique ou un serveur que tu acceptes ; jamais sans ton autorisation. Le point de branchement est prévu dès 14f | Quand une carte graphique ou un serveur sera disponible, et sur ta décision |
 
-Fait en 14c : la caméra orbitale (doigt et souris) et la passe d'effets avec intensité, où se brancheront les styles.
+Fait en 14c : la caméra orbitale (doigt et souris) et la passe d'effets avec intensité, où se brancheront les styles. Fait en 14d : la lecture des modèles glTF et des images, et leur affichage texturé : c'est sur ces bases que l'IA architecte posera ses pièces.
 
 ## 8. Plateformes
 
@@ -147,23 +178,24 @@ La CSP de l'application n'a pas changé : elle autorisait déjà le WebAssembly 
 
 ## 9. Comment c'est testé
 
+- **Ressources** (`engine-assets`) : chaque format, chaque limite, fichiers manquants ou interdits, cache (même fichier, oubli, budget, éviction), chargement par tranches, maison d'exemple ; et l'essai sur fichiers abîmés.
 - **Rust sans carte** (`engine-core`, `engine-scene`) : capacités, qualité, horloge, pas fixe (60, 120 et 30 images par seconde, longue pause, valeurs invalides), caméras (orbite bornée, valeurs invalides, zone 2D toujours visible), caméra d'essai (le cube et toute la grille restent visibles) ; scène : créer, retirer, identifiants périmés, rotation exacte, mêmes pas = même scène, limite de 50 000 objets, 10 000 objets qui tournent tous, matériaux, limite de lampes, sprites et texte (calques, accents, échelle, rotation), scènes d'essai complètes et visibles ; maillages (triangles vers l'extérieur, une unité de côté, normales unitaires) ; police (accents dessinés, caractère inconnu → « ? »).
-- **Rust avec une vraie carte** (`engine-render/tests/offscreen.rs`) : la scène est dessinée à 96 × 64, puis relue pixel par pixel : cube sur fond, sRGB manuel identique à une cible sRGB, MSAA, cube qui bouge, scène vide, grille de 100 cubes (des cubes dans les quatre quarts), 10 000 cubes, couleur du matériau, chaque forme, lampe (éclaire à portée, plus au-delà), reflets, sans éclairage et lumière propre, rectangle à la bonne taille, calques et transparence (mélange exact), ellipse ronde, lettres et accent, 2D par-dessus la 3D, effet et intensité.
-- **Scènes de référence** (`engine-render/tests/reference.rs`) : « objets » et « plan » dessinées à 320 × 200 et comparées aux images de `tests/reference/` (au plus 8/255 d'écart par point, au plus 1 % de points différents ; mesuré : 0 point hors tolérance en Vulkan comme en OpenGL). Un test vérifie que la comparaison refuse bien la scène privée de sa sphère. Après un changement voulu : `ENGINE_UPDATE_REFERENCE=1 cargo test`. Dans la CI, la carte est **lavapipe** (Vulkan logiciel) et le test échoue si aucune carte n'est trouvée (`ENGINE_REQUIRE_GPU=1`).
+- **Rust avec une vraie carte** (`engine-render/tests/offscreen.rs`) : la scène est dessinée à 96 × 64, puis relue pixel par pixel : cube sur fond, sRGB manuel identique à une cible sRGB, MSAA, cube qui bouge, scène vide, grille de 100 cubes (des cubes dans les quatre quarts), 10 000 cubes, couleur du matériau, carré texturé (quatre couleurs), image sur une forme de base, deux faces, regroupement des appels de dessin, envois refusés (maillage invalide, index hors limites), ressources libérées et partagées avec la photo, chaque forme, lampe (éclaire à portée, plus au-delà), reflets, sans éclairage et lumière propre, rectangle à la bonne taille, calques et transparence (mélange exact), ellipse ronde, lettres et accent, 2D par-dessus la 3D, effet et intensité.
+- **Scènes de référence** (`engine-render/tests/reference.rs`) : « objets », « plan » et « ressources » (la maison texturée) dessinées à 320 × 200 et comparées aux images de `tests/reference/` (au plus 8/255 d'écart par point, au plus 1 % de points différents ; mesuré : 0 point hors tolérance en Vulkan comme en OpenGL). Un test vérifie que la comparaison refuse bien la scène privée de sa sphère, ou la maison privée de sa texture. Après un changement voulu : `ENGINE_UPDATE_REFERENCE=1 cargo test`. Dans la CI, la carte est **lavapipe** (Vulkan logiciel) et le test échoue si aucune carte n'est trouvée (`ENGINE_REQUIRE_GPU=1`).
 - **Nuanceurs** (3D, couche 2D, effets) : validés par naga et traduits en GLSL ES 3.0.
 - **Façade TypeScript** (Vitest) : boucle, pause, arrêt, plantage, photo, WebGL2 forcé, messages d'erreur, choix de scène, orbite, zoom (molette et pincement), effet et intensité bornée.
-- **Navigateur** (Playwright, projet `engine`, carte logicielle SwiftShader) : démarrer, pause, reprendre, arrêter ; WebGL2 forcé (capture d'écran et photo analysées) ; 10 000 objets (mise à jour sous 4 ms, cubes dans les quatre quarts de l'image, retour à un cube sans redémarrer) ; Objets 3D (sphère rouge visible, orbite à la souris, zoom à la molette) ; Plan 2D (sol, soleil et texte aux bonnes places, noir et blanc à 100 % puis couleurs revenues à 0 %) ; repli WebGL2 quand `navigator.gpu` manque ; vérification WebGPU ; accès par la palette.
+- **Navigateur** (Playwright, projet `engine`, carte logicielle SwiftShader) : démarrer, pause, reprendre, arrêter ; WebGL2 forcé (capture d'écran et photo analysées) ; 10 000 objets (mise à jour sous 4 ms, cubes dans les quatre quarts de l'image, retour à un cube sans redémarrer) ; Objets 3D (sphère rouge visible, orbite à la souris, zoom à la molette) ; Plan 2D (sol, soleil et texte aux bonnes places, noir et blanc à 100 % puis couleurs revenues à 0 %) ; repli WebGL2 quand `navigator.gpu` manque ; vérification WebGPU ; accès par la palette ; Ressources (la maison d'exemple s'affiche avec ses briques, puis « Oublier » rend la mémoire ; une grande image importée est réduite et affichée ; un fichier inconnu, abîmé ou trop gros est refusé avec sa raison, sans arrêter le moteur).
 - **Limite connue** : dans Chromium **sans écran**, configurer un canvas WebGPU détruit la carte virtuelle. Le test WebGPU dessine donc **hors écran** (« Vérifier WebGPU »). Sur un vrai appareil, le canvas WebGPU fonctionne normalement ; c'est à vérifier sur ton téléphone et ton ordinateur.
 
 ## 10. Budgets et construction
 
-- WebAssembly : **4 Mio au maximum** (vérifié par `build.mjs`) ; actuellement ≈ 2,9 Mo (≈ 1,0 Mo compressé), dont ≈ 0,5 Mo pour l'ECS et ≈ 70 Ko pour le rendu 14c (police comprise).
+- WebAssembly : **4 Mio au maximum** (vérifié par `build.mjs`) ; actuellement ≈ 3,8 Mo (≈ 1,35 Mo compressé), dont ≈ 0,5 Mo pour l'ECS, ≈ 70 Ko pour le rendu 14c (police comprise) et ≈ 0,8 Mo pour les ressources 14d (lecteurs PNG, JPEG, glTF, WAV, Ogg et la maison d'exemple).
 - `pnpm engine:build` construit le moteur ; `pnpm test:engine` lance les tests Rust.
 - Le dossier `packages/engine/pkg/` n'est **pas versionné** : la CI le construit avec l'action `.github/actions/engine` (même version de `wasm-bindgen` que `Cargo.lock`, vérifiée).
 - Outils nécessaires en local : Rust (cible `wasm32-unknown-unknown`) et `wasm-bindgen-cli` à la version de `Cargo.lock`. Sans eux, Forge fonctionne ; seul le Laboratoire affiche « Le moteur n'est pas construit ».
 
 ## 11. Sécurité
 
-- Le moteur **n'exécute aucun code d'utilisateur** (14a–14h) ; il ne lit ni fichiers, ni réseau, ni secrets. L'ECS ne reçoit que des données (positions, couleurs, vitesses), jamais de code.
+- Le moteur **n'exécute aucun code d'utilisateur** (14a–14h) ; il ne lit ni réseau, ni secrets, et seulement les fichiers que tu lui donnes toi-même (importés dans la page), toujours vérifiés et bornés (§4 ter). L'ECS ne reçoit que des données (positions, couleurs, vitesses), jamais de code.
 - Les fichiers qui décident **quoi** est construit (`Cargo.toml`, `Cargo.lock`, `build.mjs`, l'action de CI) sont en **Core** : Forge ne peut pas les modifier lui-même.
 - Une erreur de la carte graphique est comptée et affichée ; une carte perdue arrête proprement le moteur, sans planter l'application.

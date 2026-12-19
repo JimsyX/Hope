@@ -4,18 +4,21 @@
 use bytemuck::{Pod, Zeroable};
 use engine_core::frame::MeshKind;
 
-/// Un sommet : position, direction de la face (normale) et couleur linéaire.
+/// Un sommet : position, direction de la face (normale), couleur linéaire et coordonnées dans
+/// l'image posée sur la surface (0 à 1, origine en haut à gauche, comme glTF).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub struct Vertex {
     pub position: [f32; 3],
     pub normal: [f32; 3],
     pub color: [f32; 3],
+    pub uv: [f32; 2],
 }
 
 impl Vertex {
-    pub const ATTRIBUTES: [wgpu::VertexAttribute; 3] =
-        wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3];
+    pub const ATTRIBUTES: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![
+        0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 9 => Float32x2
+    ];
 
     pub fn layout() -> wgpu::VertexBufferLayout<'static> {
         wgpu::VertexBufferLayout {
@@ -35,7 +38,8 @@ pub type MeshData = (Vec<Vertex>, Vec<u16>);
 
 const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
 
-/// Le maillage d'une forme de base (voir [`MeshKind`] pour leurs tailles).
+/// Le maillage d'une forme de base (voir [`MeshKind`] pour leurs tailles) ; vide pour une forme
+/// chargée.
 pub fn build(kind: MeshKind) -> MeshData {
     match kind {
         MeshKind::ColorCube => color_cube(),
@@ -43,6 +47,8 @@ pub fn build(kind: MeshKind) -> MeshData {
         MeshKind::Sphere => sphere(32, 16),
         MeshKind::Cylinder => cylinder(32),
         MeshKind::Plane => plane(),
+        // Une forme chargée arrive par `Renderer::upload_mesh`, pas d'ici.
+        MeshKind::Loaded(_) => (Vec::new(), Vec::new()),
     }
 }
 
@@ -84,6 +90,7 @@ fn box_with(color: impl Fn(usize) -> [f32; 3]) -> MeshData {
                 position: [p(0), p(1), p(2)],
                 normal: n,
                 color,
+                uv: [0.5 + 0.5 * sr, 0.5 - 0.5 * su],
             });
         }
         indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
@@ -105,6 +112,10 @@ pub fn sphere(segments: u16, rings: u16) -> MeshData {
                 position: n.map(|c| c * 0.5),
                 normal: n,
                 color: WHITE,
+                uv: [
+                    f32::from(seg) / f32::from(segments),
+                    1.0 - f32::from(ring) / f32::from(rings),
+                ],
             });
         }
     }
@@ -142,6 +153,7 @@ pub fn cylinder(segments: u16) -> MeshData {
                 position: [x * 0.5, y, z * 0.5],
                 normal: [x, 0.0, z],
                 color: WHITE,
+                uv: [f32::from(seg) / f32::from(segments), 0.5 - y],
             });
         }
     }
@@ -157,6 +169,7 @@ pub fn cylinder(segments: u16) -> MeshData {
             position: [0.0, y, 0.0],
             normal,
             color: WHITE,
+            uv: [0.5, 0.5],
         });
         for seg in 0..=segments {
             let (x, z) = around(seg);
@@ -164,6 +177,7 @@ pub fn cylinder(segments: u16) -> MeshData {
                 position: [x * 0.5, y, z * 0.5],
                 normal,
                 color: WHITE,
+                uv: [0.5 + 0.5 * x, 0.5 - 0.5 * z],
             });
         }
         for seg in 0..segments {
@@ -178,6 +192,34 @@ pub fn cylinder(segments: u16) -> MeshData {
     (vertices, indices)
 }
 
+/// Les sommets d'une forme chargée (couleur blanche : le matériau la donne). Rien si les listes
+/// n'ont pas la même longueur (les coordonnées d'image peuvent manquer) ou sont vides.
+pub fn loaded(
+    positions: &[[f32; 3]],
+    normals: &[[f32; 3]],
+    uvs: &[[f32; 2]],
+) -> Option<Vec<Vertex>> {
+    if positions.is_empty()
+        || normals.len() != positions.len()
+        || (!uvs.is_empty() && uvs.len() != positions.len())
+    {
+        return None;
+    }
+    Some(
+        positions
+            .iter()
+            .zip(normals)
+            .enumerate()
+            .map(|(i, (&position, &normal))| Vertex {
+                position,
+                normal,
+                color: WHITE,
+                uv: uvs.get(i).copied().unwrap_or_default(),
+            })
+            .collect(),
+    )
+}
+
 /// Un carré de 1 × 1 couché sur le sol (y = 0), face vers le haut.
 pub fn plane() -> MeshData {
     let corners = [[-0.5, 0.5], [0.5, 0.5], [0.5, -0.5], [-0.5, -0.5]];
@@ -186,6 +228,7 @@ pub fn plane() -> MeshData {
             position: [x, 0.0, z],
             normal: [0.0, 1.0, 0.0],
             color: WHITE,
+            uv: [x + 0.5, z + 0.5],
         })
         .to_vec();
     (vertices, vec![0, 1, 2, 0, 2, 3])
@@ -270,6 +313,38 @@ mod tests {
 
     #[test]
     fn vertex_layout_matches_the_struct() {
-        assert_eq!(Vertex::layout().array_stride, 36);
+        assert_eq!(Vertex::layout().array_stride, 44);
+    }
+
+    #[test]
+    fn image_coordinates_stay_inside_the_image() {
+        for kind in MeshKind::ALL {
+            let (v, _) = build(kind);
+            assert!(
+                v.iter()
+                    .flat_map(|x| x.uv)
+                    .all(|c| (0.0..=1.0).contains(&c)),
+                "{kind:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn loaded_shapes_are_checked() {
+        let p = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+        let n = [[0.0, 0.0, 1.0]; 3];
+        let v = loaded(&p, &n, &[]).unwrap();
+        assert_eq!(v[1].position, [1.0, 0.0, 0.0]);
+        assert_eq!(v[1].color, WHITE);
+        assert_eq!(v[1].uv, [0.0, 0.0]);
+        assert!(
+            loaded(&p, &n[..2], &[]).is_none(),
+            "normales en nombre différent"
+        );
+        assert!(
+            loaded(&p, &n, &[[0.0, 0.0]]).is_none(),
+            "coordonnées en nombre différent"
+        );
+        assert!(loaded(&[], &[], &[]).is_none());
     }
 }

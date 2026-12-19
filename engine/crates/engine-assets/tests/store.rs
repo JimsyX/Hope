@@ -107,6 +107,8 @@ fn unused_assets_are_freed_when_memory_runs_out() {
         evicted.extend(assets.pump(1.0, &mut now).evicted);
     }
     assert_eq!(evicted, [a]);
+    // Regarder une ressource dans une liste ne la « rajeunit » pas.
+    assert!(assets.peek(b).is_some());
     assert_eq!(assets.status(a), None);
     assert_eq!(assets.status(c), Some(&Status::Ready));
 

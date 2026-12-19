@@ -454,6 +454,7 @@ name = "engine-render"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "engine-assets",
  "engine-core",
  "engine-scene",
  "font8x8",
@@ -476,6 +477,7 @@ dependencies = [
 name = "engine-web"
 version = "0.1.0"
 dependencies = [
+ "engine-assets",
  "engine-core",
  "engine-render",
  "engine-scene",

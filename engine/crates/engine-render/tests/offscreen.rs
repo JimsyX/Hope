@@ -246,8 +246,8 @@ fn every_shape_is_drawn() {
     }
     // La sphère (1 de diamètre) cache moins que le cube (1 de côté).
     let (cube, sphere) = (
-        shares[MeshKind::Cube.index()],
-        shares[MeshKind::Sphere.index()],
+        shares[MeshKind::Cube.builtin_index().unwrap()],
+        shares[MeshKind::Sphere.builtin_index().unwrap()],
     );
     assert!(sphere < cube, "sphère {sphere}, cube {cube}");
 }

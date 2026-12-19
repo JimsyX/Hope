@@ -91,15 +91,29 @@ impl Default for Options {
 
 /// Dessine `frame` et renvoie l'image.
 pub fn draw(gpu: &Gpu, options: &Options, frame: &FrameData) -> Image {
-    let Gpu {
-        adapter,
-        device,
-        queue,
-    } = gpu;
-    let (w, h) = (options.width, options.height);
-    let samples = supported_sample_count(adapter, options.msaa);
-    let mut renderer = Renderer::new(device, queue, options.format, w, h, samples);
+    let mut renderer = renderer(gpu, options);
+    capture(gpu, options, &mut renderer, frame)
+}
+
+/// Un moteur de rendu aux réglages donnés (pour lui envoyer des formes ou des images avant).
+pub fn renderer(gpu: &Gpu, options: &Options) -> Renderer {
+    let samples = supported_sample_count(&gpu.adapter, options.msaa);
+    let mut renderer = Renderer::new(
+        &gpu.device,
+        &gpu.queue,
+        options.format,
+        options.width,
+        options.height,
+        samples,
+    );
     renderer.set_effect(options.effect, options.intensity);
+    renderer
+}
+
+/// Dessine `frame` avec ce moteur de rendu et renvoie l'image.
+pub fn capture(gpu: &Gpu, options: &Options, renderer: &mut Renderer, frame: &FrameData) -> Image {
+    let Gpu { device, queue, .. } = gpu;
+    let (w, h) = (options.width, options.height);
     let target = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("image"),
         size: wgpu::Extent3d {

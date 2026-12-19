@@ -1,10 +1,11 @@
 import { test, expect, type Page } from '@playwright/test';
-import { decodePng } from './png.ts';
+import { decodePng, encodePng } from './png.ts';
 
-// Laboratoire moteur (phases 14a à 14c) : le moteur Rust + wgpu, compilé en WebAssembly, dessine
+// Laboratoire moteur (phases 14a à 14d) : le moteur Rust + wgpu, compilé en WebAssembly, dessine
 // vraiment ; sa scène (ECS) met à jour jusqu'à 10 000 objets dans le budget d'une image ; les
-// scènes « Objets 3D » (caméra en orbite) et « Plan 2D » (sprites, texte) s'affichent, et la passe
-// d'effets applique son effet avec l'intensité choisie.
+// scènes « Objets 3D » (caméra en orbite) et « Plan 2D » (sprites, texte) s'affichent, la passe
+// d'effets applique son effet avec l'intensité choisie, et les fichiers importés (modèle, image,
+// son) sont décodés sans figer l'image, dans leurs limites.
 // Ce fichier tourne dans le projet Playwright « engine » : Chromium y a WebGPU grâce au rendu
 // logiciel SwiftShader (voir playwright.config.ts). WebGL2 y est aussi disponible.
 //
@@ -240,6 +241,81 @@ test('Plan 2D : sprites, calques et texte ; l’effet noir et blanc suit son int
   await expect(page.getByTestId('engine-entities')).toHaveText('1');
   await expectCube(page, true);
   expect(errors).toEqual([]);
+});
+
+/** Des briques (rouge orangé) : les murs de la maison d'exemple. */
+const brick = (p: number[]) => p[0]! > 110 && p[0]! > p[1]! * 1.5 && p[0]! > p[2]! * 1.6;
+
+test('Ressources : la maison d’exemple (GLB) s’affiche avec ses briques, à l’écran et en photo', async ({ page }) => {
+  const errors = watchErrors(page);
+  await open(page);
+  await startOn(page, 'ressources');
+  // La scène vide : un sol et une lampe.
+  await expect(page.getByTestId('engine-entities')).toHaveText('2');
+  await page.getByTestId('engine-sample').click();
+  const list = page.getByTestId('engine-assets');
+  await expect(list.locator('li[data-asset-status="ready"]')).toContainText('maison.glb', { timeout: 15_000 });
+  await expect(list).toContainText(/3 partie\(s\)/);
+  await expect(list).toContainText('affichée');
+  // Murs, toit et porte s'ajoutent à la scène.
+  await expect(page.getByTestId('engine-entities')).toHaveText('5');
+  await expect.poll(async () => countWhere(await canvasShot(page), brick), { timeout: 10_000 }).toBeGreaterThan(150);
+  // La photo (un second moteur de rendu qui partage les formes chargées) montre aussi la maison.
+  await page.getByRole('button', { name: /Photo/ }).click();
+  const photo = page.getByLabel('Photo de la scène');
+  await expect(photo).toBeVisible();
+  const bricks = await photo.evaluate((c: HTMLCanvasElement) => {
+    const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i]! > 110 && d[i]! > d[i + 1]! * 1.5 && d[i]! > d[i + 2]! * 1.6) n++;
+    return n;
+  });
+  expect(bricks).toBeGreaterThan(300);
+  // Oublier la maison la retire de la scène.
+  await list.getByRole('button', { name: 'Oublier' }).click();
+  await expect(page.getByTestId('engine-entities')).toHaveText('2');
+  await expect(list).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('Ressources : import d’une grande image sans figer l’image, refus clairs des fichiers trop lourds ou abîmés', async ({ page }) => {
+  const errors = watchErrors(page);
+  await open(page);
+  await startOn(page, 'ressources');
+  const input = page.getByTestId('engine-import');
+  const note = page.getByTestId('engine-asset-note');
+  const list = page.getByTestId('engine-assets');
+
+  // Une grande image (2048 × 2048, la limite de la qualité légère) : décodée par petites étapes.
+  const big = encodePng(2048, 2048, (x, y) => [(x * 7 + y * 3) & 255, 40 + ((x ^ y) & 63), 200]);
+  const before = await frames(page);
+  await input.setInputFiles({ name: 'grande.png', mimeType: 'image/png', buffer: big });
+  await expect(list.locator('li[data-asset-status="ready"]')).toContainText('grande.png', { timeout: 30_000 });
+  // Pendant le chargement, l'image a continué d'avancer, et chaque image n'a donné que
+  // quelques millisecondes au décodage.
+  expect((await frames(page)) - before).toBeGreaterThan(5);
+  const assetMs = Number(await page.getByTestId('engine-asset-stats').getAttribute('data-asset-ms'));
+  expect(assetMs).toBeLessThan(25);
+  await expect(list).toContainText('2048 × 2048 points');
+  await expect(page.getByTestId('engine-entities')).toHaveText('3');
+  // Le panneau montre l'image (bleue, très saturée), au centre.
+  await expect.poll(async () => countWhere(await canvasShot(page), (p) => p[2]! > 150 && p[0]! + p[1]! < 330 && p[2]! > p[1]! + 60), { timeout: 10_000 }).toBeGreaterThan(200);
+
+  // Trop lourd : refusé tout de suite, sans rien décoder.
+  await input.setInputFiles({ name: 'enorme.glb', mimeType: 'model/gltf-binary', buffer: Buffer.alloc(33 * 1024 * 1024, 1) });
+  await expect(note).toContainText('fichier trop lourd');
+  // Un faux nom ne trompe pas le moteur.
+  await input.setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from('ceci est du texte') });
+  await expect(note).toContainText('format inconnu');
+  // Un modèle abîmé : refusé pendant le décodage, avec la raison.
+  await input.setInputFiles({ name: 'abime.glb', mimeType: 'model/gltf-binary', buffer: Buffer.concat([Buffer.from('glTF'), Buffer.alloc(40, 7)]) });
+  await expect(list.locator('li[data-asset-status="failed"]')).toContainText('abime.glb', { timeout: 15_000 });
+  await expect(list.locator('li[data-asset-status="failed"]')).toContainText('abîmé');
+  // L'image reste affichée, et le moteur tourne toujours.
+  await expect(page.getByTestId('engine-entities')).toHaveText('3');
+  const now = await frames(page);
+  await expect.poll(() => frames(page), { timeout: 10_000 }).toBeGreaterThan(now + 5);
+  expect(errors.filter((e) => !/Failed to load resource/.test(e))).toEqual([]);
 });
 
 test('le Laboratoire moteur se trouve dans la navigation et la palette d’actions', async ({ page }) => {

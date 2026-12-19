@@ -1,7 +1,9 @@
 //! Les scènes d'essai du Laboratoire moteur :
 //! - **cubes** : une grille de 1 à 10 000 cubes qui tournent (phase 14b) ;
 //! - **objets** : la scène 3D de référence (formes, matériaux, deux lampes colorées, soleil) ;
-//! - **plan** : la scène 2D de référence (sprites, calques, transparence, texte accentué).
+//! - **plan** : la scène 2D de référence (sprites, calques, transparence, texte accentué) ;
+//! - **ressources** : une scène vide prête à recevoir un modèle chargé (phase 14d) : un sol,
+//!   des lumières, une caméra qui tourne autour.
 //!
 //! Les scènes de référence servent aussi aux images de référence comparées au pixel
 //! (`engine-render/tests/reference.rs`).
@@ -27,6 +29,7 @@ pub enum Demo {
     Cubes(usize),
     Objects,
     Flat,
+    Showcase,
 }
 
 impl Demo {
@@ -36,6 +39,7 @@ impl Demo {
             "cubes" => Some(Demo::Cubes(count)),
             "objets" => Some(Demo::Objects),
             "plan" => Some(Demo::Flat),
+            "ressources" => Some(Demo::Showcase),
             _ => None,
         }
     }
@@ -47,7 +51,41 @@ pub fn load(scene: &mut Scene, demo: Demo) -> usize {
         Demo::Cubes(count) => fill(scene, count),
         Demo::Objects => objects(scene),
         Demo::Flat => flat(scene),
+        Demo::Showcase => showcase(scene),
     }
+}
+
+/// Taille (plus grande mesure) donnée à un modèle posé dans la scène « ressources ».
+pub const SHOWCASE_SIZE: f32 = 1.6;
+/// Point visé par la caméra de la scène « ressources ».
+pub const SHOWCASE_TARGET: Vec3 = Vec3::new(0.0, 0.55, 0.0);
+/// Position de départ de la caméra de la scène « ressources » (de trois quarts, un peu au-dessus).
+pub const SHOWCASE_EYE: Vec3 = Vec3::new(2.0, 1.6, 2.8);
+
+/// La scène « ressources » : un sol, un soleil, une lampe chaude et une caméra en orbite. Le
+/// modèle est ajouté ensuite, posé au centre ([`crate::fit_on_floor`]).
+pub fn showcase(scene: &mut Scene) -> usize {
+    scene.clear();
+    scene.set_environment(Environment {
+        ambient: Vec3::splat(0.22),
+        sun_direction: Vec3::new(0.5, 1.0, 0.7),
+        sun_color: Vec3::splat(0.7),
+    });
+    scene.set_camera(SceneCamera::Orbit(Orbit::looking_at(
+        SHOWCASE_EYE,
+        SHOWCASE_TARGET,
+        45.0,
+    )));
+    scene.spawn(EntityDesc::shape(
+        Shape::Plane,
+        Transform::at(Vec3::ZERO).with_scale(5.0),
+        Material::color(srgb(64, 72, 88)),
+    ));
+    scene.spawn(EntityDesc::light(
+        Vec3::new(-1.6, 1.8, 1.4),
+        Light::point(srgb(255, 214, 170), 0.8, 5.0),
+    ));
+    scene.len()
 }
 
 /// Nombre pseudo-aléatoire stable entre 0 et 1, tiré de `i` (même scène à chaque fois).
@@ -432,6 +470,7 @@ mod tests {
         assert_eq!(Demo::parse("cubes", 3), Some(Demo::Cubes(3)));
         assert_eq!(Demo::parse("objets", 3), Some(Demo::Objects));
         assert_eq!(Demo::parse("plan", 3), Some(Demo::Flat));
+        assert_eq!(Demo::parse("ressources", 3), Some(Demo::Showcase));
         assert_eq!(Demo::parse("autre", 3), None);
     }
 

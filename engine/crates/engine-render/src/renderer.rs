@@ -1,5 +1,8 @@
+use std::collections::HashMap;
+use std::ops::Range;
+
 use bytemuck::{Pod, Zeroable};
-use engine_core::frame::{FrameData, MAX_POINT_LIGHTS, MeshKind, QuadKind};
+use engine_core::frame::{FrameData, MAX_POINT_LIGHTS, MeshId, MeshKind, QuadKind, TextureId};
 
 use crate::font;
 use crate::mesh::{self, Vertex};
@@ -189,10 +192,86 @@ pub fn supported_sample_count(adapter: &wgpu::Adapter, wanted: u32) -> u32 {
 }
 
 /// Le maillage d'une forme, envoyé une fois pour toutes.
+#[derive(Clone)]
 struct GpuMesh {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     index_count: u32,
+    index_format: wgpu::IndexFormat,
+    bytes: u64,
+}
+
+/// Une image de surface envoyée à la carte graphique.
+#[derive(Clone)]
+struct GpuTexture {
+    group: wgpu::BindGroup,
+    bytes: u64,
+}
+
+/// Pourquoi une forme ou une image n'a pas pu être envoyée au rendu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UploadError {
+    /// Pas de sommet, pas de triangle ou listes de longueurs différentes.
+    Invalid(&'static str),
+    /// Un triangle désigne un sommet qui n'existe pas.
+    IndexOutOfRange,
+    /// Plus grand que ce que la carte graphique accepte.
+    TooLarge,
+}
+
+impl std::fmt::Display for UploadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            UploadError::Invalid(why) => write!(f, "forme ou image invalide : {why}"),
+            UploadError::IndexOutOfRange => write!(f, "un triangle désigne un sommet inexistant"),
+            UploadError::TooLarge => write!(f, "trop grand pour la carte graphique"),
+        }
+    }
+}
+
+impl std::error::Error for UploadError {}
+
+/// Un paquet d'objets dessinés d'un seul appel : même forme, même image, même côté visible.
+#[derive(Debug, Clone, PartialEq)]
+struct Draw {
+    mesh: MeshKind,
+    texture: Option<TextureId>,
+    double_sided: bool,
+    range: Range<u32>,
+}
+
+/// La clé de tri d'un objet : les objets semblables se suivent.
+type BatchKey = (bool, MeshKind, Option<TextureId>);
+
+/// Les niveaux réduits d'une image (moitié, quart…), pour qu'une image vue de loin reste nette
+/// sans scintiller. Moyenne de 2 × 2 points, faite sur le carré des valeurs (proche de la
+/// conversion sRGB, sans calcul coûteux).
+fn mip_chain(width: u32, height: u32, rgba: &[u8]) -> Vec<(u32, u32, Vec<u8>)> {
+    let mut levels = vec![(width, height, rgba.to_vec())];
+    while let Some((w, h, data)) = levels.last()
+        && (*w > 1 || *h > 1)
+    {
+        let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+        let (w, h) = (*w as usize, *h as usize);
+        let mut next = vec![0u8; nw as usize * nh as usize * 4];
+        for y in 0..nh as usize {
+            for x in 0..nw as usize {
+                let (x0, y0) = ((x * 2).min(w - 1), (y * 2).min(h - 1));
+                let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
+                for c in 0..4 {
+                    let at = |px: usize, py: usize| data[(py * w + px) * 4 + c] as u32;
+                    let s = [at(x0, y0), at(x1, y0), at(x0, y1), at(x1, y1)];
+                    next[(y * nw as usize + x) * 4 + c] = if c == 3 {
+                        (s.iter().sum::<u32>() / 4) as u8
+                    } else {
+                        ((s.iter().map(|v| v * v).sum::<u32>() / 4) as f32).sqrt() as u8
+                    };
+                }
+            }
+        }
+        levels.push((nw, nh, next));
+    }
+    levels
 }
 
 /// Les textures de travail, à refaire quand la taille change.
@@ -208,9 +287,17 @@ struct Targets {
 /// 2. la **passe d'effets** recopie cette image vers l'écran en appliquant l'effet choisi.
 pub struct Renderer {
     scene_pipeline: wgpu::RenderPipeline,
+    /// La même, sans écarter les faces de dos (matériaux « double face »).
+    double_pipeline: wgpu::RenderPipeline,
     overlay_pipeline: wgpu::RenderPipeline,
     post_pipeline: wgpu::RenderPipeline,
     meshes: Vec<GpuMesh>,
+    loaded: HashMap<MeshId, GpuMesh>,
+    textures: HashMap<TextureId, GpuTexture>,
+    next_id: u32,
+    texture_layout: wgpu::BindGroupLayout,
+    texture_sampler: wgpu::Sampler,
+    white: wgpu::BindGroup,
     instances: Growing,
     quads: Growing,
     globals: wgpu::Buffer,
@@ -228,7 +315,8 @@ pub struct Renderer {
     height: u32,
     // Listes réutilisées d'une image à l'autre (pas d'allocation à chaque image).
     batch: Vec<Instance>,
-    ranges: [std::ops::Range<u32>; MeshKind::ALL.len()],
+    order: Vec<(BatchKey, u32)>,
+    draws: Vec<Draw>,
     quad_data: Vec<QuadInstance>,
 }
 
@@ -333,6 +421,37 @@ impl Renderer {
         height: u32,
         sample_count: u32,
     ) -> Self {
+        Self::create(device, queue, format, width, height, sample_count, None)
+    }
+
+    /// Un second moteur de rendu qui partage les formes et images chargées de celui-ci (sans les
+    /// recopier) : pour une photo hors écran d'une autre taille, sans anticrénelage.
+    pub fn sharing(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+        width: u32,
+        height: u32,
+    ) -> Self {
+        let shared = (self.texture_layout.clone(), self.texture_sampler.clone());
+        let mut copy = Self::create(device, queue, format, width, height, 1, Some(shared));
+        copy.loaded = self.loaded.clone();
+        copy.textures = self.textures.clone();
+        copy.next_id = self.next_id;
+        copy.set_effect(self.effect, self.intensity);
+        copy
+    }
+
+    fn create(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+        width: u32,
+        height: u32,
+        sample_count: u32,
+        shared: Option<(wgpu::BindGroupLayout, wgpu::Sampler)>,
+    ) -> Self {
         // Tampons créés puis remplis par la file (et non « mappés à la création ») : c'est la voie
         // la plus sûre sur tous les navigateurs, y compris quand la page est déjà bien occupée.
         let meshes = MeshKind::ALL
@@ -355,6 +474,8 @@ impl Renderer {
                         wgpu::BufferUsages::INDEX,
                     ),
                     index_count: indices.len() as u32,
+                    index_format: wgpu::IndexFormat::Uint16,
+                    bytes: 0,
                 }
             })
             .collect();
@@ -436,26 +557,57 @@ impl Renderer {
             ..Default::default()
         });
 
-        let scene_pipeline = pipeline(
+        // Les images de surface : lissées, répétées au-delà des bords (comme glTF par défaut).
+        let (texture_layout, texture_sampler) = shared.unwrap_or_else(|| {
+            let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("image de surface"),
+                entries: &[texture_entry(0), sampler_entry(1)],
+            });
+            let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("image de surface"),
+                address_mode_u: wgpu::AddressMode::Repeat,
+                address_mode_v: wgpu::AddressMode::Repeat,
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                mipmap_filter: wgpu::MipmapFilterMode::Linear,
+                ..Default::default()
+            });
+            (layout, sampler)
+        });
+        let white = Self::texture_group(
             device,
-            PipelineDesc {
-                label: "scene",
-                source: crate::SCENE_SHADER,
-                layouts: &[&globals_layout],
-                buffers: &[Vertex::layout(), Instance::layout()],
-                format: SCENE_FORMAT,
-                samples: sample_count,
-                blend: wgpu::BlendState::REPLACE,
-                cull: Some(wgpu::Face::Back),
-                depth: Some(wgpu::DepthStencilState {
-                    format: DEPTH_FORMAT,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::Less),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-            },
+            queue,
+            &texture_layout,
+            &texture_sampler,
+            1,
+            1,
+            &[255; 4],
         );
+
+        let scene = |label, cull| {
+            pipeline(
+                device,
+                PipelineDesc {
+                    label,
+                    source: crate::SCENE_SHADER,
+                    layouts: &[&globals_layout, &texture_layout],
+                    buffers: &[Vertex::layout(), Instance::layout()],
+                    format: SCENE_FORMAT,
+                    samples: sample_count,
+                    blend: wgpu::BlendState::REPLACE,
+                    cull,
+                    depth: Some(wgpu::DepthStencilState {
+                        format: DEPTH_FORMAT,
+                        depth_write_enabled: Some(true),
+                        depth_compare: Some(wgpu::CompareFunction::Less),
+                        stencil: Default::default(),
+                        bias: Default::default(),
+                    }),
+                },
+            )
+        };
+        let scene_pipeline = scene("scene", Some(wgpu::Face::Back));
+        let double_pipeline = scene("scene double face", None);
         // La couche 2D se dessine par-dessus tout, dans l'ordre des calques, sans profondeur.
         let overlay_pipeline = pipeline(
             device,
@@ -502,9 +654,16 @@ impl Renderer {
         );
         Self {
             scene_pipeline,
+            double_pipeline,
             overlay_pipeline,
             post_pipeline,
             meshes,
+            loaded: HashMap::new(),
+            textures: HashMap::new(),
+            next_id: 1,
+            texture_layout,
+            texture_sampler,
+            white,
             instances: Growing::new(device, "instances", std::mem::size_of::<Instance>()),
             quads: Growing::new(device, "couche 2D", std::mem::size_of::<QuadInstance>()),
             globals,
@@ -521,8 +680,187 @@ impl Renderer {
             width: width.max(1),
             height: height.max(1),
             batch: Vec::new(),
-            ranges: Default::default(),
+            order: Vec::new(),
+            draws: Vec::new(),
             quad_data: Vec::new(),
+        }
+    }
+
+    /// Crée une image de surface (avec ses niveaux réduits) et son groupe de liaison.
+    fn texture_group(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layout: &wgpu::BindGroupLayout,
+        sampler: &wgpu::Sampler,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> wgpu::BindGroup {
+        let levels = mip_chain(width, height, rgba);
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("image de surface"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: levels.len() as u32,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        for (level, (w, h, data)) in levels.iter().enumerate() {
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &texture,
+                    mip_level: level as u32,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                data,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(w * 4),
+                    rows_per_image: Some(*h),
+                },
+                wgpu::Extent3d {
+                    width: *w,
+                    height: *h,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("image de surface"),
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(
+                        &texture.create_view(&Default::default()),
+                    ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(sampler),
+                },
+            ],
+        })
+    }
+
+    fn take_id(&mut self) -> u32 {
+        let id = self.next_id;
+        self.next_id = self.next_id.wrapping_add(1).max(1);
+        id
+    }
+
+    /// Envoie une forme chargée à la carte graphique. Tout est vérifié : longueurs, indices,
+    /// taille permise par l'appareil.
+    pub fn upload_mesh(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        positions: &[[f32; 3]],
+        normals: &[[f32; 3]],
+        uvs: &[[f32; 2]],
+        indices: &[u32],
+    ) -> Result<MeshId, UploadError> {
+        let vertices = mesh::loaded(positions, normals, uvs)
+            .ok_or(UploadError::Invalid("listes de sommets incohérentes"))?;
+        if indices.is_empty() || !indices.len().is_multiple_of(3) {
+            return Err(UploadError::Invalid("triangles incomplets"));
+        }
+        if indices.iter().any(|&i| i as usize >= vertices.len()) {
+            return Err(UploadError::IndexOutOfRange);
+        }
+        let vertex_bytes: &[u8] = bytemuck::cast_slice(&vertices);
+        let index_bytes: &[u8] = bytemuck::cast_slice(indices);
+        let max = device.limits().max_buffer_size;
+        if vertex_bytes.len() as u64 > max || index_bytes.len() as u64 > max {
+            return Err(UploadError::TooLarge);
+        }
+        let gpu = GpuMesh {
+            vertices: filled_buffer(
+                device,
+                queue,
+                "forme chargée:sommets",
+                vertex_bytes,
+                wgpu::BufferUsages::VERTEX,
+            ),
+            indices: filled_buffer(
+                device,
+                queue,
+                "forme chargée:indices",
+                index_bytes,
+                wgpu::BufferUsages::INDEX,
+            ),
+            index_count: indices.len() as u32,
+            index_format: wgpu::IndexFormat::Uint32,
+            bytes: (vertex_bytes.len() + index_bytes.len()) as u64,
+        };
+        let id = MeshId(self.take_id());
+        self.loaded.insert(id, gpu);
+        Ok(id)
+    }
+
+    /// Envoie une image de surface (RGBA, couleurs sRGB) à la carte graphique.
+    pub fn upload_texture(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> Result<TextureId, UploadError> {
+        if width == 0
+            || height == 0
+            || rgba.len() as u64 != u64::from(width) * u64::from(height) * 4
+        {
+            return Err(UploadError::Invalid("taille d'image incohérente"));
+        }
+        if width.max(height) > device.limits().max_texture_dimension_2d {
+            return Err(UploadError::TooLarge);
+        }
+        let group = Self::texture_group(
+            device,
+            queue,
+            &self.texture_layout,
+            &self.texture_sampler,
+            width,
+            height,
+            rgba,
+        );
+        let id = TextureId(self.take_id());
+        // Les niveaux réduits ajoutent un tiers.
+        let bytes = rgba.len() as u64 * 4 / 3;
+        self.textures.insert(id, GpuTexture { group, bytes });
+        Ok(id)
+    }
+
+    /// Libère une forme chargée (les objets qui la montrent ne sont plus dessinés).
+    pub fn remove_mesh(&mut self, id: MeshId) -> bool {
+        self.loaded.remove(&id).is_some()
+    }
+
+    /// Libère une image de surface (les objets qui l'utilisent passent en couleur unie).
+    pub fn remove_texture(&mut self, id: TextureId) -> bool {
+        self.textures.remove(&id).is_some()
+    }
+
+    /// Formes et images chargées, et la mémoire de carte graphique qu'elles occupent.
+    pub fn loaded_stats(&self) -> (usize, usize, u64) {
+        let bytes = self.loaded.values().map(|m| m.bytes).sum::<u64>()
+            + self.textures.values().map(|t| t.bytes).sum::<u64>();
+        (self.loaded.len(), self.textures.len(), bytes)
+    }
+
+    fn gpu_mesh(&self, kind: MeshKind) -> Option<&GpuMesh> {
+        match kind {
+            MeshKind::Loaded(id) => self.loaded.get(&id),
+            builtin => builtin.builtin_index().and_then(|i| self.meshes.get(i)),
         }
     }
 
@@ -637,31 +975,54 @@ impl Renderer {
         self.instances.capacity
     }
 
-    /// Range les objets par forme : un appel de dessin par forme présente.
+    /// Range les objets semblables ensemble (même forme, même image, même côté visible) : un
+    /// appel de dessin par paquet. Un objet dont la forme n'est pas (ou plus) chargée est ignoré ;
+    /// une image inconnue est remplacée par la couleur unie.
     fn batch(&mut self, frame: &FrameData) {
-        let mut counts = [0u32; MeshKind::ALL.len()];
-        for item in &frame.items {
-            counts[item.mesh.index()] += 1;
+        self.order.clear();
+        for (i, item) in frame.items.iter().enumerate() {
+            if self.gpu_mesh(item.mesh).is_none() {
+                continue;
+            }
+            let texture = item
+                .material
+                .texture
+                .filter(|t| self.textures.contains_key(t));
+            self.order
+                .push(((item.material.double_sided, item.mesh, texture), i as u32));
         }
-        let mut start = 0;
-        let mut next = [0u32; MeshKind::ALL.len()];
-        for (k, count) in counts.iter().enumerate() {
-            self.ranges[k] = start..start + count;
-            next[k] = start;
-            start += count;
-        }
+        // L'ordre d'origine départage : le résultat ne dépend que de l'image demandée.
+        self.order.sort_unstable();
         self.batch.clear();
-        self.batch.resize(frame.items.len(), Instance::zeroed());
-        for item in &frame.items {
-            let slot = &mut next[item.mesh.index()];
+        self.draws.clear();
+        for (n, &((double_sided, mesh, texture), i)) in self.order.iter().enumerate() {
+            let item = &frame.items[i as usize];
             let m = item.material;
-            self.batch[*slot as usize] = Instance {
+            self.batch.push(Instance {
                 model: item.model.to_cols_array_2d(),
                 color: [m.color.x, m.color.y, m.color.z, m.specular],
                 params: [m.shininess, m.emissive, f32::from(u8::from(m.unlit)), 0.0],
-            };
-            *slot += 1;
+            });
+            let n = n as u32;
+            match self.draws.last_mut() {
+                Some(d)
+                    if d.mesh == mesh && d.texture == texture && d.double_sided == double_sided =>
+                {
+                    d.range.end = n + 1;
+                }
+                _ => self.draws.push(Draw {
+                    mesh,
+                    texture,
+                    double_sided,
+                    range: n..n + 1,
+                }),
+            }
         }
+    }
+
+    /// Nombre d'appels de dessin de la dernière image (3D).
+    pub fn draw_calls(&self) -> usize {
+        self.draws.len()
     }
 
     fn overlay(&mut self, frame: &FrameData) {
@@ -765,16 +1126,29 @@ impl Renderer {
                 multiview_mask: None,
             });
             if !self.batch.is_empty() {
-                pass.set_pipeline(&self.scene_pipeline);
                 pass.set_bind_group(0, &self.globals_group, &[]);
                 pass.set_vertex_buffer(1, self.instances.buffer.slice(..));
-                for (mesh, range) in self.meshes.iter().zip(&self.ranges) {
-                    if range.is_empty() {
+                let mut double = None;
+                for draw in &self.draws {
+                    let Some(mesh) = self.gpu_mesh(draw.mesh) else {
                         continue;
+                    };
+                    if double != Some(draw.double_sided) {
+                        double = Some(draw.double_sided);
+                        pass.set_pipeline(if draw.double_sided {
+                            &self.double_pipeline
+                        } else {
+                            &self.scene_pipeline
+                        });
                     }
+                    let group = draw
+                        .texture
+                        .and_then(|t| self.textures.get(&t))
+                        .map_or(&self.white, |t| &t.group);
+                    pass.set_bind_group(1, group, &[]);
                     pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                    pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint16);
-                    pass.draw_indexed(0..mesh.index_count, 0, range.clone());
+                    pass.set_index_buffer(mesh.indices.slice(..), mesh.index_format);
+                    pass.draw_indexed(0..mesh.index_count, 0, draw.range.clone());
                 }
             }
             if !self.quad_data.is_empty() {
@@ -825,6 +1199,29 @@ mod tests {
         assert_eq!(std::mem::size_of::<QuadInstance>(), 48);
         // WebGL2 permet 16 entrées de sommets au plus.
         assert!(Vertex::ATTRIBUTES.len() + Instance::ATTRIBUTES.len() <= 16);
+    }
+
+    #[test]
+    fn reduced_images_average_four_points() {
+        // Rouge opaque en haut, bleu transparent en bas.
+        let rgba = [
+            [255, 0, 0, 255],
+            [255, 0, 0, 255],
+            [0, 0, 255, 0],
+            [0, 0, 255, 0],
+        ]
+        .concat();
+        let levels = mip_chain(2, 2, &rgba);
+        assert_eq!(levels.len(), 2);
+        // Moitié de chaque, calculée sur le carré : √(255² / 2) ≈ 180 (et non 127).
+        assert_eq!(levels[1].2, [180, 0, 180, 127]);
+        let sizes: Vec<_> = mip_chain(3, 2, &[9; 24])
+            .iter()
+            .map(|(w, h, d)| (*w, *h, d.len()))
+            .collect();
+        assert_eq!(sizes, [(3, 2, 24), (1, 1, 4)]);
+        assert_eq!(mip_chain(1, 1, &[1, 2, 3, 4]).len(), 1);
+        assert_eq!(mip_chain(256, 64, &vec![0; 256 * 64 * 4]).len(), 9);
     }
 
     #[test]

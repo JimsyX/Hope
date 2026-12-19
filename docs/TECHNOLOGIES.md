@@ -39,7 +39,11 @@ _Statut : **approuvée** · Rien n'est installé tant que la phase concernée n'
 | **naga** 31 | Vérification des nuanceurs | ✅ Adopté (tests seulement) | 14 | Valide le WGSL et vérifie sa traduction en GLSL ES 3.0 (WebGL2). |
 | **bevy_ecs** 0.20 | Entités, composants et systèmes du moteur | ✅ Adopté (14b, ADR-112, ADR-117) | 14 | Utilisé seul, derrière la façade `engine-scene` ; sans réflexion ni exécution parallèle (≈ 0,5 Mo de WebAssembly). Demande Rust 1.95. |
 | **font8x8** 0.3 | Police du texte du moteur | ✅ Adopté (14c, ADR-119) | 14 | Police bitmap 8 × 8 (licence MIT) : ASCII et Latin-1, accents du français compris ; intégrée, aucun fichier à charger. |
-| **png** 0.18 | Images de référence du moteur | ✅ Adopté (tests seulement, 14c) | 14 | Lit et écrit les images de référence comparées au pixel. |
+| **png** 0.18 | Images du moteur | ✅ Adopté (tests en 14c, ressources en 14d, ADR-121) | 14 | Lit et écrit les images de référence comparées au pixel ; lit les images PNG importées, par tranches de lignes. |
+| **zune-jpeg** 0.5 | Images JPEG du moteur | ✅ Adopté (14d, ADR-121) | 14 | Pur Rust, sans code non sûr exposé ; sait réduire une image trop grande pendant la lecture. Licence MIT/Apache/Zlib. |
+| **gltf** 1.4 | Modèles 3D du moteur | ✅ Adopté (14d, ADR-121) | 14 | Lecture de la structure glTF 2.0 seulement (sans ses lecteurs de données ni d'images) : chaque accès aux données est vérifié par notre code. Licence MIT/Apache. |
+| **hound** 3.5 | Sons WAV du moteur | ✅ Adopté (14d, ADR-121) | 14 | Petit lecteur WAV pur Rust. Licence Apache. |
+| **lewton** 0.10 | Sons Ogg Vorbis du moteur | ✅ Adopté (14d, ADR-121) | 14 | Lecteur Vorbis pur Rust, paquet par paquet. Licence MIT/Apache. |
 
 ## Outils déjà présents, conservés
 

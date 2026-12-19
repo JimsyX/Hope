@@ -14,6 +14,7 @@ mod hash;
 pub mod image;
 mod limits;
 pub mod model;
+pub mod sample;
 pub mod sound;
 mod store;
 
